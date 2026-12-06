@@ -2,7 +2,7 @@ export type WeatherType = 'sunny' | 'sunset' | 'night' | 'rainy';
 
 export type HouseLevel = 1 | 2 | 3 | 4 | 5;
 
-export type ShopCategory = 'groceries' | 'appliances' | 'furniture' | 'pets' | 'other';
+export type ShopCategory = 'groceries' | 'dresses' | 'appliances' | 'furniture' | 'pets' | 'other';
 
 export type GroceryId =
   | 'vegetables'
@@ -16,10 +16,15 @@ export type GroceryId =
 
 export type ShopItemId =
   | GroceryId
+  | 'dress_rose'
+  | 'dress_sunflower'
+  | 'dress_crimson'
+  | 'dress_emerald'
   | 'refrigerator'
   | 'washing_machine'
   | 'vacuum_cleaner'
   | 'television'
+  | 'digital_clock'
   | 'microwave'
   | 'kitchen_appliances'
   | 'sofa'
@@ -37,6 +42,15 @@ export type ShopItemId =
   | 'ring_light'
   | 'car'
   | 'better_clothes';
+
+export type OutfitId =
+  | 'simple'
+  | 'dress_rose'
+  | 'dress_sunflower'
+  | 'dress_crimson'
+  | 'dress_emerald'
+  | 'stylish'
+  | 'luxury';
 
 export type TaskId =
   | 'brush_teeth'
@@ -74,6 +88,7 @@ export type PurnimaAction =
   | 'brush'
   | 'washFace'
   | 'feed'
+  | 'feedFish'
   | 'sleep'
   | 'tiktok'
   | 'eat'
@@ -168,7 +183,9 @@ export type StationId =
   | 'creator_corner'
   | 'sofa_tv'
   | 'bedroom_bed'
+  | 'bedroom_wardrobe'
   | 'shop_gate'
+  | 'garden_gate'
   | 'office_portal';
 
 export interface InteractiveStation {
@@ -194,8 +211,12 @@ export interface UmeshState {
 
 export interface GameSettings {
   soundEnabled: boolean;
+  soundVolume: number; // 0.25..1
   daySpeed: 1 | 2 | 4;
   cameraSensitivity: number;
+  displayQuality: 'high' | 'standard';
+  showMinimap: boolean;
+  wideFov: boolean;
 }
 
 export interface GameState {
@@ -212,7 +233,7 @@ export interface GameState {
   videosMade: number;
   groceries: Record<GroceryId, number>;
   ownedItems: ShopItemId[];
-  equippedOutfit: 'simple' | 'stylish' | 'luxury';
+  equippedOutfit: OutfitId;
   pets: Record<PetType, PetStatus>;
   completedTasksToday: TaskId[];
   dirtSpotsRemaining: number;
@@ -235,6 +256,7 @@ export type ActiveModal =
   | null
   | 'main_menu'
   | 'shop'
+  | 'wardrobe'
   | 'upgrades'
   | 'finances'
   | 'pets'

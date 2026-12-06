@@ -17,10 +17,10 @@ export const Minimap: React.FC<MinimapProps> = ({ level, snapshot }) => {
   const W = 104;
   const H = 82;
 
-  const worldMinX = indoorZoom ? bounds.minX - 0.9 : Math.min(-7.5, bounds.minX - 1.8);
-  const worldMaxX = indoorZoom ? bounds.maxX + 0.9 : Math.max(9.8, bounds.maxX + 3.2);
-  const worldMinZ = indoorZoom ? bounds.minZ - 0.8 : Math.min(-5.2, bounds.minZ - 1.0);
-  const worldMaxZ = indoorZoom ? bounds.maxZ + 1.0 : Math.max(13.2, bounds.maxZ + 7.2);
+  const worldMinX = indoorZoom ? bounds.minX - 0.9 : Math.min(-19.5, bounds.minX - 2.0);
+  const worldMaxX = indoorZoom ? bounds.maxX + 0.9 : Math.max(22.8, bounds.maxX + 4.0);
+  const worldMinZ = indoorZoom ? bounds.minZ - 0.8 : Math.min(-6.5, bounds.minZ - 1.2);
+  const worldMaxZ = indoorZoom ? bounds.maxZ + 1.0 : Math.max(15.2, bounds.maxZ + 8.5);
 
   const spanX = worldMaxX - worldMinX;
   const spanZ = worldMaxZ - worldMinZ;
@@ -35,6 +35,16 @@ export const Minimap: React.FC<MinimapProps> = ({ level, snapshot }) => {
   const hy = toMapY(bounds.minZ);
   const hw = toMapX(bounds.maxX) - hx;
   const hh = toMapY(bounds.maxZ) - hy;
+
+  const shopX = toMapX(-18.35);
+  const shopY = toMapY(2.05);
+  const shopW = toMapX(-12.85) - shopX;
+  const shopH = toMapY(7.15) - shopY;
+
+  const offX = toMapX(15.3);
+  const offY = toMapY(1.6);
+  const offW = toMapX(21.7) - offX;
+  const offH = toMapY(6.8) - offY;
 
   const bathX = toMapX(-5.5);
   const bathY = toMapY(-0.3);
@@ -87,33 +97,86 @@ export const Minimap: React.FC<MinimapProps> = ({ level, snapshot }) => {
         viewBox={`0 0 ${W} ${H}`}
         className="block w-[74px] h-[58px] sm:w-[104px] sm:h-[82px] rounded-lg sm:rounded-xl bg-emerald-950/90"
       >
-        {/* Driveway & Street (in property view) */}
+        {/* Driveway, Street, Neighborhood Shop & Office (in property view) */}
         {!indoorZoom && (
           <>
             <rect
               x={0}
               y={toMapY(11.2)}
               width={W}
-              height={Math.max(5, H - toMapY(11.2))}
+              height={Math.max(5, toMapY(16.2) - toMapY(11.2))}
               fill="#334155"
             />
             <rect
               x={toMapX(5.1)}
               y={toMapY(3.6)}
-              width={Math.max(6, toMapX(9.6) - toMapX(5.1))}
-              height={Math.max(8, toMapY(11.3) - toMapY(3.6))}
+              width={Math.max(4, toMapX(9.7) - toMapX(5.1))}
+              height={Math.max(6, toMapY(11.3) - toMapY(3.6))}
               rx="1.5"
+              fill="#64748b"
+              fillOpacity="0.65"
+            />
+            <rect
+              x={toMapX(15.7)}
+              y={toMapY(6.8)}
+              width={Math.max(4, toMapX(21.3) - toMapX(15.7))}
+              height={Math.max(4, toMapY(11.3) - toMapY(6.8))}
+              rx="1.2"
               fill="#64748b"
               fillOpacity="0.65"
             />
             <rect
               x={toMapX(-0.9)}
               y={toMapY(bounds.maxZ)}
-              width={Math.max(4, toMapX(0.9) - toMapX(-0.9))}
-              height={Math.max(6, toMapY(11.3) - toMapY(bounds.maxZ))}
+              width={Math.max(3, toMapX(0.9) - toMapX(-0.9))}
+              height={Math.max(4, toMapY(11.3) - toMapY(bounds.maxZ))}
               fill="#94a3b8"
               fillOpacity="0.6"
             />
+            {/* Dream Mart Shop */}
+            <rect
+              x={shopX}
+              y={shopY}
+              width={shopW}
+              height={shopH}
+              rx="1.5"
+              fill="#fb923c"
+              fillOpacity="0.34"
+              stroke="#fdba74"
+              strokeWidth="0.9"
+            />
+            <text
+              x={shopX + shopW / 2}
+              y={shopY + shopH / 2 + 1.5}
+              fontSize="4.2"
+              fontWeight="bold"
+              textAnchor="middle"
+              fill="#ffedd5"
+            >
+              SHOP
+            </text>
+            {/* Skyline Office */}
+            <rect
+              x={offX}
+              y={offY}
+              width={offW}
+              height={offH}
+              rx="1.5"
+              fill="#38bdf8"
+              fillOpacity="0.34"
+              stroke="#7dd3fc"
+              strokeWidth="0.9"
+            />
+            <text
+              x={offX + offW / 2}
+              y={offY + offH / 2 + 1.5}
+              fontSize="4"
+              fontWeight="bold"
+              textAnchor="middle"
+              fill="#e0f2fe"
+            >
+              OFFICE
+            </text>
           </>
         )}
 

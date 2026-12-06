@@ -13,6 +13,7 @@ import {
   Menu,
   Moon,
   Pause,
+  RotateCcw,
   ShoppingBag,
   Sparkles,
   Sun,
@@ -20,6 +21,8 @@ import {
   Volume2,
   VolumeX,
   WifiOff,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { GameModals } from './components/GameModals';
 import {
@@ -32,6 +35,7 @@ import {
 } from './components/GameScene';
 import { MiniGamesModal } from './components/MiniGamesModal';
 import { Minimap } from './components/Minimap';
+import { TitleScreen } from './components/TitleScreen';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import { DAILY_TASKS, HOUSE_LEVELS, createInitialGameState } from './game/catalog';
 import { sound } from './game/sound';
@@ -61,8 +65,8 @@ import { useOnlineStatus } from './hooks/usePWAInstall';
 
 const TUTORIAL_STEPS = [
   {
-    title: 'Move Purnima',
-    body: 'Use the bottom-left joystick (or WASD keys) to walk around your home, and drag the screen to rotate the camera.',
+    title: 'Move & Look 360°',
+    body: 'Use the bottom-left joystick (or WASD) to walk, drag anywhere to rotate 360°, and pinch or tap +/- to zoom in & out.',
   },
   {
     title: 'Morning Routine',
@@ -81,9 +85,8 @@ const TUTORIAL_STEPS = [
 export default function App() {
   const [gameState, setGameState] = useState<GameState>(() => loadGameState());
   const [hasSave, setHasSave] = useState<boolean>(() => hasSavedGame());
-  const [activeModal, setActiveModal] = useState<ActiveModal>(() =>
-    loadGameState().started ? null : 'main_menu'
-  );
+  const [showTitleScreen, setShowTitleScreen] = useState<boolean>(true);
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [activeMiniGame, setActiveMiniGame] = useState<MiniGameId | null>(null);
   const [stationChooser, setStationChooser] = useState<InteractiveStation | null>(null);
   const [nearStation, setNearStation] = useState<InteractiveStation | null>(null);
@@ -96,6 +99,7 @@ export default function App() {
     bathroom: false,
     kitchen: false,
     bedroom: false,
+    garden: false,
   });
   const [minimapSnap, setMinimapSnap] = useState<MinimapSnapshot>({
     purnimaX: 0,
@@ -120,6 +124,7 @@ export default function App() {
   const pasteProgressRef = useRef<number>(0);
   const liveStepCountRef = useRef<number>(0);
   const liveChoreKindRef = useRef<MiniGameId | null>(null);
+  const cameraZoomCmdRef = useRef<{ delta?: number; reset?: boolean } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const prevGaveMoneyRef = useRef<boolean>(gameState.umesh.gaveMoneyToday);
 
@@ -144,10 +149,11 @@ export default function App() {
     showToast,
   ]);
 
-  // Sync sound setting
+  // Sync sound setting & master volume
   useEffect(() => {
     sound.enabled = gameState.settings.soundEnabled;
-  }, [gameState.settings.soundEnabled]);
+    sound.volume = gameState.settings.soundVolume ?? 0.9;
+  }, [gameState.settings.soundEnabled, gameState.settings.soundVolume]);
 
   // Sync active 3D character pose while live 3D interactive chores are open
   useEffect(() => {
@@ -197,6 +203,9 @@ export default function App() {
     } else if (activeMiniGame === 'watch_tv') {
       autoWalkTargetRef.current = null;
       setActiveAction('watchTV');
+    } else if (activeMiniGame === 'feed_fish') {
+      autoWalkTargetRef.current = null;
+      setActiveAction('feedFish');
     } else if (
       activeAction === 'applyToothpaste' ||
       activeAction === 'brush' ||
@@ -208,7 +217,8 @@ export default function App() {
       activeAction === 'tiktok' ||
       activeAction === 'clean' ||
       activeAction === 'eat' ||
-      activeAction === 'watchTV'
+      activeAction === 'watchTV' ||
+      activeAction === 'feedFish'
     ) {
       setActiveAction('idle');
     }
@@ -225,7 +235,7 @@ export default function App() {
 
   // Day/Night Clock & Umesh Automatic Office Salary Loop
   useEffect(() => {
-    if (!gameState.started || activeModal !== null || activeMiniGame !== null) {
+    if (!gameState.started || showTitleScreen || activeModal !== null || activeMiniGame !== null) {
       return;
     }
 
@@ -395,7 +405,7 @@ export default function App() {
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [gameState.started, activeModal, activeMiniGame]);
+  }, [gameState.started, showTitleScreen, activeModal, activeMiniGame]);
 
   // Available daily tasks filtered by owned pets
   const visibleTasks = useMemo(() => {
@@ -419,12 +429,38 @@ export default function App() {
     if (stationId === 'kitchen_stove' || stationId === 'kitchen_sink' || stationId === 'kitchen_exit') {
       return 'kitchen';
     }
-    if (stationId === 'bedroom_bed' || stationId === 'bedroom_exit') return 'bedroom';
-    if (stationId === 'shop_gate' || stationId === 'dog_spot' || stationId === 'office_portal') {
+    if (
+      stationId === 'bedroom_bed' ||
+      stationId === 'bedroom_wardrobe' ||
+      stationId === 'bedroom_exit'
+    ) {
+      return 'bedroom';
+    }
+    if (
+      stationId === 'shop_gate' ||
+      stationId === 'garden_gate' ||
+      stationId === 'dog_spot' ||
+      stationId === 'office_portal'
+    ) {
       return 'outdoor';
     }
     return 'living';
   }, []);
+
+  // Only open Dream Mart Shop when Purnima is standing at the Shop entrance; otherwise guide her there!
+  const handleRequestShop = useCallback(() => {
+    sound.playTap();
+    if (nearStation?.id === 'shop_gate') {
+      setShowTitleScreen(false);
+      setActiveModal('shop');
+      return;
+    }
+    setActiveModal(null);
+    setShowTitleScreen(false);
+    autoWalkTargetRef.current = { x: -15.6, z: 8.4, targetRoom: 'outdoor' };
+    setHighlightStationId('shop_gate');
+    showToast('Go to Dream Mart Shop to open it! Guiding Purnima...');
+  }, [nearStation, showToast]);
 
   // Trigger task or station interaction
   const launchStation = useCallback(
@@ -455,9 +491,18 @@ export default function App() {
         showToast('Entered Bedroom');
         return;
       }
+      if (station.id === 'bedroom_wardrobe') {
+        setActiveModal('wardrobe');
+        return;
+      }
       if (station.id === 'bedroom_exit') {
         roomCommandRef.current = { type: 'exit_room', room: 'bedroom' };
         showToast('Closed Bedroom Door');
+        return;
+      }
+      if (station.id === 'garden_gate') {
+        roomCommandRef.current = { type: 'toggle_garden_gate' };
+        showToast(doorsOpen.garden ? 'Closed Garden Gate' : 'Opened Garden Gate');
         return;
       }
       if (station.id === 'shop_gate') {
@@ -487,7 +532,7 @@ export default function App() {
         setStationChooser(station);
       }
     },
-    [visibleTasks, gameState.completedTasksToday, showToast]
+    [visibleTasks, gameState.completedTasksToday, doorsOpen.garden, showToast]
   );
 
   const handleInteractPress = useCallback(() => {
@@ -534,7 +579,6 @@ export default function App() {
 
       // Brief 3D character animation pose for modal-based chores
       const poseMap: Partial<Record<MiniGameId, PurnimaAction>> = {
-        feed_fish: 'feed',
         feed_cat: 'feed',
         feed_dog: 'feed',
         sleep: 'sleep',
@@ -773,10 +817,13 @@ export default function App() {
           c.id === 'wc_shop_5' ? { ...c, progress: c.progress + 1 } : c
         );
 
+        const isDress = item.category === 'dresses';
         showToast(
           item.consumable
             ? `Restocked ${item.name} (+3 in kitchen pantry)`
-            : `Purchased ${item.name}! Placed in ${item.roomLabel}.`
+            : isDress
+              ? `Purchased ${item.name}! Placed inside your Bedroom Daraz.`
+              : `Purchased ${item.name}! Placed in ${item.roomLabel}.`
         );
 
         return {
@@ -785,8 +832,7 @@ export default function App() {
           groceries,
           ownedItems,
           pets,
-          equippedOutfit:
-            item.id === 'better_clothes' ? 'stylish' : prev.equippedOutfit,
+          equippedOutfit: prev.equippedOutfit,
           finances: {
             ...prev.finances,
             groceryExpenses: isGrocery
@@ -962,8 +1008,11 @@ export default function App() {
         pasteProgressRef={pasteProgressRef}
         liveStepCountRef={liveStepCountRef}
         liveChoreKindRef={liveChoreKindRef}
+        cameraZoomCmdRef={cameraZoomCmdRef}
         activeAction={activeAction}
         highlightStationId={highlightStationId}
+        wardrobeOpen={activeModal === 'wardrobe'}
+        isPaused={showTitleScreen || activeModal !== null || activeMiniGame !== null}
         onNearStationChange={setNearStation}
         onRoomChange={handleRoomChange}
         onInteractKey={handleInteractPress}
@@ -971,6 +1020,7 @@ export default function App() {
       />
 
       {/* TOP HUD BAR (Left: Level/Clock/Weather | Right: Money/Happiness/XP) */}
+      {!showTitleScreen && (
       <div className="pointer-events-none fixed top-0 inset-x-0 z-20 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:p-4 flex items-start justify-between gap-1.5 sm:gap-2">
         {/* Top-Left Status Card */}
         <div className="pointer-events-auto flex flex-col gap-1.5 min-w-0 flex-1 max-w-[202px] sm:max-w-[300px]">
@@ -1158,7 +1208,44 @@ export default function App() {
           </div>
 
           <div className="flex flex-col items-end gap-1.5 sm:gap-2">
-            <Minimap level={gameState.level} snapshot={minimapSnap} />
+            {(gameState.settings.showMinimap ?? true) && (
+              <Minimap level={gameState.level} snapshot={minimapSnap} />
+            )}
+            <div className="flex items-center gap-1 rounded-xl bg-slate-900/85 border border-white/15 p-1 shadow-lg">
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  cameraZoomCmdRef.current = { delta: 0.78 };
+                }}
+                aria-label="Zoom In"
+                title="Zoom In"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+              >
+                <ZoomIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300" />
+              </button>
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  cameraZoomCmdRef.current = { delta: 1.28 };
+                }}
+                aria-label="Zoom Out"
+                title="Zoom Out"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+              >
+                <ZoomOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300" />
+              </button>
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  cameraZoomCmdRef.current = { reset: true };
+                }}
+                aria-label="Reset 360 Camera"
+                title="Reset Camera View"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+              >
+                <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
+              </button>
+            </div>
             {(currentRoom === 'bathroom' ||
               currentRoom === 'kitchen' ||
               currentRoom === 'bedroom') &&
@@ -1179,9 +1266,10 @@ export default function App() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Playable Tutorial Banner */}
-      {gameState.started && gameState.tutorialStep < TUTORIAL_STEPS.length && !activeModal && !activeMiniGame && (
+      {!showTitleScreen && gameState.started && gameState.tutorialStep < TUTORIAL_STEPS.length && !activeModal && !activeMiniGame && (
         <div className="pointer-events-auto fixed top-24 left-1/2 -translate-x-1/2 z-20 w-[92vw] max-w-md rounded-2xl bg-amber-50 border-2 border-amber-400 px-4 py-3 shadow-xl flex items-start justify-between gap-3">
           <div>
             <div className="text-[11px] font-bold text-orange-600">
@@ -1229,6 +1317,7 @@ export default function App() {
       )}
 
       {/* BOTTOM CONTROLS: Left Joystick, Center Quick Bar, Right Interact + Jump */}
+      {!showTitleScreen && (
       <div className="pointer-events-none fixed bottom-0 inset-x-0 z-20 p-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:p-5 flex items-end justify-between gap-2">
         {/* Bottom-Left Joystick */}
         <div className="pointer-events-auto">
@@ -1238,10 +1327,7 @@ export default function App() {
         {/* Bottom-Center Quick Action Bar (Mall, House, Office, Menu) */}
         <div className="pointer-events-auto hidden sm:flex items-center gap-1.5 p-1.5 rounded-2xl bg-slate-900/85 border border-white/15 shadow-xl">
           <button
-            onClick={() => {
-              sound.playTap();
-              setActiveModal('shop');
-            }}
+            onClick={handleRequestShop}
             className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
           >
             <ShoppingBag className="w-4 h-4 text-orange-400" />
@@ -1283,11 +1369,8 @@ export default function App() {
         <div className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2">
           <div className="flex sm:hidden items-center gap-1.5">
             <button
-              onClick={() => {
-                sound.playTap();
-                setActiveModal('shop');
-              }}
-              aria-label="Open Shop"
+              onClick={handleRequestShop}
+              aria-label="Walk to Shop"
               className="w-10 h-10 rounded-xl bg-slate-900/85 border border-white/20 text-orange-400 flex items-center justify-center shadow-lg"
             >
               <ShoppingBag className="w-4 h-4" />
@@ -1343,6 +1426,7 @@ export default function App() {
           </div>
         </div>
       </div>
+      )}
 
       {/* Multi-Task Station Chooser */}
       {stationChooser && (
@@ -1407,7 +1491,27 @@ export default function App() {
         />
       )}
 
-      {/* Menus, Mall, Upgrades, Finances, Pets, Missions, Settings */}
+      {/* House Wife Title Page */}
+      {showTitleScreen && activeModal === null && (
+        <TitleScreen
+          gameState={gameState}
+          hasSave={hasSave}
+          onPlay={() => {
+            setGameState((p) => ({ ...p, started: true }));
+            setShowTitleScreen(false);
+          }}
+          onNewGame={() => {
+            const fresh = resetSavedGame();
+            setHasSave(false);
+            setGameState({ ...fresh, started: true });
+            setShowTitleScreen(false);
+            showToast('Fresh life started on Day 1!');
+          }}
+          onOpenSettings={() => setActiveModal('settings')}
+        />
+      )}
+
+      {/* Menus, Mall, Daraz Wardrobe, Upgrades, Finances, Pets, Missions, Settings */}
       <GameModals
         activeModal={activeModal}
         gameState={gameState}
@@ -1416,18 +1520,26 @@ export default function App() {
         onStartNewGame={() => {
           const fresh = { ...createInitialGameState(), started: true };
           setGameState(fresh);
+          setShowTitleScreen(false);
           setActiveModal(null);
         }}
         onContinueGame={() => {
           setGameState((p) => ({ ...p, started: true }));
+          setShowTitleScreen(false);
           setActiveModal(null);
         }}
         onOpenModal={(m) => setActiveModal(m)}
+        onOpenShop={handleRequestShop}
+        onBackToTitle={() => {
+          setActiveModal(null);
+          setShowTitleScreen(true);
+        }}
         onBuyItem={handleBuyItem}
         onUpgradeHouse={handleUpgradeHouse}
         onEquipOutfit={(outfit) => {
           sound.playTap();
           setGameState((p) => ({ ...p, equippedOutfit: outfit }));
+          showToast('Purnima changed into her new dress!');
         }}
         onCarePet={handleCarePet}
         onClaimChallenge={handleClaimChallenge}
@@ -1444,6 +1556,7 @@ export default function App() {
           const fresh = resetSavedGame();
           setHasSave(false);
           setGameState({ ...fresh, started: true });
+          setShowTitleScreen(false);
           setActiveModal(null);
           showToast('Fresh life started on Day 1!');
         }}

@@ -30,6 +30,11 @@
 }
 
 /* Custom thin scrollbar for modals on mobile & desktop */
+.game-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
 .game-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;

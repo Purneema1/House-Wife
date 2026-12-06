@@ -16,7 +16,8 @@ import {
   getInteractiveStations,
 } from '../game/three/house';
 import { createMaterialLibrary } from '../game/three/materials';
-import { animateAquarium } from '../game/three/pets';
+import { updateOutdoorWorld } from '../game/three/outdoor';
+import { animateAquarium, animateCarWheels } from '../game/three/pets';
 import {
   GameState,
   InteractiveStation,
@@ -49,13 +50,18 @@ export interface RoomDoorsState {
   bathroom: boolean;
   kitchen: boolean;
   bedroom: boolean;
+  garden: boolean;
 }
 
-export interface RoomCommand {
-  type: 'open_and_enter' | 'exit_room';
-  room: 'bathroom' | 'kitchen' | 'bedroom';
-  targetAfter?: { x: number; z: number };
-}
+export type RoomCommand =
+  | {
+      type: 'open_and_enter' | 'exit_room';
+      room: 'bathroom' | 'kitchen' | 'bedroom';
+      targetAfter?: { x: number; z: number };
+    }
+  | {
+      type: 'toggle_garden_gate';
+    };
 
 interface GameSceneProps {
   gameState: GameState;
@@ -71,8 +77,11 @@ interface GameSceneProps {
   pasteProgressRef: React.MutableRefObject<number>;
   liveStepCountRef: React.MutableRefObject<number>;
   liveChoreKindRef: React.MutableRefObject<MiniGameId | null>;
+  cameraZoomCmdRef?: React.MutableRefObject<{ delta?: number; reset?: boolean } | null>;
   activeAction: PurnimaAction;
   highlightStationId: StationId | null;
+  wardrobeOpen?: boolean;
+  isPaused?: boolean;
   onNearStationChange: (station: InteractiveStation | null) => void;
   onRoomChange: (room: RoomId, doors: RoomDoorsState) => void;
   onInteractKey: () => void;
@@ -86,6 +95,40 @@ const _fogColor = new THREE.Color();
 const _sunColor = new THREE.Color();
 const _hemiSky = new THREE.Color();
 const _hemiGround = new THREE.Color();
+const _carPt = new THREE.Vector3();
+const _carTan = new THREE.Vector3();
+
+const HOME_TO_OFFICE_CURVE = new THREE.CatmullRomCurve3(
+  [
+    new THREE.Vector3(7.4, 0, 7.6),
+    new THREE.Vector3(7.4, 0, 10.6),
+    new THREE.Vector3(7.4, 0, 12.6),
+    new THREE.Vector3(8.8, 0, 13.75),
+    new THREE.Vector3(12.9, 0, 13.75),
+    new THREE.Vector3(17.1, 0, 13.75),
+    new THREE.Vector3(18.5, 0, 12.6),
+    new THREE.Vector3(18.5, 0, 10.4),
+    new THREE.Vector3(18.5, 0, 8.9),
+  ],
+  false,
+  'centripetal'
+);
+
+const OFFICE_TO_HOME_CURVE = new THREE.CatmullRomCurve3(
+  [
+    new THREE.Vector3(18.5, 0, 8.9),
+    new THREE.Vector3(18.5, 0, 11.2),
+    new THREE.Vector3(18.5, 0, 12.8),
+    new THREE.Vector3(17.1, 0, 13.75),
+    new THREE.Vector3(12.9, 0, 13.75),
+    new THREE.Vector3(8.8, 0, 13.75),
+    new THREE.Vector3(7.4, 0, 12.8),
+    new THREE.Vector3(7.4, 0, 10.6),
+    new THREE.Vector3(7.4, 0, 7.6),
+  ],
+  false,
+  'centripetal'
+);
 
 export function computeWeatherFromState(
   timeMinutes: number,
@@ -111,6 +154,24 @@ function detectRoom(x: number, z: number, bounds: HouseWorldRefs['bounds']): Roo
 
 const _uWay = { x: 0, z: 0 };
 
+function isInsideOffice(x: number, z: number): boolean {
+  return x >= 15.35 && x <= 21.65 && z >= 1.65 && z <= 6.75;
+}
+
+function isInsideShop(x: number, z: number): boolean {
+  return x >= -18.25 && x <= -12.95 && z >= 2.15 && z <= 7.05;
+}
+
+function isInsideCompound(x: number, z: number): boolean {
+  return x > -12.15 && x < 11.25 && z > -7.0 && z < 9.92;
+}
+
+function getSurfaceFloorY(x: number, z: number, bounds: HouseWorldRefs['bounds']): number {
+  if (detectRoom(x, z, bounds) !== 'outdoor') return 0.14;
+  if (isInsideOffice(x, z) || isInsideShop(x, z)) return 0.14;
+  return 0.0;
+}
+
 function computeUmeshWaypoint(
   curX: number,
   curZ: number,
@@ -120,6 +181,39 @@ function computeUmeshWaypoint(
 ) {
   const curRoom = detectRoom(curX, curZ, bounds);
   const goalRoom = detectRoom(goalX, goalZ, bounds);
+
+  // Route cleanly through Office glass entrance & around the executive desk without clipping!
+  const curOffice = isInsideOffice(curX, curZ);
+  const goalOffice = isInsideOffice(goalX, goalZ);
+  if (curOffice && !goalOffice) {
+    if (curZ < 4.9 && Math.abs(curX - 18.5) < 1.35) {
+      _uWay.x = 16.75;
+      _uWay.z = 4.25;
+      return _uWay;
+    }
+    if (curZ < 6.75) {
+      _uWay.x = 18.5;
+      _uWay.z = 7.35;
+      return _uWay;
+    }
+  }
+  if (!curOffice && goalOffice) {
+    if (curZ > 6.85) {
+      _uWay.x = 18.5;
+      _uWay.z = 6.25;
+      return _uWay;
+    }
+    if (goalZ < 4.1 && curZ > 4.2 && Math.abs(curX - 18.5) < 1.35) {
+      _uWay.x = 16.75;
+      _uWay.z = 4.25;
+      return _uWay;
+    }
+  }
+  if (curOffice && goalOffice && goalZ < 4.1 && curZ > 4.2 && Math.abs(curX - 18.5) < 1.35) {
+    _uWay.x = 16.75;
+    _uWay.z = 3.85;
+    return _uWay;
+  }
 
   if (curRoom !== goalRoom) {
     // Exit current enclosed room through its doorway first
@@ -141,6 +235,11 @@ function computeUmeshWaypoint(
 
     // Crossing between yard and house always goes through Front Door (0, bounds.maxZ)
     if (curRoom === 'outdoor' && goalRoom !== 'outdoor') {
+      if (!isInsideCompound(curX, curZ)) {
+        _uWay.x = 0;
+        _uWay.z = 9.15;
+        return _uWay;
+      }
       if (curZ > bounds.maxZ + 0.15 && Math.abs(curX) > 0.6) {
         _uWay.x = 0;
         _uWay.z = bounds.maxZ + 0.75;
@@ -204,8 +303,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
   pasteProgressRef,
   liveStepCountRef,
   liveChoreKindRef,
+  cameraZoomCmdRef,
   activeAction,
   highlightStationId,
+  wardrobeOpen = false,
+  isPaused = false,
   onNearStationChange,
   onRoomChange,
   onInteractKey,
@@ -220,6 +322,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
   const highlightRef = useRef(highlightStationId);
   highlightRef.current = highlightStationId;
+
+  const wardrobeOpenRef = useRef(wardrobeOpen);
+  wardrobeOpenRef.current = wardrobeOpen;
+
+  const pausedRef = useRef(isPaused);
+  pausedRef.current = isPaused;
 
   const nearCallbackRef = useRef(onNearStationChange);
   nearCallbackRef.current = onNearStationChange;
@@ -281,11 +389,13 @@ export const GameScene: React.FC<GameSceneProps> = ({
     pmremGenerator.dispose();
 
     const initAspect = container.clientWidth / Math.max(1, container.clientHeight);
-    const computeFovForAspect = (asp: number) =>
-      asp < 1.0 ? THREE.MathUtils.clamp(54 + (1.0 - asp) * 28, 54, 69) : 54;
+    const computeFovForAspect = (asp: number, wide = false) => {
+      const base = asp < 1.0 ? THREE.MathUtils.clamp(54 + (1.0 - asp) * 28, 54, 69) : 54;
+      return wide ? Math.min(78, base + 10) : base;
+    };
 
     const camera = new THREE.PerspectiveCamera(
-      computeFovForAspect(initAspect),
+      computeFovForAspect(initAspect, Boolean(stateRef.current.settings.wideFov)),
       initAspect,
       0.1,
       140
@@ -378,11 +488,22 @@ export const GameScene: React.FC<GameSceneProps> = ({
       renderer.compile(scene, camera);
     }
 
+    let camYaw = 0;
+    let camPitch = 0.5;
+    let camZoom = 1.0;
+    let camZoomSmooth = 1.0;
+
     const keys: Record<string, boolean> = {};
     const onKeyDown = (e: KeyboardEvent) => {
       keys[e.code] = true;
       if (e.code === 'Space') jumpTriggerRef.current = true;
       if (e.code === 'KeyE') interactCallbackRef.current();
+      if (e.code === 'Equal' || e.code === 'NumpadAdd') {
+        camZoom = THREE.MathUtils.clamp(camZoom * 0.85, 0.22, 1.95);
+      }
+      if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
+        camZoom = THREE.MathUtils.clamp(camZoom * 1.18, 0.22, 1.95);
+      }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       keys[e.code] = false;
@@ -390,35 +511,76 @@ export const GameScene: React.FC<GameSceneProps> = ({
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
-    let camYaw = 0;
-    let camPitch = 0.52;
+    const activePointers = new Map<number, { x: number; y: number }>();
     let dragPointerId: number | null = null;
     let lastDragX = 0;
     let lastDragY = 0;
+    let lastPinchDist: number | null = null;
+
+    const getPinchDistance = () => {
+      const pts = Array.from(activePointers.values());
+      if (pts.length < 2) return null;
+      return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    };
 
     const canvasEl = renderer.domElement;
     const onPointerDown = (e: PointerEvent) => {
-      if (dragPointerId !== null) return;
-      dragPointerId = e.pointerId;
-      lastDragX = e.clientX;
-      lastDragY = e.clientY;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size >= 2) {
+        dragPointerId = null;
+        lastPinchDist = getPinchDistance();
+      } else {
+        dragPointerId = e.pointerId;
+        lastDragX = e.clientX;
+        lastDragY = e.clientY;
+        lastPinchDist = null;
+      }
     };
     const onPointerMove = (e: PointerEvent) => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size >= 2) {
+        const dist = getPinchDistance();
+        if (dist !== null && lastPinchDist !== null && dist > 8) {
+          const ratio = lastPinchDist / dist;
+          camZoom = THREE.MathUtils.clamp(camZoom * ratio, 0.22, 1.95);
+        }
+        lastPinchDist = dist;
+        return;
+      }
+
       if (e.pointerId !== dragPointerId) return;
-      const sens = 0.0055 * (stateRef.current.settings.cameraSensitivity || 1);
+      const sens = 0.006 * (stateRef.current.settings.cameraSensitivity || 1);
       const dx = e.clientX - lastDragX;
       const dy = e.clientY - lastDragY;
       lastDragX = e.clientX;
       lastDragY = e.clientY;
+      // Full 360-degree continuous horizontal orbit + comfortable vertical pitch (eye-level to aerial)
       camYaw -= dx * sens;
-      camPitch = THREE.MathUtils.clamp(camPitch + dy * sens * 0.7, 0.25, 1.08);
+      camPitch = THREE.MathUtils.clamp(camPitch + dy * sens * 0.72, 0.08, 1.24);
     };
     const onPointerUp = (e: PointerEvent) => {
-      if (e.pointerId === dragPointerId) {
+      activePointers.delete(e.pointerId);
+      lastPinchDist = null;
+      if (activePointers.size === 1) {
+        const [remainId, pt] = activePointers.entries().next().value as [
+          number,
+          { x: number; y: number },
+        ];
+        dragPointerId = remainId;
+        lastDragX = pt.x;
+        lastDragY = pt.y;
+      } else if (activePointers.size === 0) {
         dragPointerId = null;
       }
     };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      camZoom = THREE.MathUtils.clamp(camZoom * Math.exp(e.deltaY * 0.0014), 0.22, 1.95);
+    };
     canvasEl.addEventListener('pointerdown', onPointerDown);
+    canvasEl.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
@@ -429,7 +591,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       const h = Math.max(1, container.clientHeight);
       const asp = w / h;
       camera.aspect = asp;
-      camera.fov = computeFovForAspect(asp);
+      camera.fov = computeFovForAspect(asp, Boolean(stateRef.current.settings.wideFov));
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
@@ -441,24 +603,48 @@ export const GameScene: React.FC<GameSceneProps> = ({
     const pPos = { x: 0, y: 0.14, z: 1.4, yaw: Math.PI };
     const startMins = stateRef.current.timeMinutes;
     const uPos = {
-      x: startMins >= 360 && startMins < 440 ? -3.35 : startMins >= 1320 || startMins < 360 ? -4.25 : 2.45,
+      x: startMins >= 360 && startMins < 440 ? -2.95 : startMins >= 1320 || startMins < 360 ? -4.35 : 2.45,
       y: startMins >= 1320 || startMins < 360 ? 0.45 : 0.14,
-      z: startMins >= 360 && startMins < 440 ? -2.35 : startMins >= 1320 || startMins < 360 ? -2.45 : 1.35,
+      z: startMins >= 360 && startMins < 440 ? -2.45 : startMins >= 1320 || startMins < 360 ? -3.02 : 1.35,
       yaw: 0,
     };
     let jumpVel = 0;
-    const doorsOpen: RoomDoorsState = { bathroom: false, kitchen: false, bedroom: false };
-    const doorAngles = { bathroom: 0, kitchen: 0, bedroom: 0, front: 0 };
+    const doorsOpen: RoomDoorsState = {
+      bathroom: false,
+      kitchen: false,
+      bedroom: false,
+      garden: false,
+    };
+    const doorAngles = {
+      bathroom: 0,
+      kitchen: 0,
+      bedroom: 0,
+      wardrobe: 0,
+      front: 0,
+      gardenGate: 0,
+      drivewayGate: 0,
+    };
+    let gateWasCrossed = false;
     let currentRoom: RoomId = 'living';
     let lastReportedRoom: RoomId = 'living';
     let brushAnimPhase = 0;
     let lastNearId: string | null = null;
     let lastOutfit = stateRef.current.equippedOutfit;
+    let lastQuality = stateRef.current.settings.displayQuality;
+    let lastWideFov = Boolean(stateRef.current.settings.wideFov);
+    let wasLiveChore = false;
     let minimapTimer = 0;
     let frameId = 0;
     let lastTime = performance.now();
     let elapsed = 0;
     let disposed = false;
+    let smoothMins = startMins;
+    let lastDiscreteMins = startMins;
+    const smoothCarPos = {
+      x: startMins >= 560 && startMins < 1096 ? 18.5 : 7.4,
+      z: startMins >= 560 && startMins < 1096 ? 8.9 : 7.6,
+      yaw: startMins >= 560 && startMins < 1096 ? Math.PI : 0,
+    };
 
     const clock = new THREE.Clock();
 
@@ -473,7 +659,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       if (prevRoom === 'bathroom') {
         x = Math.max(-5.5 + r, x);
         z = THREE.MathUtils.clamp(z, -0.3 + r, 3.6 - r);
-        const atOpenBathDoor = doorsOpen.bathroom && z >= 1.22 && z <= 2.08;
+        const atOpenBathDoor =
+          (doorsOpen.bathroom || pPos.x >= -2.95) && z >= 1.22 && z <= 2.08;
         if (!atOpenBathDoor) {
           x = Math.min(-2.3 - r, x);
         }
@@ -557,6 +744,16 @@ export const GameScene: React.FC<GameSceneProps> = ({
           else if (prevZ <= b.minZ) z = Math.min(b.minZ - r, z);
           else if (prevX <= b.minX) x = Math.min(b.minX - r, x);
           else if (prevX >= b.maxX) x = Math.max(b.maxX + r, x);
+        }
+      }
+
+      // Enclosed Garden Gate Check: ONLY allow crossing z = 9.92 inside compound through OPEN Main Garden Gate!
+      if (x > -12.15 - r && x < 11.25 + r) {
+        const atOpenGardenGate = doorsOpen.garden && x >= -0.95 && x <= 0.95;
+        if (prevZ <= 9.92 && z > 9.92 - r && !atOpenGardenGate) {
+          z = Math.min(9.92 - r, z);
+        } else if (prevZ >= 9.92 && z < 9.92 + r && !atOpenGardenGate) {
+          z = Math.max(9.92 + r, z);
         }
       }
 
@@ -699,26 +896,78 @@ export const GameScene: React.FC<GameSceneProps> = ({
         applyPurnimaOutfit(purnima, gs.equippedOutfit);
       }
 
+      if (lastQuality !== gs.settings.displayQuality) {
+        lastQuality = gs.settings.displayQuality;
+        if (!isSoftwareGl) {
+          renderer.setPixelRatio(
+            lastQuality === 'high' ? Math.min(window.devicePixelRatio, 2) : 1
+          );
+          renderer.shadowMap.enabled = lastQuality === 'high';
+          sunLight.castShadow = lastQuality === 'high';
+        }
+      }
+
+      const wideFovNow = Boolean(gs.settings.wideFov);
+      if (lastWideFov !== wideFovNow) {
+        lastWideFov = wideFovNow;
+        camera.fov = computeFovForAspect(camera.aspect, wideFovNow);
+        camera.updateProjectionMatrix();
+      }
+
       worldRefs.ceilingFan.rotation.y += delta * 2.4;
 
-      // Process explicit Room Open/Enter/Exit commands from UI Interact button
+      // Update Real-Time Analog & Digital Wall Clocks cleanly from live system time
+      const liveWallDate = new Date();
+      const secFloat = liveWallDate.getSeconds() + liveWallDate.getMilliseconds() / 1000;
+      const minFloat = liveWallDate.getMinutes() + secFloat / 60;
+      const hrFloat = (liveWallDate.getHours() % 12) + minFloat / 60;
+      worldRefs.clockHourPivot.rotation.z = -(hrFloat / 12) * Math.PI * 2;
+      worldRefs.clockMinutePivot.rotation.z = -(minFloat / 60) * Math.PI * 2;
+      worldRefs.clockSecondPivot.rotation.z = -(secFloat / 60) * Math.PI * 2;
+      worldRefs.updateDigitalClock(liveWallDate);
+
+      // Maintain 60fps continuous clock interpolation so car motion & lighting glide smoothly
+      if (gs.timeMinutes !== lastDiscreteMins) {
+        const diff = gs.timeMinutes - lastDiscreteMins;
+        if (Math.abs(diff) > 6 || diff < 0) {
+          smoothMins = gs.timeMinutes;
+        } else {
+          smoothMins = THREE.MathUtils.lerp(smoothMins, gs.timeMinutes, 0.45);
+        }
+        lastDiscreteMins = gs.timeMinutes;
+      }
+      if (gs.started && !pausedRef.current) {
+        const maxAhead = lastDiscreteMins + gs.settings.daySpeed * 1.02;
+        smoothMins = Math.min(maxAhead, smoothMins + gs.settings.daySpeed * delta);
+      }
+
+      // Process explicit Room / Garden Gate commands from UI Interact button
       if (roomCommandRef.current) {
         const cmd = roomCommandRef.current;
         roomCommandRef.current = null;
-        if (cmd.type === 'open_and_enter') {
-          doorsOpen[cmd.room] = true;
+        if (cmd.type === 'toggle_garden_gate') {
+          doorsOpen.garden = !doorsOpen.garden;
+          gateWasCrossed = false;
+          roomCallbackRef.current(currentRoom, { ...doorsOpen });
+        } else if (cmd.type === 'open_and_enter') {
           if (cmd.room === 'bathroom') {
-            pPos.x = -3.4;
+            // Auto-close bathroom door right behind Purnima after entering!
+            doorsOpen.bathroom = false;
+            doorAngles.bathroom = -1.42;
+            pPos.x = -3.45;
             pPos.z = 1.68;
             pPos.yaw = -Math.PI / 2;
-          } else if (cmd.room === 'kitchen') {
-            pPos.x = 3.2;
-            pPos.z = -1.05;
-            pPos.yaw = Math.PI;
-          } else if (cmd.room === 'bedroom') {
-            pPos.x = -2.72;
-            pPos.z = -2.15;
-            pPos.yaw = -Math.PI / 2;
+          } else {
+            doorsOpen[cmd.room] = true;
+            if (cmd.room === 'kitchen') {
+              pPos.x = 3.2;
+              pPos.z = -1.05;
+              pPos.yaw = Math.PI;
+            } else if (cmd.room === 'bedroom') {
+              pPos.x = -2.72;
+              pPos.z = -2.15;
+              pPos.yaw = -Math.PI / 2;
+            }
           }
           if (cmd.targetAfter) {
             autoWalkTargetRef.current = { x: cmd.targetAfter.x, z: cmd.targetAfter.z };
@@ -754,6 +1003,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       const isVacuumChore = actionRef.current === 'clean';
       const isEatChore = actionRef.current === 'eat';
       const isWatchTVChore = actionRef.current === 'watchTV';
+      const isFeedFishChore = actionRef.current === 'feedFish';
+      const isOfficeWorkChore = liveChoreKindRef.current === 'umesh_office';
       const isLiveChore =
         isBrushingOrWashing ||
         isKitchenSinkChore ||
@@ -763,7 +1014,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
         isTikTokChore ||
         isVacuumChore ||
         isEatChore ||
-        isWatchTVChore;
+        isWatchTVChore ||
+        isFeedFishChore ||
+        isOfficeWorkChore;
 
       // 1. Movement Input
       let moveX = joystickRef.current.active ? joystickRef.current.dx : 0;
@@ -780,7 +1033,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       let speedMag = 0;
 
       if (isBrushingOrWashing) {
-        doorsOpen.bathroom = true;
+        doorsOpen.bathroom = false;
         nextX = THREE.MathUtils.damp(pPos.x, -4.3, 8, delta);
         nextZ = THREE.MathUtils.damp(pPos.z, 1.75, 8, delta);
         pPos.yaw = -Math.PI / 2;
@@ -844,6 +1097,13 @@ export const GameScene: React.FC<GameSceneProps> = ({
         nextX = THREE.MathUtils.damp(pPos.x, -0.62, 8, delta);
         nextZ = THREE.MathUtils.damp(pPos.z, -1.2, 8, delta);
         pPos.yaw = Math.PI;
+      } else if (isFeedFishChore) {
+        doorsOpen.bathroom = false;
+        doorsOpen.kitchen = false;
+        doorsOpen.bedroom = false;
+        nextX = THREE.MathUtils.damp(pPos.x, -1.45, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, -2.84, 8, delta);
+        pPos.yaw = Math.PI;
       } else if (hasManualInput) {
         autoWalkTargetRef.current = null;
         const len = Math.hypot(moveX, moveZ);
@@ -869,6 +1129,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
         const goal = autoWalkTargetRef.current;
         const targetIsOutdoor = goal.targetRoom === 'outdoor';
         const currentlyOutdoor = currentRoom === 'outdoor';
+        const currentlyInCompound = isInsideCompound(pPos.x, pPos.z);
+        const targetInCompound = isInsideCompound(goal.x, goal.z);
 
         // 1. If inside an enclosed room and going elsewhere, step out through its doorway first
         if (
@@ -879,14 +1141,42 @@ export const GameScene: React.FC<GameSceneProps> = ({
           goal.targetRoom !== currentRoom
         ) {
           roomCommandRef.current = { type: 'exit_room', room: currentRoom };
+        } else if (!currentlyInCompound && targetInCompound) {
+          // 2a. Outside the garden gate heading into yard/house -> always pass through Main Garden Gate!
+          if (Math.hypot(pPos.x - 0, pPos.z - 9.92) < 1.75 && !doorsOpen.garden) {
+            doorsOpen.garden = true;
+            gateWasCrossed = false;
+            roomCallbackRef.current(currentRoom, { ...doorsOpen });
+          }
+          const dxG = 0 - pPos.x;
+          const dzG = 9.1 - pPos.z;
+          const ang = Math.atan2(dxG, dzG);
+          nextX += Math.sin(ang) * 3.8 * delta;
+          nextZ += Math.cos(ang) * 3.8 * delta;
+          pPos.yaw = ang;
+          speedMag = 0.8;
         } else if (currentlyOutdoor !== targetIsOutdoor && goal.targetRoom) {
-          // 2. Crossing between house and yard always goes through the Front Door!
+          // 2b. Crossing between house and yard always goes through the Front Door!
           const frontGoalZ = currentlyOutdoor
             ? worldRefs.bounds.maxZ - 0.7
             : worldRefs.bounds.maxZ + 0.75;
           const dxF = 0 - pPos.x;
           const dzF = frontGoalZ - pPos.z;
           const ang = Math.atan2(dxF, dzF);
+          nextX += Math.sin(ang) * 3.8 * delta;
+          nextZ += Math.cos(ang) * 3.8 * delta;
+          pPos.yaw = ang;
+          speedMag = 0.8;
+        } else if (currentlyInCompound && !targetInCompound) {
+          // 2c. Inside yard heading out to Street, Shop, or Office -> always exit via Main Garden Gate!
+          if (Math.hypot(pPos.x - 0, pPos.z - 9.92) < 1.75 && !doorsOpen.garden) {
+            doorsOpen.garden = true;
+            gateWasCrossed = false;
+            roomCallbackRef.current(currentRoom, { ...doorsOpen });
+          }
+          const dxG = 0 - pPos.x;
+          const dzG = 10.68 - pPos.z;
+          const ang = Math.atan2(dxG, dzG);
           nextX += Math.sin(ang) * 3.8 * delta;
           nextZ += Math.cos(ang) * 3.8 * delta;
           pPos.yaw = ang;
@@ -937,9 +1227,10 @@ export const GameScene: React.FC<GameSceneProps> = ({
         }
       }
 
-      // Apply world bounds, strict door-only room wall collisions, & solid furniture/rack AABBs
-      nextX = THREE.MathUtils.clamp(nextX, -12.5, 12.5);
-      nextZ = THREE.MathUtils.clamp(nextZ, -12.0, 11.8);
+      // Apply world bounds, strict door-only room wall collisions, & solid furniture/shop/office AABBs
+      const prevPlayerZ = pPos.z;
+      nextX = THREE.MathUtils.clamp(nextX, -21.5, 23.2);
+      nextZ = THREE.MathUtils.clamp(nextZ, -11.5, 15.6);
       if (!isLiveChore) {
         const wallPass1 = applyRoomWallCollisions(pPos.x, pPos.z, nextX, nextZ);
         const furnPass = resolveObstacleCollisions(wallPass1.x, wallPass1.z);
@@ -977,13 +1268,28 @@ export const GameScene: React.FC<GameSceneProps> = ({
       if (prevRoom === 'kitchen' && currentRoom === 'living') doorsOpen.kitchen = false;
       if (prevRoom === 'bedroom' && currentRoom === 'living') doorsOpen.bedroom = false;
 
-      if (currentRoom !== lastReportedRoom) {
+      // Auto-close Garden Gate smoothly behind Purnima once she walks through!
+      let gateStateChanged = false;
+      if (doorsOpen.garden) {
+        if ((prevPlayerZ <= 9.92 && pPos.z > 9.92) || (prevPlayerZ >= 9.92 && pPos.z < 9.92)) {
+          gateWasCrossed = true;
+        }
+        const distFromGate = Math.hypot(pPos.x - 0, pPos.z - 9.92);
+        if ((gateWasCrossed && distFromGate > 1.25) || distFromGate > 2.35) {
+          doorsOpen.garden = false;
+          gateWasCrossed = false;
+          gateStateChanged = true;
+        }
+      } else {
+        gateWasCrossed = false;
+      }
+
+      if (currentRoom !== lastReportedRoom || gateStateChanged) {
         lastReportedRoom = currentRoom;
         roomCallbackRef.current(currentRoom, { ...doorsOpen });
       }
 
-      const isIndoors = currentRoom !== 'outdoor';
-      const baseFloorY = isIndoors ? 0.14 : 0.0;
+      const baseFloorY = getSurfaceFloorY(pPos.x, pPos.z, worldRefs.bounds);
 
       if (jumpTriggerRef.current && pPos.y <= baseFloorY + 0.02) {
         jumpVel = 5.4;
@@ -1000,8 +1306,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       purnima.root.rotation.y = pPos.yaw;
       pShadow.position.set(pPos.x, baseFloorY + 0.02, pPos.z);
 
-      // 2. Umesh Complete Autonomous Daily Routine (Wake -> Ready -> Breakfast -> Tiffin -> Office -> Home -> Dinner -> TV -> Give Money -> Sleep)
-      const mins = gs.timeMinutes;
+      // 2. Umesh Complete Autonomous Daily Routine (60fps smooth car driving along curved route!)
+      const mins = smoothMins;
       let umeshMode: UmeshAnimMode = 'idle';
       let umeshVisible = true;
       let uGoalX = uPos.x;
@@ -1012,28 +1318,24 @@ export const GameScene: React.FC<GameSceneProps> = ({
       let showBriefcase = false;
       let showCash = false;
 
+      let carX = 7.4;
+      let carZ = 7.6;
+      let carYaw = 0;
+      let carSpeed = 0;
+      let isDrivingCar = false;
+
       if (mins >= 360 && mins < 390) {
         // 6:00 AM - 6:30 AM: Wake up next to bed in bedroom
         setUmeshOutfit(umesh, 'sleepwear');
-        if (worldRefs.drivewayCar) {
-          worldRefs.drivewayCar.visible = true;
-          worldRefs.drivewayCar.position.set(7.4, 0, 7.6);
-          worldRefs.drivewayCar.rotation.y = 0;
-        }
-        uGoalX = -3.35;
-        uGoalZ = -2.35;
+        uGoalX = -2.95;
+        uGoalZ = -2.45;
         uIdleYaw = Math.PI * 0.45;
         umeshMode = mins >= 375 ? 'getReady' : 'idle';
       } else if (mins >= 390 && mins < 440) {
-        // 6:30 AM - 7:20 AM: Change into office outfit & get ready for work
+        // 6:30 AM - 7:20 AM: Change into office outfit & get ready near daraz
         setUmeshOutfit(umesh, mins >= 408 ? 'office' : 'sleepwear');
-        if (worldRefs.drivewayCar) {
-          worldRefs.drivewayCar.visible = true;
-          worldRefs.drivewayCar.position.set(7.4, 0, 7.6);
-          worldRefs.drivewayCar.rotation.y = 0;
-        }
         uGoalX = -3.1;
-        uGoalZ = -2.25;
+        uGoalZ = -1.95;
         uIdleYaw = Math.PI * 0.5;
         umeshMode = 'getReady';
       } else if (mins >= 440 && mins < 490) {
@@ -1062,63 +1364,79 @@ export const GameScene: React.FC<GameSceneProps> = ({
           umeshMode = 'idle';
         }
       } else if (mins >= 535 && mins < 560) {
-        // 8:55 AM - 9:20 AM: Leave house with tiffin & briefcase, get into car & drive to office
+        // 8:55 AM - 9:20 AM: Walk out with briefcase & tiffin, sit in car driver seat & drive smoothly to Skyline Office!
         setUmeshOutfit(umesh, 'office');
-        showBriefcase = true;
-        showTiffin = true;
-        if (mins < 548) {
-          uGoalX = 7.4;
+        if (mins < 546) {
+          showBriefcase = true;
+          showTiffin = true;
+          uGoalX = 6.35;
           uGoalZ = 7.6;
-          uIdleYaw = 0.5;
+          uIdleYaw = Math.PI / 2;
           umeshMode = 'idle';
-        } else if (worldRefs.drivewayCar) {
-          umeshVisible = false;
-          const driveT = THREE.MathUtils.clamp((mins - 548) / 12, 0, 1);
-          if (driveT < 0.45) {
-            const p1 = driveT / 0.45;
-            worldRefs.drivewayCar.visible = true;
-            worldRefs.drivewayCar.position.set(7.4, 0, THREE.MathUtils.lerp(7.6, 12.2, p1));
-            worldRefs.drivewayCar.rotation.y = p1 * (Math.PI / 2);
-          } else {
-            const p2 = (driveT - 0.45) / 0.55;
-            worldRefs.drivewayCar.visible = true;
-            worldRefs.drivewayCar.position.set(THREE.MathUtils.lerp(7.4, 21.5, p2), 0, 12.2);
-            worldRefs.drivewayCar.rotation.y = Math.PI / 2;
-          }
         } else {
-          uGoalX = 18.5;
-          uGoalZ = 9.0;
-          uTargetY = 0;
-          umeshMode = 'walk';
+          isDrivingCar = true;
+          umeshMode = 'drive';
+          const driveT = THREE.MathUtils.clamp((mins - 546) / 14, 0, 1);
+          const uCurve = THREE.MathUtils.smoothstep(driveT, 0, 1);
+          HOME_TO_OFFICE_CURVE.getPointAt(uCurve, _carPt);
+          HOME_TO_OFFICE_CURVE.getTangentAt(uCurve, _carTan);
+          carX = _carPt.x;
+          carZ = _carPt.z;
+          carYaw = Math.atan2(_carTan.x, _carTan.z);
         }
       } else if (mins >= 560 && mins < 1080) {
-        // 9:20 AM - 6:00 PM: Working automatically at office
-        umeshVisible = false;
-        if (worldRefs.drivewayCar) worldRefs.drivewayCar.visible = false;
-      } else if (mins >= 1080 && mins < 1140) {
-        // 6:00 PM - 7:00 PM: Drive back home in evening & step inside living hall
+        // 9:20 AM - 6:00 PM: Car parked at Skyline Office; Umesh sits inside working on his 3D Laptop!
         setUmeshOutfit(umesh, 'office');
-        if (mins < 1093 && worldRefs.drivewayCar) {
-          umeshVisible = false;
-          const retT = THREE.MathUtils.clamp((mins - 1080) / 13, 0, 1);
-          worldRefs.drivewayCar.visible = true;
-          if (retT < 0.55) {
-            const p1 = retT / 0.55;
-            worldRefs.drivewayCar.position.set(THREE.MathUtils.lerp(21.5, 7.4, p1), 0, 12.2);
-            worldRefs.drivewayCar.rotation.y = -Math.PI / 2;
-          } else {
-            const p2 = (retT - 0.55) / 0.45;
-            worldRefs.drivewayCar.position.set(7.4, 0, THREE.MathUtils.lerp(12.2, 7.6, p2));
-            worldRefs.drivewayCar.rotation.y = THREE.MathUtils.lerp(-Math.PI / 2, 0, p2);
+        carX = 18.5;
+        carZ = 8.9;
+        carYaw = Math.PI;
+        if (mins < 566) {
+          if (uPos.x < 13) {
+            uPos.x = 17.3;
+            uPos.z = 8.9;
+            uPos.y = 0;
           }
-          uPos.x = 7.4;
-          uPos.z = 7.6;
-          uPos.y = 0;
+          showBriefcase = true;
+          uGoalX = 18.5;
+          uGoalZ = 3.85;
+          uIdleYaw = 0;
+          umeshMode = 'idle';
+        } else if (mins < 1074) {
+          uGoalX = 18.5;
+          uGoalZ = 3.85;
+          uIdleYaw = 0;
+          umeshMode = 'work';
         } else {
-          if (worldRefs.drivewayCar) {
-            worldRefs.drivewayCar.visible = true;
-            worldRefs.drivewayCar.position.set(7.4, 0, 7.6);
-            worldRefs.drivewayCar.rotation.y = 0;
+          showBriefcase = true;
+          uGoalX = 17.3;
+          uGoalZ = 8.9;
+          uIdleYaw = Math.PI / 2;
+          umeshMode = 'idle';
+        }
+      } else if (mins >= 1080 && mins < 1140) {
+        // 6:00 PM - 7:00 PM: Drive real 3D car smoothly home from Office & walk inside living hall
+        setUmeshOutfit(umesh, 'office');
+        if (mins < 1096) {
+          isDrivingCar = true;
+          umeshMode = 'drive';
+          const retT = THREE.MathUtils.clamp((mins - 1080) / 16, 0, 1);
+          const uCurve = THREE.MathUtils.smoothstep(retT, 0, 1);
+          OFFICE_TO_HOME_CURVE.getPointAt(uCurve, _carPt);
+          OFFICE_TO_HOME_CURVE.getTangentAt(uCurve, _carTan);
+          carX = _carPt.x;
+          carZ = _carPt.z;
+          const forwardYaw = Math.atan2(_carTan.x, _carTan.z);
+          if (uCurve > 0.72) {
+            const parkBlend = THREE.MathUtils.smoothstep(uCurve, 0.72, 0.96);
+            carYaw = THREE.MathUtils.lerp(-Math.PI / 2, 0, parkBlend);
+          } else {
+            carYaw = forwardYaw;
+          }
+        } else {
+          if (uPos.x > 13) {
+            uPos.x = 6.35;
+            uPos.z = 7.6;
+            uPos.y = 0;
           }
           showBriefcase = mins < 1125;
           showTiffin = mins < 1125;
@@ -1130,11 +1448,6 @@ export const GameScene: React.FC<GameSceneProps> = ({
       } else if (mins >= 1140 && mins < 1200) {
         // 7:00 PM - 8:00 PM: Eat evening dinner at dining table
         setUmeshOutfit(umesh, 'office');
-        if (worldRefs.drivewayCar) {
-          worldRefs.drivewayCar.visible = true;
-          worldRefs.drivewayCar.position.set(7.4, 0, 7.6);
-          worldRefs.drivewayCar.rotation.y = 0;
-        }
         uGoalX = 2.45;
         uGoalZ = 1.35;
         uIdleYaw = Math.PI / 2;
@@ -1166,8 +1479,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       } else {
         // 10:00 PM - 6:00 AM: Walk into bedroom & sleep in bed
         setUmeshOutfit(umesh, 'sleepwear');
-        uGoalX = -4.25;
-        uGoalZ = -2.45;
+        uGoalX = -4.35;
+        uGoalZ = -3.02;
         uIdleYaw = 0;
         const distBed = Math.hypot(uGoalX - uPos.x, uGoalZ - uPos.z);
         if (distBed < 0.45) {
@@ -1178,8 +1491,30 @@ export const GameScene: React.FC<GameSceneProps> = ({
         }
       }
 
+      // When viewing Office Work interactively, place Umesh at his 3D Laptop desk & park car outside!
+      if (isOfficeWorkChore) {
+        setUmeshOutfit(umesh, 'office');
+        isDrivingCar = false;
+        carX = 18.5;
+        carZ = 8.9;
+        carYaw = Math.PI;
+        carSpeed = 0;
+        umeshVisible = true;
+        uPos.x = 18.5;
+        uPos.z = 3.85;
+        uPos.y = 0.14;
+        uPos.yaw = 0;
+        uGoalX = 18.5;
+        uGoalZ = 3.85;
+        uIdleYaw = 0;
+        umeshMode = 'work';
+        showBriefcase = false;
+        showTiffin = false;
+        showCash = false;
+      }
+
       // Join Purnima at the dining table or sofa when Umesh is home during live Eat / Watch TV scenes
-      if (gs.umesh.location === 'home') {
+      if (gs.umesh.location === 'home' && !isOfficeWorkChore) {
         if (isEatChore) {
           umeshVisible = true;
           uGoalX = 2.45;
@@ -1195,34 +1530,78 @@ export const GameScene: React.FC<GameSceneProps> = ({
         }
       }
 
-      if (umeshVisible) {
-        const wp = computeUmeshWaypoint(uPos.x, uPos.z, uGoalX, uGoalZ, worldRefs.bounds);
-        const udx = wp.x - uPos.x;
-        const udz = wp.z - uPos.z;
-        const udist = Math.hypot(udx, udz);
-
-        if (udist > 0.14) {
-          const walkStep = Math.min(udist, delta * 2.85);
-          uPos.x += (udx / udist) * walkStep;
-          uPos.z += (udz / udist) * walkStep;
-          const moveYaw = Math.atan2(udx, udz);
-          let yDiff = moveYaw - uPos.yaw;
-          while (yDiff > Math.PI) yDiff -= Math.PI * 2;
-          while (yDiff < -Math.PI) yDiff += Math.PI * 2;
-          uPos.yaw += yDiff * Math.min(1, delta * 10);
-          umeshMode = 'walk';
-          uTargetY = detectRoom(uPos.x, uPos.z, worldRefs.bounds) === 'outdoor' ? 0.0 : 0.14;
-        } else {
-          let yDiff = uIdleYaw - uPos.yaw;
-          while (yDiff > Math.PI) yDiff -= Math.PI * 2;
-          while (yDiff < -Math.PI) yDiff += Math.PI * 2;
-          uPos.yaw += yDiff * Math.min(1, delta * 8);
-          if (umeshMode !== 'sleep') {
-            uTargetY = detectRoom(uPos.x, uPos.z, worldRefs.bounds) === 'outdoor' ? 0.0 : 0.14;
-          }
-        }
-        uPos.y = THREE.MathUtils.damp(uPos.y, uTargetY, 10, delta);
+      const prevCarX = smoothCarPos.x;
+      const prevCarZ = smoothCarPos.z;
+      if (isDrivingCar) {
+        smoothCarPos.x = THREE.MathUtils.damp(smoothCarPos.x, carX, 8.5, delta);
+        smoothCarPos.z = THREE.MathUtils.damp(smoothCarPos.z, carZ, 8.5, delta);
+        let yDiffC = carYaw - smoothCarPos.yaw;
+        while (yDiffC > Math.PI) yDiffC -= Math.PI * 2;
+        while (yDiffC < -Math.PI) yDiffC += Math.PI * 2;
+        smoothCarPos.yaw += yDiffC * Math.min(1, delta * 9);
+        carSpeed = Math.min(12, Math.hypot(smoothCarPos.x - prevCarX, smoothCarPos.z - prevCarZ) / Math.max(0.004, delta));
+      } else {
+        smoothCarPos.x = carX;
+        smoothCarPos.z = carZ;
+        smoothCarPos.yaw = carYaw;
+        carSpeed = 0;
       }
+
+      if (worldRefs.drivewayCar) {
+        worldRefs.drivewayCar.group.visible = true;
+        worldRefs.drivewayCar.group.position.set(smoothCarPos.x, 0, smoothCarPos.z);
+        worldRefs.drivewayCar.group.rotation.y = smoothCarPos.yaw;
+        const headlightsOn = isDrivingCar || mins >= 1050 || mins < 400;
+        animateCarWheels(worldRefs.drivewayCar, carSpeed, delta, headlightsOn);
+      }
+
+      if (isDrivingCar) {
+        umeshVisible = true;
+        umeshMode = 'drive';
+        umesh.root.scale.setScalar(0.66);
+        const localX = -0.34;
+        const localZ = -0.14;
+        const cosC = Math.cos(smoothCarPos.yaw);
+        const sinC = Math.sin(smoothCarPos.yaw);
+        uPos.x = smoothCarPos.x + localX * cosC + localZ * sinC;
+        uPos.z = smoothCarPos.z - localX * sinC + localZ * cosC;
+        uPos.y = 0.28;
+        uPos.yaw = smoothCarPos.yaw;
+      } else {
+        umesh.root.scale.setScalar(0.78);
+        if (umeshVisible && !isOfficeWorkChore) {
+          const wp = computeUmeshWaypoint(uPos.x, uPos.z, uGoalX, uGoalZ, worldRefs.bounds);
+          const udx = wp.x - uPos.x;
+          const udz = wp.z - uPos.z;
+          const udist = Math.hypot(udx, udz);
+
+          if (udist > 0.14) {
+            const walkStep = Math.min(udist, delta * 2.85);
+            uPos.x += (udx / udist) * walkStep;
+            uPos.z += (udz / udist) * walkStep;
+            const moveYaw = Math.atan2(udx, udz);
+            let yDiff = moveYaw - uPos.yaw;
+            while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+            while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+            uPos.yaw += yDiff * Math.min(1, delta * 10);
+            umeshMode = 'walk';
+            uTargetY = getSurfaceFloorY(uPos.x, uPos.z, worldRefs.bounds);
+          } else {
+            let yDiff = uIdleYaw - uPos.yaw;
+            while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+            while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+            uPos.yaw += yDiff * Math.min(1, delta * 8);
+            if (umeshMode !== 'sleep') {
+              uTargetY = getSurfaceFloorY(uPos.x, uPos.z, worldRefs.bounds);
+            }
+          }
+          uPos.y = THREE.MathUtils.damp(uPos.y, uTargetY, 10, delta);
+        }
+      }
+
+      const umeshWorkingLaptop = umeshMode === 'work';
+      worldRefs.updateOfficeLaptop(elapsed, umeshWorkingLaptop);
+      worldRefs.officeLaptopLight.intensity = umeshWorkingLaptop ? 1.15 : 0.25;
 
       umesh.root.visible = umeshVisible;
       umesh.root.position.set(uPos.x, uPos.y, uPos.z);
@@ -1240,9 +1619,19 @@ export const GameScene: React.FC<GameSceneProps> = ({
       const uNearKitchenDoor = umeshVisible && Math.hypot(uPos.x - 3.2, uPos.z - -0.5) < 1.35;
       const uNearFrontDoor = umeshVisible && Math.hypot(uPos.x - 0, uPos.z - worldRefs.bounds.maxZ) < 1.5;
 
+      // Bathroom door automatically closes once Purnima is inside, opening briefly when walking through doorway
+      const atBathExit =
+        currentRoom === 'bathroom' &&
+        !isBrushingOrWashing &&
+        Math.hypot(pPos.x - -2.3, pPos.z - 1.65) < 0.72;
+      const approachingBathOutside =
+        currentRoom === 'living' &&
+        doorsOpen.bathroom &&
+        Math.hypot(pPos.x - -2.3, pPos.z - 1.65) < 1.35;
+
       doorAngles.bathroom = THREE.MathUtils.damp(
         doorAngles.bathroom,
-        doorsOpen.bathroom || currentRoom === 'bathroom' ? -1.55 : 0,
+        atBathExit || approachingBathOutside ? -1.55 : 0,
         7,
         delta
       );
@@ -1261,10 +1650,47 @@ export const GameScene: React.FC<GameSceneProps> = ({
       const nearFrontDoor = Math.hypot(pPos.x - 0, pPos.z - worldRefs.bounds.maxZ) < 1.7 || uNearFrontDoor;
       doorAngles.front = THREE.MathUtils.damp(doorAngles.front, nearFrontDoor ? -1.45 : 0, 7, delta);
 
+      const uNearGardenGate =
+        umeshVisible && !isDrivingCar && Math.hypot(uPos.x - 0, uPos.z - 9.92) < 1.5;
+      doorAngles.gardenGate = THREE.MathUtils.damp(
+        doorAngles.gardenGate,
+        doorsOpen.garden || uNearGardenGate ? 1.48 : 0,
+        8,
+        delta
+      );
+
+      const carNearDrivewayGate =
+        isDrivingCar &&
+        smoothCarPos.z > 7.4 &&
+        smoothCarPos.z < 12.8 &&
+        Math.abs(smoothCarPos.x - 7.4) < 2.8;
+      doorAngles.drivewayGate = THREE.MathUtils.damp(
+        doorAngles.drivewayGate,
+        carNearDrivewayGate ? 1.48 : 0,
+        8,
+        delta
+      );
+
       worldRefs.bathroomDoorPivot.rotation.y = doorAngles.bathroom;
       worldRefs.kitchenDoorPivot.rotation.y = doorAngles.kitchen;
       worldRefs.bedroomDoorPivot.rotation.y = doorAngles.bedroom;
       worldRefs.frontDoorPivot.rotation.y = doorAngles.front;
+      worldRefs.gardenGateLeftPivot.rotation.y = doorAngles.gardenGate;
+      worldRefs.gardenGateRightPivot.rotation.y = -doorAngles.gardenGate;
+      worldRefs.drivewayGateLeftPivot.rotation.y = doorAngles.drivewayGate;
+      worldRefs.drivewayGateRightPivot.rotation.y = -doorAngles.drivewayGate;
+
+      const nearDaraz =
+        currentRoom === 'bedroom' && Math.hypot(pPos.x - -4.28, pPos.z - -1.42) < 1.05;
+      const shouldOpenDaraz = wardrobeOpenRef.current || nearDaraz;
+      doorAngles.wardrobe = THREE.MathUtils.damp(
+        doorAngles.wardrobe,
+        shouldOpenDaraz ? 1.72 : 0,
+        9,
+        delta
+      );
+      worldRefs.wardrobeLeftPivot.rotation.y = doorAngles.wardrobe;
+      worldRefs.wardrobeRightPivot.rotation.y = -doorAngles.wardrobe;
 
       // Closed rooms show roof cover until she opens door / enters room!
       worldRefs.bathroomRoof.visible = !(doorsOpen.bathroom || currentRoom === 'bathroom' || isBrushingOrWashing);
@@ -1274,14 +1700,14 @@ export const GameScene: React.FC<GameSceneProps> = ({
         isKitchenSinkChore ||
         isKitchenStoveChore
       );
-      worldRefs.bedroomRoof.visible = !(doorsOpen.bedroom || currentRoom === 'bedroom');
+      worldRefs.bedroomRoof.visible = !(doorsOpen.bedroom || currentRoom === 'bedroom' || wardrobeOpenRef.current);
 
       // Cutaway foreground walls ONLY when viewing inside that specific room so everything inside fits cleanly!
       worldRefs.bathroomCutaway.visible = currentRoom !== 'bathroom' && !isBrushingOrWashing;
       worldRefs.kitchenCutaway.visible =
         currentRoom !== 'kitchen' && !isKitchenSinkChore && !isKitchenStoveChore;
-      worldRefs.bedroomCutaway.visible = currentRoom !== 'bedroom';
-      worldRefs.bathNorthWall.visible = currentRoom !== 'bedroom';
+      worldRefs.bedroomCutaway.visible = currentRoom !== 'bedroom' && !wardrobeOpenRef.current;
+      worldRefs.bathNorthWall.visible = currentRoom !== 'bedroom' && !wardrobeOpenRef.current;
 
       // Real planar mirror Reflector renders ONLY when inside bathroom (saves GPU & prevents stray reflections)
       worldRefs.bathroomMirror.visible = currentRoom === 'bathroom' || isBrushingOrWashing;
@@ -1503,7 +1929,14 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       // 3. Animate Pets
       if (worldRefs.aquarium) {
-        animateAquarium(worldRefs.aquarium, delta, elapsed);
+        animateAquarium(
+          worldRefs.aquarium,
+          delta,
+          elapsed,
+          isFeedFishChore,
+          liveStepCountRef.current,
+          brushBurstRef.current
+        );
       }
       if (worldRefs.cat) {
         const cx = -0.9 + Math.sin(elapsed * 0.55) * 1.1;
@@ -1522,6 +1955,13 @@ export const GameScene: React.FC<GameSceneProps> = ({
         worldRefs.dog.group.rotation.y = -elapsed * 0.9;
         worldRefs.dog.tail.rotation.z = Math.sin(elapsed * 10) * 0.45;
       }
+
+      // 3b. Animate Outdoor Road Traffic (Collision-free Cars, Motorbikes, Scooters, Pedestrians) & Realistic Butterflies
+      updateOutdoorWorld(worldRefs.outdoor, elapsed, delta, mins >= 1050 || mins < 390, {
+        active: isDrivingCar,
+        x: smoothCarPos.x,
+        z: smoothCarPos.z,
+      });
 
       // 4. Weather & Day/Night Lighting
       const weather = computeWeatherFromState(mins, gs.weatherMode);
@@ -1574,7 +2014,28 @@ export const GameScene: React.FC<GameSceneProps> = ({
         beaconRing.visible = false;
       }
 
-      // 6. Camera Choreography: Mobile-Portrait-Fit Full-Room & Close-Up Activity Views!
+      // 6. Camera Choreography: Full 360-Degree Orbit + Pinch/Wheel Zoom + Smart Wall Cutaways!
+      if (cameraZoomCmdRef?.current) {
+        const zCmd = cameraZoomCmdRef.current;
+        cameraZoomCmdRef.current = null;
+        if (zCmd.reset) {
+          camYaw = 0;
+          camPitch = 0.5;
+          camZoom = 1.0;
+        } else if (typeof zCmd.delta === 'number') {
+          camZoom = THREE.MathUtils.clamp(camZoom * zCmd.delta, 0.22, 1.95);
+        }
+      }
+
+      if (isLiveChore && !wasLiveChore) {
+        // Snap cleanly to the best activity framing when starting a chore, while still letting player 360-orbit/zoom anytime
+        camYaw = 0;
+        camPitch = 0.45;
+        camZoom = 1.0;
+      }
+      wasLiveChore = isLiveChore;
+      camZoomSmooth = THREE.MathUtils.damp(camZoomSmooth, camZoom, 10, delta);
+
       const isPortrait = camera.aspect < 0.92;
       const mobileFit = isPortrait
         ? THREE.MathUtils.clamp(0.86 / Math.max(0.45, camera.aspect), 1.0, 1.58)
@@ -1583,119 +2044,186 @@ export const GameScene: React.FC<GameSceneProps> = ({
         ? THREE.MathUtils.clamp(0.76 / Math.max(0.45, camera.aspect), 1.0, 1.48)
         : 1.0;
 
-      if (isApplyingPaste) {
-        _lookTarget.set(-4.6, 1.06, 1.74);
-        _camGoal.set(
-          _lookTarget.x + 1.42 * pull,
-          _lookTarget.y + 0.36 * pull,
-          _lookTarget.z + 0.72 * pull
-        );
-      } else if (isBrushingOrWashing) {
-        _lookTarget.set(-4.85, 1.18, 1.72);
-        _camGoal.set(
-          _lookTarget.x + 1.84 * pull,
-          _lookTarget.y + 0.36 * pull,
-          _lookTarget.z + 0.84 * pull
-        );
-      } else if (isKitchenSinkChore) {
-        _lookTarget.set(2.55, 1.06, -3.35);
-        _camGoal.set(
-          2.55 + (isPortrait ? 0.95 * pull : 1.35),
-          1.74 + 0.25 * pull,
-          -1.68 + 0.28 * pull
-        );
-      } else if (isKitchenStoveChore) {
-        _lookTarget.set(3.72, 1.1, -3.35);
-        _camGoal.set(
-          3.72 - (isPortrait ? 0.92 * pull : 1.32),
-          1.74 + 0.25 * pull,
-          -1.68 + 0.28 * pull
-        );
-      } else if (isWashClothesChore) {
-        _lookTarget.set(-1.12, 0.74, 2.46);
-        _camGoal.set(
-          isPortrait ? -0.58 : -1.15 + 1.18,
-          1.56 + 0.28 * pull,
-          isPortrait ? 0.56 - 0.24 * pull : 0.95
-        );
-      } else if (isFoldClothesChore) {
-        _lookTarget.set(-0.34, 0.7, 2.48);
-        _camGoal.set(
-          isPortrait ? 0.15 : -0.32 + 1.08,
-          1.58 + 0.25 * pull,
-          isPortrait ? 0.58 - 0.22 * pull : 0.98
-        );
-      } else if (isTikTokChore) {
-        _lookTarget.set(1.35, 0.98, 1.56);
-        _camGoal.set(
-          1.35 + (isPortrait ? 0.42 * pull : 0.88),
-          1.46 + 0.26 * pull,
-          Math.min(3.45, 2.84 + 0.42 * pull)
-        );
-      } else if (isVacuumChore) {
-        _lookTarget.set(pPos.x, 0.62, pPos.z + 0.48);
-        _camGoal.set(
-          pPos.x + (isPortrait ? 0.88 * pull : 1.55),
-          2.1 + 0.42 * pull,
-          pPos.z + 1.98 * pull
-        );
-      } else if (isEatChore) {
-        _lookTarget.set(3.45, 0.88, 1.32);
-        if (isPortrait) {
-          _camGoal.set(3.45, 2.55 + 0.28 * pull, 4.45 + 0.35 * pull);
+      if (isLiveChore) {
+        if (isApplyingPaste) {
+          _lookTarget.set(-4.6, 1.06, 1.74);
+          _camGoal.set(
+            _lookTarget.x + 1.42 * pull,
+            _lookTarget.y + 0.36 * pull,
+            _lookTarget.z + 0.72 * pull
+          );
+        } else if (isBrushingOrWashing) {
+          _lookTarget.set(-4.85, 1.14, 1.72);
+          _camGoal.set(
+            _lookTarget.x + 1.84 * pull,
+            _lookTarget.y + 0.34 * pull,
+            _lookTarget.z + 0.84 * pull
+          );
+        } else if (isKitchenSinkChore) {
+          _lookTarget.set(2.55, 1.06, -3.35);
+          _camGoal.set(
+            2.55 + (isPortrait ? 0.95 * pull : 1.35),
+            1.74 + 0.25 * pull,
+            -1.68 + 0.28 * pull
+          );
+        } else if (isKitchenStoveChore) {
+          _lookTarget.set(3.72, 1.1, -3.35);
+          _camGoal.set(
+            3.72 - (isPortrait ? 0.92 * pull : 1.32),
+            1.74 + 0.25 * pull,
+            -1.68 + 0.28 * pull
+          );
+        } else if (isWashClothesChore) {
+          _lookTarget.set(-1.12, 0.74, 2.46);
+          _camGoal.set(
+            isPortrait ? -0.58 : -1.15 + 1.18,
+            1.56 + 0.28 * pull,
+            isPortrait ? 0.56 - 0.24 * pull : 0.95
+          );
+        } else if (isFoldClothesChore) {
+          _lookTarget.set(-0.34, 0.7, 2.48);
+          _camGoal.set(
+            isPortrait ? 0.15 : -0.32 + 1.08,
+            1.58 + 0.25 * pull,
+            isPortrait ? 0.58 - 0.22 * pull : 0.98
+          );
+        } else if (isTikTokChore) {
+          _lookTarget.set(1.35, 0.98, 1.56);
+          _camGoal.set(
+            1.35 + (isPortrait ? 0.42 * pull : 0.88),
+            1.46 + 0.26 * pull,
+            Math.min(3.45, 2.84 + 0.42 * pull)
+          );
+        } else if (isVacuumChore) {
+          _lookTarget.set(pPos.x, 0.62, pPos.z + 0.48);
+          _camGoal.set(
+            pPos.x + (isPortrait ? 0.88 * pull : 1.55),
+            2.1 + 0.42 * pull,
+            pPos.z + 1.98 * pull
+          );
+        } else if (isEatChore) {
+          _lookTarget.set(3.45, 0.88, 1.32);
+          if (isPortrait) {
+            _camGoal.set(3.45, 2.55 + 0.28 * pull, 4.45 + 0.35 * pull);
+          } else {
+            _camGoal.set(3.45 - 0.68, 1.88, 3.12);
+          }
+        } else if (isFeedFishChore) {
+          _lookTarget.set(-1.45, 1.06, -3.28);
+          if (isPortrait) {
+            _camGoal.set(-0.35 + 0.25 * pull, 1.72 + 0.2 * pull, -1.52 + 0.38 * pull);
+          } else {
+            _camGoal.set(-0.22, 1.66, -1.78);
+          }
+        } else if (isOfficeWorkChore) {
+          _lookTarget.set(18.45, 1.0, 4.3);
+          if (isPortrait) {
+            _camGoal.set(16.18, 1.88, 3.05);
+          } else {
+            _camGoal.set(16.25, 1.76, 3.25);
+          }
         } else {
-          _camGoal.set(3.45 - 0.68, 1.88, 3.12);
+          _lookTarget.set(-0.2, 1.0, -2.35);
+          if (isPortrait) {
+            _camGoal.set(0.32, 2.25 + 0.28 * pull, 1.45 + 0.78 * pull);
+          } else {
+            _camGoal.set(1.18, 1.7, 0.05);
+          }
         }
-      } else if (isWatchTVChore) {
-        _lookTarget.set(-0.2, 1.0, -2.35);
-        if (isPortrait) {
-          _camGoal.set(0.32, 2.25 + 0.28 * pull, 1.45 + 0.78 * pull);
-        } else {
-          _camGoal.set(1.18, 1.7, 0.05);
-        }
-      } else if (currentRoom === 'bathroom') {
-        // Full Bathroom interior: vanity, mirror, toothbrushes, towels, toilet, shelf, shower & doorway
-        const dist = 4.4 * mobileFit;
-        _lookTarget.set(-3.9, 1.0, 1.65);
+
+        // Apply user's 360-degree drag yaw & pinch/wheel zoom around the active chore!
+        const ox = _camGoal.x - _lookTarget.x;
+        const oy = _camGoal.y - _lookTarget.y;
+        const oz = _camGoal.z - _lookTarget.z;
+        const cosC = Math.cos(camYaw);
+        const sinC = Math.sin(camYaw);
+        const choreZoom = THREE.MathUtils.clamp(camZoomSmooth, 0.45, 1.7);
         _camGoal.set(
-          _lookTarget.x + dist * 0.44,
-          _lookTarget.y + dist * 0.82,
-          _lookTarget.z + dist * 0.42
+          _lookTarget.x + (ox * cosC + oz * sinC) * choreZoom,
+          _lookTarget.y + oy * choreZoom,
+          _lookTarget.z + (-ox * sinC + oz * cosC) * choreZoom
         );
-      } else if (currentRoom === 'kitchen') {
-        // Full Kitchen interior: cabinets, stove, flames, hood, sink, spices, fridge, island & doorway
-        const dist = 4.55 * mobileFit;
-        _lookTarget.set(3.75, 1.0, -2.35);
+      } else if (wardrobeOpenRef.current) {
+        _lookTarget.set(-4.15, 1.02, -0.96);
         _camGoal.set(
-          _lookTarget.x - dist * 0.4,
-          _lookTarget.y + dist * 0.82,
-          _lookTarget.z + dist * 0.45
+          -2.45 + (isPortrait ? 0.45 * pull : 0),
+          1.62 + 0.2 * pull,
+          -2.25 - 0.25 * pull
         );
-      } else if (currentRoom === 'bedroom') {
-        // Full Bedroom interior: bed, art, nightstand, clock, lamp, wardrobe, slippers, rug & doorway
-        const dist = 4.45 * mobileFit;
-        _lookTarget.set(-3.9, 1.0, -2.25);
+      } else if (currentRoom === 'bathroom' || currentRoom === 'kitchen' || currentRoom === 'bedroom') {
+        const roomCenterX = currentRoom === 'kitchen' ? 3.75 : -3.9;
+        const roomCenterZ =
+          currentRoom === 'bathroom' ? 1.65 : currentRoom === 'kitchen' ? -2.35 : -2.25;
+        const roomBaseYaw = currentRoom === 'kitchen' ? -0.72 : 0.78;
+        const focusPlayer = THREE.MathUtils.clamp((0.88 - camZoomSmooth) / 0.48, 0, 1);
+
+        _lookTarget.set(
+          THREE.MathUtils.lerp(roomCenterX, pPos.x, focusPlayer),
+          THREE.MathUtils.lerp(1.0, pPos.y + 1.02, focusPlayer),
+          THREE.MathUtils.lerp(roomCenterZ, pPos.z, focusPlayer)
+        );
+
+        const roomDist =
+          (currentRoom === 'kitchen' ? 4.55 : currentRoom === 'bedroom' ? 4.45 : 4.4) *
+          mobileFit *
+          camZoomSmooth;
+        const effectiveYaw = roomBaseYaw + camYaw;
+        const effectivePitch = THREE.MathUtils.clamp(camPitch + 0.22 * (1 - focusPlayer), 0.1, 1.24);
+        const horiz = roomDist * Math.cos(effectivePitch);
+        const vert = roomDist * Math.sin(effectivePitch) + THREE.MathUtils.lerp(0.28, 0.9, 1 - focusPlayer);
         _camGoal.set(
-          _lookTarget.x + dist * 0.42,
-          _lookTarget.y + dist * 0.82,
-          _lookTarget.z + dist * 0.44
+          _lookTarget.x + Math.sin(effectiveYaw) * horiz,
+          _lookTarget.y + vert,
+          _lookTarget.z + Math.cos(effectiveYaw) * horiz
         );
       } else {
-        const camDist = 7.4 * (isPortrait ? THREE.MathUtils.clamp(0.78 / Math.max(0.45, camera.aspect), 1.0, 1.45) : 1.0);
+        const baseDist =
+          7.4 *
+          (isPortrait ? THREE.MathUtils.clamp(0.78 / Math.max(0.45, camera.aspect), 1.0, 1.45) : 1.0);
+        const camDist = baseDist * camZoomSmooth;
+        const closeFactor = THREE.MathUtils.clamp((camDist - 1.6) / 3.2, 0, 1);
         const horizDist = camDist * Math.cos(camPitch);
-        const camHeight = camDist * Math.sin(camPitch) + 1.4;
+        const camHeight = camDist * Math.sin(camPitch) + THREE.MathUtils.lerp(0.14, 1.32, closeFactor);
+        _lookTarget.set(pPos.x, pPos.y + THREE.MathUtils.lerp(0.98, 1.12, closeFactor), pPos.z);
         _camGoal.set(
           pPos.x + Math.sin(camYaw) * horizDist,
           pPos.y + camHeight,
           pPos.z + Math.cos(camYaw) * horizDist
         );
-        _lookTarget.set(pPos.x, pPos.y + 1.15, pPos.z);
       }
 
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, _camGoal.x, 6.5, delta);
-      camera.position.y = THREE.MathUtils.damp(camera.position.y, _camGoal.y, 6.5, delta);
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, _camGoal.z, 6.5, delta);
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, _camGoal.x, 7.5, delta);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, _camGoal.y, 7.5, delta);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, _camGoal.z, 7.5, delta);
       camera.lookAt(_lookTarget);
+
+      // Dynamic 360-degree camera-aware perimeter wall cutaways (so rotating behind any wall never obscures the view!)
+      const bnd = worldRefs.bounds;
+      const camBehindNorth = camera.position.z < bnd.minZ + 0.35 && _lookTarget.z > bnd.minZ;
+      const camOutsideWest = camera.position.x < bnd.minX + 0.35 && _lookTarget.x > bnd.minX;
+      const camOutsideEast = camera.position.x > bnd.maxX - 0.35 && _lookTarget.x < bnd.maxX;
+      worldRefs.northWall.visible = !camBehindNorth;
+      worldRefs.westWall.visible = !camOutsideWest;
+      worldRefs.eastWall.visible = !camOutsideEast;
+
+      if (worldRefs.bathWestWall) {
+        worldRefs.bathWestWall.visible = !(currentRoom === 'bathroom' && camera.position.x < -5.25);
+      }
+      if (worldRefs.bedWestWall) {
+        worldRefs.bedWestWall.visible = !(currentRoom === 'bedroom' && camera.position.x < -5.25);
+      }
+      if (worldRefs.bedNorthWall) {
+        worldRefs.bedNorthWall.visible = !(currentRoom === 'bedroom' && camera.position.z < -4.0);
+      }
+      if (worldRefs.kitchenEastWall) {
+        worldRefs.kitchenEastWall.visible = !(currentRoom === 'kitchen' && camera.position.x > 5.25);
+      }
+      if (worldRefs.kitchenNorthWall) {
+        worldRefs.kitchenNorthWall.visible = !(currentRoom === 'kitchen' && camera.position.z < -4.0);
+      }
+      if (currentRoom === 'bathroom' && camera.position.z < -0.15) {
+        worldRefs.bathNorthWall.visible = false;
+      }
 
       // 7. Throttled Minimap update
       minimapTimer += delta;
@@ -1731,6 +2259,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       canvasEl.removeEventListener('pointerdown', onPointerDown);
+      canvasEl.removeEventListener('wheel', onWheel);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
@@ -1748,7 +2277,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         container.removeChild(canvasEl);
       }
     };
-  }, [joystickRef, jumpTriggerRef, autoWalkTargetRef, roomCommandRef, brushBurstRef, pasteProgressRef, liveStepCountRef, liveChoreKindRef]);
+  }, [joystickRef, jumpTriggerRef, autoWalkTargetRef, roomCommandRef, brushBurstRef, pasteProgressRef, liveStepCountRef, liveChoreKindRef, cameraZoomCmdRef]);
 
   return (
     <div

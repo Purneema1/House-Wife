@@ -3,11 +3,79 @@ import {
   GameState,
   GroceryId,
   HouseLevel,
+  OutfitId,
   ShopItemDef,
   ShopItemId,
   TaskDef,
   WeeklyChallenge,
 } from './types';
+
+export interface DressDef {
+  id: OutfitId;
+  name: string;
+  swatchHex: string;
+  accentHex: string;
+  shopItemId?: ShopItemId;
+  description: string;
+}
+
+export const DRESS_CATALOG: DressDef[] = [
+  {
+    id: 'simple',
+    name: 'Mint Floral Sundress',
+    swatchHex: '#7ae2b2',
+    accentHex: '#d1fae5',
+    description: 'Breezy everyday mint-green sleeveless dress with embroidered hem.',
+  },
+  {
+    id: 'dress_rose',
+    name: 'Blush Rose Party Dress',
+    swatchHex: '#fb7185',
+    accentHex: '#ffe4e6',
+    shopItemId: 'dress_rose',
+    description: 'Sweet rosy pink flared dress for family outings and reels.',
+  },
+  {
+    id: 'dress_sunflower',
+    name: 'Marigold Sunshine Dress',
+    swatchHex: '#fbbf24',
+    accentHex: '#fef3c7',
+    shopItemId: 'dress_sunflower',
+    description: 'Bright golden-yellow sundress with warm summer shimmer.',
+  },
+  {
+    id: 'dress_crimson',
+    name: 'Crimson Festive Dress',
+    swatchHex: '#e11d48',
+    accentHex: '#fda4af',
+    shopItemId: 'dress_crimson',
+    description: 'Vibrant festive crimson silhouette with subtle satin finish.',
+  },
+  {
+    id: 'dress_emerald',
+    name: 'Royal Emerald Silk Dress',
+    swatchHex: '#10b981',
+    accentHex: '#a7f3d0',
+    shopItemId: 'dress_emerald',
+    description: 'Rich jewel-toned emerald silk gown with lustrous sheen.',
+  },
+  {
+    id: 'stylish',
+    name: 'Lavender Designer Dress',
+    swatchHex: '#c084fc',
+    accentHex: '#f3e8ff',
+    shopItemId: 'better_clothes',
+    description: 'Boutique lilac satin dress from the Designer Collection.',
+  },
+  {
+    id: 'luxury',
+    name: 'Royal Sky Silk Gown',
+    swatchHex: '#38bdf8',
+    accentHex: '#e0f2fe',
+    shopItemId: 'better_clothes',
+    description: 'Shimmering sky-sapphire silk luxury dress from the Designer Collection.',
+  },
+];
 
 export interface HouseLevelDef {
   level: HouseLevel;
@@ -158,6 +226,40 @@ export const SHOP_CATALOG: ShopItemDef[] = [
     description: 'Warm toasted bread for quick mornings.',
   },
 
+  // Dresses & Wardrobe Collection
+  {
+    id: 'dress_rose',
+    name: 'Blush Rose Party Dress',
+    category: 'dresses',
+    price: 85,
+    roomLabel: 'Bedroom Daraz',
+    description: 'Sweet rosy pink flared sundress stored in your bedroom daraz.',
+  },
+  {
+    id: 'dress_sunflower',
+    name: 'Marigold Sunshine Dress',
+    category: 'dresses',
+    price: 110,
+    roomLabel: 'Bedroom Daraz',
+    description: 'Sunny golden-yellow sundress ready to wear anytime from the daraz.',
+  },
+  {
+    id: 'dress_crimson',
+    name: 'Crimson Festive Dress',
+    category: 'dresses',
+    price: 145,
+    roomLabel: 'Bedroom Daraz',
+    description: 'Festive ruby-crimson dress with rich satin sheen in your daraz.',
+  },
+  {
+    id: 'dress_emerald',
+    name: 'Royal Emerald Silk Dress',
+    category: 'dresses',
+    price: 195,
+    roomLabel: 'Bedroom Daraz',
+    description: 'Lustrous emerald-green silk gown stored neatly in your daraz.',
+  },
+
   // Home Appliances
   {
     id: 'refrigerator',
@@ -182,6 +284,14 @@ export const SHOP_CATALOG: ShopItemDef[] = [
     price: 210,
     roomLabel: 'Living Room',
     description: 'Watch evening shows together on the living room wall.',
+  },
+  {
+    id: 'digital_clock',
+    name: 'Digital LED Wall Clock',
+    category: 'appliances',
+    price: 45,
+    roomLabel: 'Living Room Wall',
+    description: 'Sleek glowing LED wall clock showing live digital time, seconds, and date.',
   },
   {
     id: 'vacuum_cleaner',
@@ -335,10 +445,10 @@ export const SHOP_CATALOG: ShopItemDef[] = [
   {
     id: 'better_clothes',
     name: 'Designer Wardrobe Collection',
-    category: 'other',
+    category: 'dresses',
     price: 340,
-    roomLabel: 'Wardrobe',
-    description: 'Unlocks festive & luxury outfits for Purnima!',
+    roomLabel: 'Bedroom Daraz',
+    description: 'Unlocks Lavender Designer & Royal Sky Luxury dresses in your daraz!',
   },
 ];
 
@@ -683,8 +793,12 @@ export function createInitialGameState(): GameState {
     tutorialStep: 0,
     settings: {
       soundEnabled: true,
+      soundVolume: 0.9,
       daySpeed: 1,
       cameraSensitivity: 1,
+      displayQuality: 'high',
+      showMinimap: true,
+      wideFov: false,
     },
     lastSavedAt: Date.now(),
   };

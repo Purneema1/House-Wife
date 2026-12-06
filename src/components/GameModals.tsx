@@ -6,12 +6,15 @@ import {
   Fish,
   Home,
   Lock,
+  Monitor,
   Package,
   PawPrint,
   Play,
   RotateCcw,
   Settings,
+  Shirt,
   ShoppingBag,
+  Sliders,
   Sparkles,
   TrendingUp,
   Volume2,
@@ -19,7 +22,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { HOUSE_LEVELS, SHOP_CATALOG } from '../game/catalog';
+import { DRESS_CATALOG, HOUSE_LEVELS, SHOP_CATALOG } from '../game/catalog';
 import { sound } from '../game/sound';
 import {
   ActiveModal,
@@ -31,6 +34,7 @@ import {
   ShopItemDef,
 } from '../game/types';
 import { PWAInstallButton } from './PWAInstallButton';
+import { OutfitPhoto, ShopItemPhoto } from './ShopItemPhoto';
 
 interface GameModalsProps {
   activeModal: ActiveModal;
@@ -40,6 +44,8 @@ interface GameModalsProps {
   onStartNewGame: () => void;
   onContinueGame: () => void;
   onOpenModal: (modal: ActiveModal) => void;
+  onOpenShop: () => void;
+  onBackToTitle?: () => void;
   onBuyItem: (item: ShopItemDef) => void;
   onUpgradeHouse: (targetLevel: HouseLevel) => void;
   onEquipOutfit: (outfit: GameState['equippedOutfit']) => void;
@@ -50,6 +56,59 @@ interface GameModalsProps {
   onResetSave: () => void;
 }
 
+interface ModalShellProps {
+  title: string;
+  subtitle?: string;
+  money: number;
+  onClose: () => void;
+  children: React.ReactNode;
+}
+
+const ModalShell: React.FC<ModalShellProps> = ({
+  title,
+  subtitle,
+  money,
+  onClose,
+  children,
+}) => (
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 sm:p-5">
+    <div
+      onWheel={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
+      className="w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+    >
+      <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 border-b border-slate-200 shrink-0 gap-2">
+        <div className="min-w-0">
+          <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 truncate">
+            {title}
+          </h2>
+          {subtitle && (
+            <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 line-clamp-1">
+              {subtitle}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-mono-num text-xs sm:text-sm font-bold flex items-center gap-1.5">
+            <Coins className="w-4 h-4" />
+            <span>${money.toLocaleString()}</span>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-200/80 hover:bg-slate-300 flex items-center justify-center text-slate-700"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y game-scroll p-4 sm:p-5">
+        {children}
+      </div>
+    </div>
+  </div>
+);
+
 export const GameModals: React.FC<GameModalsProps> = ({
   activeModal,
   gameState,
@@ -58,6 +117,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
   onStartNewGame,
   onContinueGame,
   onOpenModal,
+  onOpenShop,
+  onBackToTitle,
   onBuyItem,
   onUpgradeHouse,
   onEquipOutfit,
@@ -68,6 +129,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
   onResetSave,
 }) => {
   const [shopTab, setShopTab] = useState<ShopCategory>('groceries');
+  const [settingsTab, setSettingsTab] = useState<'sound' | 'display' | 'game'>('sound');
   const [confirmReset, setConfirmReset] = useState(false);
 
   if (!activeModal) return null;
@@ -75,11 +137,15 @@ export const GameModals: React.FC<GameModalsProps> = ({
   // MAIN MENU
   if (activeModal === 'main_menu') {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4">
-        <div className="w-full max-w-lg rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
-          <div className="bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 p-6 text-white">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 sm:p-4">
+        <div
+          onWheel={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          className="w-full max-w-lg max-h-[88dvh] flex flex-col rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+        >
+          <div className="bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 p-5 sm:p-6 text-white shrink-0">
             <div className="text-xs font-semibold tracking-wide text-amber-100">
-              3D Dream Life Simulator
+              House Wife · 3D Dream Life Simulator
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-extrabold mt-1">
               Purnima &amp; Umesh
@@ -90,7 +156,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
             </p>
           </div>
 
-          <div className="p-5 space-y-3 max-h-[70vh] overflow-y-auto game-scroll">
+          <div className="min-h-0 flex-1 p-5 space-y-3 overflow-y-auto overscroll-contain touch-pan-y game-scroll">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {hasSave && gameState.started ? (
                 <button
@@ -98,7 +164,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
                     sound.playTap();
                     onContinueGame();
                   }}
-                  className="sm:col-span-2 py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-base flex items-center justify-center gap-2 shadow-md active:scale-98 transition"
+                  className="sm:col-span-2 py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-base flex items-center justify-center gap-2 shadow-md active:scale-98 transition whitespace-nowrap"
                 >
                   <Play className="w-5 h-5" />
                   <span>Continue Life (Day {gameState.day})</span>
@@ -109,7 +175,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
                     sound.playTap();
                     onStartNewGame();
                   }}
-                  className="sm:col-span-2 py-3.5 px-5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-display font-bold text-base flex items-center justify-center gap-2 shadow-md active:scale-98 transition"
+                  className="sm:col-span-2 py-3.5 px-5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-display font-bold text-base flex items-center justify-center gap-2 shadow-md active:scale-98 transition whitespace-nowrap"
                 >
                   <Play className="w-5 h-5" />
                   <span>Play Dream Life</span>
@@ -119,12 +185,12 @@ export const GameModals: React.FC<GameModalsProps> = ({
               <button
                 onClick={() => {
                   sound.playTap();
-                  onOpenModal('shop');
+                  onOpenShop();
                 }}
-                className="py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-sm flex items-center gap-2.5 min-h-[48px]"
+                className="py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-sm flex items-center gap-2.5 min-h-[48px] whitespace-nowrap"
               >
-                <ShoppingBag className="w-4 h-4 text-orange-500" />
-                <span>Shopping Mall</span>
+                <ShoppingBag className="w-4 h-4 text-orange-500 shrink-0" />
+                <span>Walk to Shop</span>
               </button>
 
               <button
@@ -187,6 +253,18 @@ export const GameModals: React.FC<GameModalsProps> = ({
               <PWAInstallButton />
             </div>
 
+            {onBackToTitle && (
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  onBackToTitle();
+                }}
+                className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700"
+              >
+                Back to Title Screen
+              </button>
+            )}
+
             {gameState.started && (
               <button
                 onClick={onClose}
@@ -201,41 +279,112 @@ export const GameModals: React.FC<GameModalsProps> = ({
     );
   }
 
-  const ModalShell: React.FC<{ title: string; subtitle?: string; children: React.ReactNode }> = ({
-    title,
-    subtitle,
-    children,
-  }) => (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 sm:p-5">
-      <div className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 bg-slate-50 border-b border-slate-200 shrink-0">
-          <div>
-            <h2 className="font-display text-xl font-bold text-slate-900">{title}</h2>
-            {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+  // BEDROOM DARAZ / WARDROBE DRESS PICKER
+  if (activeModal === 'wardrobe') {
+    return (
+      <ModalShell
+        title="Bedroom Daraz & Dresses"
+        subtitle="Pick any owned dress to wear right now. Buy new dresses at Dream Mart Shop!"
+        money={gameState.money}
+        onClose={onClose}
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {DRESS_CATALOG.map((dress) => {
+              const unlocked =
+                !dress.shopItemId || gameState.ownedItems.includes(dress.shopItemId);
+              const active = gameState.equippedOutfit === dress.id;
+
+              return (
+                <div
+                  key={dress.id}
+                  className={`p-3.5 rounded-2xl border flex flex-col justify-between gap-3 transition ${
+                    active
+                      ? 'bg-orange-50/80 border-orange-400 shadow-sm'
+                      : unlocked
+                        ? 'bg-slate-50 border-slate-200'
+                        : 'bg-slate-100/70 border-slate-200 opacity-80'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <OutfitPhoto outfitId={dress.id} className="w-16 h-16 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
+                          style={{ backgroundColor: dress.swatchHex }}
+                        />
+                        <h4 className="font-display font-bold text-slate-900 text-sm truncate">
+                          {dress.name}
+                        </h4>
+                      </div>
+                      <div className="text-[11px] font-semibold mt-0.5 text-orange-600">
+                        {active
+                          ? 'Currently Wearing'
+                          : unlocked
+                            ? 'Available in Daraz'
+                            : 'Locked — Available in Shop'}
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1 leading-snug">
+                        {dress.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    disabled={!unlocked}
+                    onClick={() => onEquipOutfit(dress.id)}
+                    className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition min-h-[40px] whitespace-nowrap ${
+                      active
+                        ? 'bg-emerald-600 text-white'
+                        : unlocked
+                          ? 'bg-orange-500 hover:bg-orange-600 text-white active:scale-95'
+                          : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {active ? (
+                      <>
+                        <Check className="w-4 h-4" />
+                        <span>Wearing Now</span>
+                      </>
+                    ) : unlocked ? (
+                      <>
+                        <Shirt className="w-4 h-4" />
+                        <span>Wear Dress</span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>Buy in Shop First</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
           </div>
-          <div className="flex items-center gap-3">
-            <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-mono-num text-sm font-bold flex items-center gap-1.5">
-              <Coins className="w-4 h-4" />
-              <span>${gameState.money.toLocaleString()}</span>
-            </div>
-            <button
-              onClick={onClose}
-              aria-label="Close"
-              className="w-10 h-10 rounded-full bg-slate-200/80 hover:bg-slate-300 flex items-center justify-center text-slate-700"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+
+          <button
+            onClick={() => {
+              sound.playTap();
+              setShopTab('dresses');
+              onOpenShop();
+            }}
+            className="w-full py-3 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-display font-bold text-xs flex items-center justify-center gap-2 whitespace-nowrap"
+          >
+            <ShoppingBag className="w-4 h-4 text-orange-400" />
+            <span>Walk to Dream Mart Shop for More Dresses</span>
+          </button>
         </div>
-        <div className="p-4 sm:p-5 overflow-y-auto game-scroll flex-1">{children}</div>
-      </div>
-    </div>
-  );
+      </ModalShell>
+    );
+  }
 
   // SHOPPING MALL & GROCERY STORE
   if (activeModal === 'shop') {
     const categories: { id: ShopCategory; label: string }[] = [
       { id: 'groceries', label: 'Groceries' },
+      { id: 'dresses', label: 'Dresses' },
       { id: 'appliances', label: 'Appliances' },
       { id: 'furniture', label: 'Furniture' },
       { id: 'pets', label: 'Pets' },
@@ -245,10 +394,12 @@ export const GameModals: React.FC<GameModalsProps> = ({
 
     return (
       <ModalShell
-        title="Dream Mall & Grocery Store"
-        subtitle="Purchased items appear physically inside Purnima & Umesh’s 3D house!"
+        title="Dream Mart Shop & Boutique"
+        subtitle="Purchased furniture, pets & dresses appear in your 3D house and Bedroom Daraz!"
+        money={gameState.money}
+        onClose={onClose}
       >
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl mb-4 overflow-x-auto">
+        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl mb-4 overflow-x-auto touch-pan-x shrink-0">
           {categories.map((cat) => (
             <button
               key={cat.id}
@@ -275,34 +426,38 @@ export const GameModals: React.FC<GameModalsProps> = ({
             const stockCount = item.consumable
               ? gameState.groceries[item.id as GroceryId] ?? 0
               : 0;
+            const isDress = item.category === 'dresses';
 
             return (
               <div
                 key={item.id}
-                className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 flex flex-col justify-between gap-3"
+                className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/80 flex flex-col justify-between gap-3"
               >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <h4 className="font-display font-bold text-slate-900 text-sm">
-                      {item.name}
-                    </h4>
-                    <span className="font-mono-num font-bold text-sm text-emerald-700 shrink-0">
-                      ${item.price}
-                    </span>
+                <div className="flex items-start gap-3">
+                  <ShopItemPhoto itemId={item.id} className="w-16 h-16 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="font-display font-bold text-slate-900 text-sm leading-tight">
+                        {item.name}
+                      </h4>
+                      <span className="font-mono-num font-bold text-sm text-emerald-700 shrink-0">
+                        ${item.price}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-medium text-orange-600 mt-0.5">
+                      {item.roomLabel}
+                      {item.consumable ? ` · Stock: ${stockCount}` : ''}
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1 leading-snug">
+                      {item.description}
+                    </p>
                   </div>
-                  <div className="text-[11px] font-medium text-orange-600 mt-0.5">
-                    {item.roomLabel}
-                    {item.consumable ? ` · In Pantry: ${stockCount}` : ''}
-                  </div>
-                  <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                    {item.description}
-                  </p>
                 </div>
 
                 <button
                   disabled={isOwned || levelLocked || cantAfford}
                   onClick={() => onBuyItem(item)}
-                  className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition min-h-[42px] ${
+                  className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition min-h-[42px] whitespace-nowrap ${
                     isOwned
                       ? 'bg-emerald-100 text-emerald-700 cursor-default'
                       : levelLocked
@@ -315,7 +470,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
                   {isOwned ? (
                     <>
                       <Check className="w-4 h-4" />
-                      <span>Placed in House</span>
+                      <span>{isDress ? 'In Bedroom Daraz' : 'Placed in House'}</span>
                     </>
                   ) : levelLocked ? (
                     <>
@@ -325,7 +480,13 @@ export const GameModals: React.FC<GameModalsProps> = ({
                   ) : cantAfford ? (
                     <span>Need ${item.price - gameState.money} more</span>
                   ) : (
-                    <span>{item.consumable ? 'Buy Groceries' : 'Buy & Place'}</span>
+                    <span>
+                      {item.consumable
+                        ? 'Buy Groceries'
+                        : isDress
+                          ? 'Buy & Hang in Daraz'
+                          : 'Buy & Place'}
+                    </span>
                   )}
                 </button>
               </div>
@@ -342,6 +503,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
       <ModalShell
         title="House Level Progression"
         subtitle="Grow from a modest poor cottage to a millionaire dream mansion!"
+        money={gameState.money}
+        onClose={onClose}
       >
         <div className="space-y-3">
           {HOUSE_LEVELS.map((lvl) => {
@@ -451,12 +614,12 @@ export const GameModals: React.FC<GameModalsProps> = ({
       { label: 'House Upgrade Costs', value: `-$${f.upgradeCosts.toLocaleString()}`, tone: 'text-rose-600' },
     ];
 
-    const hasBetterClothes = gameState.ownedItems.includes('better_clothes');
-
     return (
       <ModalShell
         title="Family Finances & Pantry"
         subtitle="Track Umesh’s office salary, household expenses, groceries, and outfits."
+        money={gameState.money}
+        onClose={onClose}
       >
         <div className="space-y-5">
           <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100">
@@ -471,18 +634,18 @@ export const GameModals: React.FC<GameModalsProps> = ({
           <div>
             <h4 className="font-display font-bold text-sm text-slate-900 mb-2 flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-orange-500" />
-              <span>Purnima’s Outfits</span>
+              <span>Purnima’s Daraz Dresses</span>
             </h4>
-            <div className="grid grid-cols-3 gap-2">
-              {(['simple', 'stylish', 'luxury'] as const).map((o) => {
-                const locked = o !== 'simple' && !hasBetterClothes && gameState.level < 3;
-                const active = gameState.equippedOutfit === o;
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {DRESS_CATALOG.map((d) => {
+                const locked = Boolean(d.shopItemId && !gameState.ownedItems.includes(d.shopItemId));
+                const active = gameState.equippedOutfit === d.id;
                 return (
                   <button
-                    key={o}
+                    key={d.id}
                     disabled={locked}
-                    onClick={() => onEquipOutfit(o)}
-                    className={`py-2.5 px-3 rounded-xl border text-xs font-bold capitalize transition min-h-[44px] ${
+                    onClick={() => onEquipOutfit(d.id)}
+                    className={`py-2 px-2.5 rounded-xl border text-xs font-bold flex items-center gap-2 transition min-h-[44px] ${
                       active
                         ? 'bg-orange-500 border-orange-600 text-white'
                         : locked
@@ -490,7 +653,13 @@ export const GameModals: React.FC<GameModalsProps> = ({
                           : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-50'
                     }`}
                   >
-                    {locked ? `${o} (Shop)` : o}
+                    <span
+                      className="w-3 h-3 rounded-full border border-black/15 shrink-0"
+                      style={{ backgroundColor: d.swatchHex }}
+                    />
+                    <span className="truncate">
+                      {locked ? `${d.name.split(' ')[0]} (Shop)` : d.name.split(' ').slice(0, 2).join(' ')}
+                    </span>
                   </button>
                 );
               })}
@@ -533,6 +702,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
       <ModalShell
         title="Pet Management"
         subtitle="Keep your pets fed, happy, and clean for bonus family happiness!"
+        money={gameState.money}
+        onClose={onClose}
       >
         <div className="space-y-3">
           {petEntries.map((p) => {
@@ -556,11 +727,11 @@ export const GameModals: React.FC<GameModalsProps> = ({
                     <button
                       onClick={() => {
                         setShopTab('pets');
-                        onOpenModal('shop');
+                        onOpenShop();
                       }}
-                      className="px-3 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold"
+                      className="px-3 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold whitespace-nowrap"
                     >
-                      Adopt in Mall
+                      Walk to Shop
                     </button>
                   )}
                 </div>
@@ -624,6 +795,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
       <ModalShell
         title="Weekly Challenges & Achievements"
         subtitle="Complete milestones to earn extra coins and XP!"
+        money={gameState.money}
+        onClose={onClose}
       >
         <div className="space-y-5">
           <div>
@@ -702,121 +875,328 @@ export const GameModals: React.FC<GameModalsProps> = ({
     );
   }
 
-  // SETTINGS & PWA INSTALL
+  // SETTINGS (SOUND · DISPLAY · GAME)
   if (activeModal === 'settings') {
+    const soundVol = gameState.settings.soundVolume ?? 0.9;
+    const displayQuality = gameState.settings.displayQuality ?? 'high';
+    const showMinimap = gameState.settings.showMinimap ?? true;
+    const wideFov = Boolean(gameState.settings.wideFov);
+
     return (
       <ModalShell
-        title="Game Settings & Android App"
-        subtitle="Customize clock speed, sound effects, weather, and PWA installation."
+        title="Settings"
+        subtitle="Customize Sound, Display visuals, and Game controls."
+        money={gameState.money}
+        onClose={onClose}
       >
         <div className="space-y-4">
-          <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              {gameState.settings.soundEnabled ? (
-                <Volume2 className="w-5 h-5 text-orange-500" />
-              ) : (
-                <VolumeX className="w-5 h-5 text-slate-400" />
-              )}
-              <div>
-                <div className="font-bold text-sm text-slate-900">Sound Effects</div>
-                <div className="text-xs text-slate-500">Procedural chimes, pets &amp; cooking audio</div>
+          <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl">
+            {(
+              [
+                { id: 'sound', label: 'Sound', icon: Volume2 },
+                { id: 'display', label: 'Display', icon: Monitor },
+                { id: 'game', label: 'Game', icon: Sliders },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = settingsTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => {
+                    sound.playTap();
+                    setSettingsTab(tab.id);
+                  }}
+                  className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                    active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {settingsTab === 'sound' && (
+            <div className="space-y-3">
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  {gameState.settings.soundEnabled ? (
+                    <Volume2 className="w-5 h-5 text-orange-500" />
+                  ) : (
+                    <VolumeX className="w-5 h-5 text-slate-400" />
+                  )}
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">Sound Effects</div>
+                    <div className="text-xs text-slate-500">Chimes, cooking, water, and pet voices</div>
+                  </div>
+                </div>
+                <button
+                  onClick={() =>
+                    onUpdateSettings({ soundEnabled: !gameState.settings.soundEnabled })
+                  }
+                  className={`px-4 py-2 rounded-xl text-xs font-bold min-h-[40px] whitespace-nowrap ${
+                    gameState.settings.soundEnabled
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {gameState.settings.soundEnabled ? 'On' : 'Off'}
+                </button>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">Master Volume</div>
+                    <div className="text-xs text-slate-500">Adjust overall audio loudness</div>
+                  </div>
+                  <span className="font-mono-num text-xs font-bold text-orange-600">
+                    {Math.round(soundVol * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={soundVol}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    sound.volume = val;
+                    onUpdateSettings({ soundVolume: val });
+                  }}
+                  onMouseUp={() => sound.playTap()}
+                  onTouchEnd={() => sound.playTap()}
+                  className="w-full accent-orange-500 cursor-pointer"
+                />
+                <div className="flex gap-1.5">
+                  {[0.25, 0.5, 0.75, 1.0].map((v) => (
+                    <button
+                      key={v}
+                      onClick={() => {
+                        sound.volume = v;
+                        sound.playTap();
+                        onUpdateSettings({ soundVolume: v });
+                      }}
+                      className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold ${
+                        Math.abs(soundVol - v) < 0.04
+                          ? 'bg-orange-500 text-white'
+                          : 'bg-white border border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {Math.round(v * 100)}%
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
-            <button
-              onClick={() =>
-                onUpdateSettings({ soundEnabled: !gameState.settings.soundEnabled })
-              }
-              className={`px-4 py-2 rounded-xl text-xs font-bold min-h-[40px] ${
-                gameState.settings.soundEnabled
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              {gameState.settings.soundEnabled ? 'On' : 'Off'}
-            </button>
-          </div>
+          )}
 
-          <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
-            <div>
-              <div className="font-bold text-sm text-slate-900">Day Clock Speed</div>
-              <div className="text-xs text-slate-500">Control how fast morning turns to evening</div>
-            </div>
-            <div className="flex gap-1.5">
-              {([1, 2, 4] as const).map((spd) => (
-                <button
-                  key={spd}
-                  onClick={() => onUpdateSettings({ daySpeed: spd })}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold min-h-[40px] ${
-                    gameState.settings.daySpeed === spd
-                      ? 'bg-orange-500 text-white'
-                      : 'bg-white border border-slate-200 text-slate-700'
-                  }`}
-                >
-                  {spd}x
-                </button>
-              ))}
-            </div>
-          </div>
+          {settingsTab === 'display' && (
+            <div className="space-y-3">
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-sm text-slate-900">Graphics Quality</div>
+                  <div className="text-xs text-slate-500">Shadows &amp; HD resolution scaling</div>
+                </div>
+                <div className="flex gap-1.5">
+                  {(
+                    [
+                      { id: 'standard', label: 'Standard' },
+                      { id: 'high', label: 'High' },
+                    ] as const
+                  ).map((q) => (
+                    <button
+                      key={q.id}
+                      onClick={() => {
+                        sound.playTap();
+                        onUpdateSettings({ displayQuality: q.id });
+                      }}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold min-h-[40px] whitespace-nowrap ${
+                        displayQuality === q.id
+                          ? 'bg-orange-500 text-white'
+                          : 'bg-white border border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {q.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
-            <div>
-              <div className="font-bold text-sm text-slate-900">Weather Mode</div>
-              <div className="text-xs text-slate-500">Switch between dynamic cycle or rainy mood</div>
-            </div>
-            <div className="flex gap-1.5">
-              {(['auto', 'sunny', 'rainy'] as const).map((w) => (
-                <button
-                  key={w}
-                  onClick={() => onWeatherChange(w)}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold capitalize min-h-[40px] ${
-                    gameState.weatherMode === w
-                      ? 'bg-sky-600 text-white'
-                      : 'bg-white border border-slate-200 text-slate-700'
-                  }`}
-                >
-                  {w}
-                </button>
-              ))}
-            </div>
-          </div>
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-sm text-slate-900">Camera View Width</div>
+                  <div className="text-xs text-slate-500">Wide angle shows more of rooms &amp; garden</div>
+                </div>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      onUpdateSettings({ wideFov: false });
+                    }}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold min-h-[40px] whitespace-nowrap ${
+                      !wideFov
+                        ? 'bg-orange-500 text-white'
+                        : 'bg-white border border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    Normal
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      onUpdateSettings({ wideFov: true });
+                    }}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold min-h-[40px] whitespace-nowrap ${
+                      wideFov
+                        ? 'bg-orange-500 text-white'
+                        : 'bg-white border border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    Wide
+                  </button>
+                </div>
+              </div>
 
-          <div className="p-4 rounded-2xl border border-orange-200 bg-orange-50 space-y-2.5">
-            <div className="font-bold text-sm text-slate-900">Install on Android / Mobile</div>
-            <p className="text-xs text-slate-600">
-              Install Purnima &amp; Umesh – Dream Life Simulator as an offline-ready standalone app on your home screen.
-            </p>
-            <PWAInstallButton />
-          </div>
-
-          <div className="pt-2 border-t border-slate-200">
-            {!confirmReset ? (
-              <button
-                onClick={() => setConfirmReset(true)}
-                className="w-full py-3 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold flex items-center justify-center gap-2"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>Reset Saved Progress</span>
-              </button>
-            ) : (
-              <div className="flex items-center gap-2">
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-sm text-slate-900">Show Minimap</div>
+                  <div className="text-xs text-slate-500">Top-right house &amp; street radar map</div>
+                </div>
                 <button
                   onClick={() => {
-                    setConfirmReset(false);
-                    onResetSave();
+                    sound.playTap();
+                    onUpdateSettings({ showMinimap: !showMinimap });
                   }}
-                  className="flex-1 py-3 rounded-xl bg-rose-600 text-white text-xs font-bold"
+                  className={`px-4 py-2 rounded-xl text-xs font-bold min-h-[40px] whitespace-nowrap ${
+                    showMinimap
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}
                 >
-                  Confirm Reset to Day 1
-                </button>
-                <button
-                  onClick={() => setConfirmReset(false)}
-                  className="px-4 py-3 rounded-xl bg-slate-200 text-slate-700 text-xs font-bold"
-                >
-                  Cancel
+                  {showMinimap ? 'Visible' : 'Hidden'}
                 </button>
               </div>
-            )}
-          </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-sm text-slate-900">Weather Mood</div>
+                  <div className="text-xs text-slate-500">Dynamic day/night or cozy rain</div>
+                </div>
+                <div className="flex gap-1.5">
+                  {(['auto', 'sunny', 'rainy'] as const).map((w) => (
+                    <button
+                      key={w}
+                      onClick={() => {
+                        sound.playTap();
+                        onWeatherChange(w);
+                      }}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold capitalize min-h-[40px] ${
+                        gameState.weatherMode === w
+                          ? 'bg-sky-600 text-white'
+                          : 'bg-white border border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {w}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {settingsTab === 'game' && (
+            <div className="space-y-3">
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-sm text-slate-900">Day Clock Speed</div>
+                  <div className="text-xs text-slate-500">How quickly morning turns to evening</div>
+                </div>
+                <div className="flex gap-1.5">
+                  {([1, 2, 4] as const).map((spd) => (
+                    <button
+                      key={spd}
+                      onClick={() => {
+                        sound.playTap();
+                        onUpdateSettings({ daySpeed: spd });
+                      }}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold min-h-[40px] ${
+                        gameState.settings.daySpeed === spd
+                          ? 'bg-orange-500 text-white'
+                          : 'bg-white border border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {spd}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">Camera Drag Sensitivity</div>
+                    <div className="text-xs text-slate-500">Speed of 360° touch/mouse look</div>
+                  </div>
+                  <span className="font-mono-num text-xs font-bold text-orange-600">
+                    {gameState.settings.cameraSensitivity.toFixed(1)}x
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={2.0}
+                  step={0.1}
+                  value={gameState.settings.cameraSensitivity}
+                  onChange={(e) =>
+                    onUpdateSettings({ cameraSensitivity: Number(e.target.value) })
+                  }
+                  className="w-full accent-orange-500 cursor-pointer"
+                />
+              </div>
+
+              <div className="p-4 rounded-2xl border border-orange-200 bg-orange-50 space-y-2.5">
+                <div className="font-bold text-sm text-slate-900">Install on Android / Mobile</div>
+                <p className="text-xs text-slate-600">
+                  Install House Wife as an offline-ready standalone app on your home screen.
+                </p>
+                <PWAInstallButton />
+              </div>
+
+              <div className="pt-2 border-t border-slate-200">
+                {!confirmReset ? (
+                  <button
+                    onClick={() => setConfirmReset(true)}
+                    className="w-full py-3 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold flex items-center justify-center gap-2"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Reset Saved Progress</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        setConfirmReset(false);
+                        onResetSave();
+                      }}
+                      className="flex-1 py-3 rounded-xl bg-rose-600 text-white text-xs font-bold"
+                    >
+                      Confirm Reset to Day 1
+                    </button>
+                    <button
+                      onClick={() => setConfirmReset(false)}
+                      className="px-4 py-3 rounded-xl bg-slate-200 text-slate-700 text-xs font-bold"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </ModalShell>
     );

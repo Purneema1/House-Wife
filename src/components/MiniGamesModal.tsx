@@ -400,14 +400,12 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
       );
     }
 
-    // 6. PET CARE (FISH / CAT / DOG)
-    if (miniGameId === 'feed_fish' || miniGameId === 'feed_cat' || miniGameId === 'feed_dog') {
+    // 6. PET CARE (CAT / DOG)
+    if (miniGameId === 'feed_cat' || miniGameId === 'feed_dog') {
       const petSteps =
-        miniGameId === 'feed_fish'
-          ? ['Sprinkle Tropical Flakes', 'Clean Glass Walls', 'Check Bubble Filter']
-          : miniGameId === 'feed_cat'
-            ? ['Pour Fresh Milk & Tuna', 'Refill Water Bowl', 'Pet Whiskers Behind Ears']
-            : ['Fill Bruno’s Food Bowl', 'Pour Cool Water', 'Throw Red Ball for Fetch!'];
+        miniGameId === 'feed_cat'
+          ? ['Pour Fresh Milk & Tuna', 'Refill Water Bowl', 'Pet Whiskers Behind Ears']
+          : ['Fill Bruno’s Food Bowl', 'Pour Cool Water', 'Throw Red Ball for Fetch!'];
 
       return (
         <div className="space-y-4 text-center">
@@ -421,8 +419,7 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
                 disabled={idx !== stepIndex}
                 onClick={() => {
                   if (miniGameId === 'feed_cat') sound.playMeow();
-                  else if (miniGameId === 'feed_dog') sound.playBark();
-                  else sound.playSplash();
+                  else sound.playBark();
 
                   if (idx + 1 >= petSteps.length) {
                     finishGame(gameState.ownedItems.includes('pet_accessories') ? 10 : 0);
@@ -488,43 +485,6 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
       );
     }
 
-    // 8. UMESH OFFICE WORK MINI-GAME
-    if (miniGameId === 'umesh_office') {
-      const current = officePrompts[officePromptIdx];
-      return (
-        <div className="space-y-4">
-          <div className="flex items-center gap-3 bg-blue-50 p-3 rounded-2xl">
-            <Briefcase className="w-7 h-7 text-blue-600 shrink-0" />
-            <div>
-              <div className="text-xs font-semibold text-blue-700">
-                Umesh’s Office Terminal ({officePromptIdx + 1}/{officePrompts.length})
-              </div>
-              <div className="text-sm font-bold text-slate-900">{current.q}</div>
-            </div>
-          </div>
-          <div className="space-y-2">
-            {current.options.map((opt) => (
-              <button
-                key={opt}
-                onClick={() => {
-                  const correct = opt === current.ans;
-                  sound.playCoin();
-                  if (officePromptIdx + 1 >= officePrompts.length) {
-                    finishGame(correct ? 45 : 25);
-                  } else {
-                    setOfficePromptIdx((i) => i + 1);
-                  }
-                }}
-                className="w-full py-3.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-blue-50 text-left font-semibold text-sm text-slate-800 active:scale-98 transition"
-              >
-                {opt}
-              </button>
-            ))}
-          </div>
-        </div>
-      );
-    }
-
     // 9. EAT TOGETHER / WATCH TV / SLEEP
     if (miniGameId === 'eat_breakfast' || miniGameId === 'eat_dinner' || miniGameId === 'watch_tv' || miniGameId === 'sleep') {
       const isSleep = miniGameId === 'sleep';
@@ -569,7 +529,9 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
     miniGameId === 'eat_breakfast' ||
     miniGameId === 'eat_dinner' ||
     miniGameId === 'watch_tv' ||
-    miniGameId === 'tiktok_video';
+    miniGameId === 'feed_fish' ||
+    miniGameId === 'tiktok_video' ||
+    miniGameId === 'umesh_office';
 
   if (isBathroomMirrorMode) {
     const isBrush = miniGameId === 'brush_teeth';
@@ -695,6 +657,8 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
     const isFoldClothes = miniGameId === 'fold_clothes';
     const isEat = miniGameId === 'eat_breakfast' || miniGameId === 'eat_dinner';
     const isWatchTV = miniGameId === 'watch_tv';
+    const isFeedFish = miniGameId === 'feed_fish';
+    const isOfficeWork = miniGameId === 'umesh_office';
 
     const ingredients =
       miniGameId === 'cook_breakfast'
@@ -731,6 +695,12 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
       'Flip to Bollywood Hits',
       'Switch to Sunset Cinema',
       'Enjoy Movie & Popcorn',
+    ];
+
+    const fishSteps = [
+      'Sprinkle Tropical Flakes',
+      'Wipe Aquarium Glass',
+      'Turn Up Bubble Filter',
     ];
 
     const cleanedCount = spots.filter((s) => !s).length;
@@ -849,6 +819,19 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
         return;
       }
 
+      if (isFeedFish) {
+        if (stepIndex === 1) sound.playDishScrub();
+        else sound.playSplash();
+        const nextStep = stepIndex + 1;
+        onStepProgress?.(nextStep);
+        if (nextStep >= fishSteps.length) {
+          finishGame(gameState.ownedItems.includes('pet_accessories') ? 10 : 0);
+        } else {
+          setStepIndex(nextStep);
+        }
+        return;
+      }
+
       if (isTikTok) {
         sound.playCameraClick();
         const onBeat = tiktokBeatPos >= 32 && tiktokBeatPos <= 68;
@@ -874,9 +857,13 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
             ? 'Dining Table'
             : isWatchTV
               ? 'Living Lounge TV'
-              : isTikTok
-                ? 'Creator Studio'
-                : 'Living Hall';
+              : isFeedFish
+                ? 'Living Room Aquarium'
+                : isOfficeWork
+                  ? 'Skyline Office · Laptop Desk'
+                  : isTikTok
+                    ? 'Creator Studio'
+                    : 'Living Hall';
 
     const accentTextClass = isTikTok
       ? 'text-fuchsia-300'
@@ -884,7 +871,7 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
         ? 'text-violet-300'
         : isWashClothes || isFoldClothes
           ? 'text-indigo-300'
-          : isVac || isDish
+          : isVac || isDish || isFeedFish || isOfficeWork
             ? 'text-cyan-300'
             : 'text-amber-300';
 
@@ -900,10 +887,10 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
         >
           <div>
             <div className={`text-[11px] font-semibold ${accentTextClass}`}>
-              {roomTag} · {taskDef?.timeLabel ?? 'Daily Chore'}
+              {roomTag} · {isOfficeWork ? 'Shift Terminal' : taskDef?.timeLabel ?? 'Daily Chore'}
             </div>
             <div className="font-display text-sm sm:text-base font-bold">
-              {taskDef?.title ?? 'Household Activity'}
+              {isOfficeWork ? 'Umesh Working on 3D Laptop' : taskDef?.title ?? 'Household Activity'}
             </div>
           </div>
           <button
@@ -932,7 +919,11 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
                       ? 'Hearty Family Meal!'
                       : isWatchTV
                         ? 'Cozy Movie Night!'
-                        : 'Spotlessly Done!'}
+                        : isFeedFish
+                          ? 'Happy Sparkling Aquarium!'
+                          : isOfficeWork
+                            ? 'Office Shift Bonus Earned!'
+                            : 'Spotlessly Done!'}
               </div>
               <div className="text-xs text-emerald-600 font-semibold">
                 Coins, XP &amp; Happiness added!
@@ -1227,6 +1218,45 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
                 </>
               )}
 
+              {isFeedFish && (
+                <>
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                    <span>
+                      {stepIndex === 0
+                        ? 'Tap screen to sprinkle tropical flakes for hungry fish!'
+                        : stepIndex === 1
+                          ? 'Tap screen to wipe the glass walls crystal clear!'
+                          : 'Tap screen to boost oxygen bubbles & finish!'}
+                    </span>
+                    <span className="font-mono-num text-cyan-700 font-bold">
+                      {stepIndex + 1}/3
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {['Feed Flakes', 'Clean Glass', 'Bubble Filter'].map((lbl, idx) => (
+                      <div
+                        key={lbl}
+                        className={`px-2 py-2 rounded-xl border text-center text-[11px] font-bold ${
+                          idx < stepIndex
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                            : idx === stepIndex
+                              ? 'bg-cyan-50 border-cyan-400 text-cyan-800'
+                              : 'bg-slate-100 border-slate-200 text-slate-400'
+                        }`}
+                      >
+                        {lbl}
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    onClick={handleLive3DChoreTap}
+                    className="w-full py-3.5 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white font-display font-bold text-base shadow-lg active:scale-95 transition"
+                  >
+                    {fishSteps[stepIndex]}! ({stepIndex + 1}/3)
+                  </button>
+                </>
+              )}
+
               {isTikTok && (
                 <>
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
@@ -1250,6 +1280,40 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
                   </button>
                 </>
               )}
+
+              {isOfficeWork && (
+                <>
+                  <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700">
+                    <span className="flex items-center gap-1.5 text-sky-700 font-bold">
+                      <Briefcase className="w-4 h-4 shrink-0" />
+                      Task {officePromptIdx + 1}/{officePrompts.length}
+                    </span>
+                    <span className="truncate text-slate-900 font-bold">
+                      {officePrompts[officePromptIdx].q}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {officePrompts[officePromptIdx].options.map((opt) => (
+                      <button
+                        key={opt}
+                        onClick={() => {
+                          const correct = opt === officePrompts[officePromptIdx].ans;
+                          sound.playCoin();
+                          onScrubTap?.();
+                          if (officePromptIdx + 1 >= officePrompts.length) {
+                            finishGame(correct ? 45 : 25);
+                          } else {
+                            setOfficePromptIdx((i) => i + 1);
+                          }
+                        }}
+                        className="py-3 px-2 rounded-xl border border-slate-300 bg-sky-50 hover:bg-sky-500 hover:text-white hover:border-sky-600 text-center font-bold text-xs text-slate-800 active:scale-95 transition"
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </>
           )}
         </div>
@@ -1263,14 +1327,10 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
         <div className="flex items-center justify-between px-5 py-4 bg-slate-50 border-b border-slate-200">
           <div>
             <div className="text-xs font-semibold text-orange-600">
-              {miniGameId === 'umesh_office'
-                ? 'Office Work Shift'
-                : taskDef?.timeLabel ?? 'Daily Activity'}
+              {taskDef?.timeLabel ?? 'Daily Activity'}
             </div>
             <h3 className="font-display text-lg font-bold text-slate-900">
-              {miniGameId === 'umesh_office'
-                ? 'Complete Umesh’s Office Tasks'
-                : taskDef?.title ?? 'Household Activity'}
+              {taskDef?.title ?? 'Household Activity'}
             </h3>
           </div>
           <button

@@ -4,6 +4,7 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   public enabled = true;
+  public volume = 0.9;
 
   private getCtx(): AudioContext | null {
     if (!this.enabled || typeof window === 'undefined') return null;
@@ -53,8 +54,9 @@ class SoundEngine {
     if (endFreq !== freq) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
     }
+    const finalVol = Math.max(0.001, volume * this.volume);
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+    gain.gain.linearRampToValueAtTime(finalVol, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -92,8 +94,9 @@ class SoundEngine {
     }
 
     const gain = ctx.createGain();
+    const finalVol = Math.max(0.001, opts.volume * this.volume);
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(opts.volume, now + Math.min(0.02, opts.duration * 0.2));
+    gain.gain.linearRampToValueAtTime(finalVol, now + Math.min(0.02, opts.duration * 0.2));
     gain.gain.exponentialRampToValueAtTime(0.001, now + opts.duration);
 
     src.connect(filter);
