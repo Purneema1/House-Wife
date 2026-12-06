@@ -1,0 +1,242 @@
+export type WeatherType = 'sunny' | 'sunset' | 'night' | 'rainy';
+
+export type HouseLevel = 1 | 2 | 3 | 4 | 5;
+
+export type ShopCategory = 'groceries' | 'appliances' | 'furniture' | 'pets' | 'other';
+
+export type GroceryId =
+  | 'vegetables'
+  | 'fruits'
+  | 'rice'
+  | 'flour'
+  | 'cooking_oil'
+  | 'milk'
+  | 'eggs'
+  | 'bread';
+
+export type ShopItemId =
+  | GroceryId
+  | 'refrigerator'
+  | 'washing_machine'
+  | 'vacuum_cleaner'
+  | 'television'
+  | 'microwave'
+  | 'kitchen_appliances'
+  | 'sofa'
+  | 'bed_upgrade'
+  | 'dining_table_upgrade'
+  | 'chairs_upgrade'
+  | 'wardrobe'
+  | 'curtains'
+  | 'decorations'
+  | 'aquarium_fish'
+  | 'cat'
+  | 'dog'
+  | 'pet_accessories'
+  | 'smartphone'
+  | 'ring_light'
+  | 'car'
+  | 'better_clothes';
+
+export type TaskId =
+  | 'brush_teeth'
+  | 'wash_face'
+  | 'cook_breakfast'
+  | 'eat_breakfast'
+  | 'prepare_lunch'
+  | 'pack_tiffin'
+  | 'wash_dishes'
+  | 'wash_clothes'
+  | 'fold_clothes'
+  | 'vacuum_clean'
+  | 'feed_fish'
+  | 'feed_cat'
+  | 'feed_dog'
+  | 'tiktok_video'
+  | 'cook_dinner'
+  | 'eat_dinner'
+  | 'watch_tv'
+  | 'sleep';
+
+export type MiniGameId = TaskId | 'umesh_office';
+
+export type PurnimaAction =
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'cook'
+  | 'clean'
+  | 'wash'
+  | 'washDishes'
+  | 'washClothes'
+  | 'foldClothes'
+  | 'applyToothpaste'
+  | 'brush'
+  | 'washFace'
+  | 'feed'
+  | 'sleep'
+  | 'tiktok'
+  | 'eat'
+  | 'watchTV'
+  | 'jump';
+
+export type UmeshLocation = 'home' | 'driving_to_office' | 'office' | 'driving_home';
+
+export type PetType = 'fish' | 'cat' | 'dog';
+
+export interface PetStatus {
+  owned: boolean;
+  name: string;
+  hunger: number; // 0-100
+  happiness: number; // 0-100
+  cleanliness: number; // 0-100
+}
+
+export interface FinancialLedger {
+  totalEarned: number;
+  salaryEarned: number;
+  dailySalaryRate: number;
+  creatorEarnings: number;
+  shoppingExpenses: number;
+  groceryExpenses: number;
+  petExpenses: number;
+  upgradeCosts: number;
+  savings: number;
+}
+
+export interface WeeklyChallenge {
+  id: string;
+  title: string;
+  description: string;
+  target: number;
+  progress: number;
+  rewardCoins: number;
+  rewardXp: number;
+  claimed: boolean;
+}
+
+export interface AchievementBadge {
+  id: string;
+  title: string;
+  description: string;
+  unlocked: boolean;
+  rewardCoins: number;
+}
+
+export interface ShopItemDef {
+  id: ShopItemId;
+  name: string;
+  category: ShopCategory;
+  price: number;
+  description: string;
+  minLevel?: HouseLevel;
+  consumable?: boolean;
+  roomLabel: string;
+}
+
+export interface TaskDef {
+  id: TaskId;
+  title: string;
+  timeLabel: string;
+  recommendedMinutes: number; // minutes from midnight (e.g. 360 = 6:00 AM)
+  stationId: StationId;
+  rewardCoins: number;
+  rewardXp: number;
+  rewardHappiness: number;
+  requiresItem?: ShopItemId;
+  requiresGrocery?: GroceryId[];
+}
+
+export type RoomId = 'outdoor' | 'living' | 'bathroom' | 'kitchen' | 'bedroom';
+
+export type StationId =
+  | 'bathroom_door'
+  | 'bathroom_exit'
+  | 'kitchen_door'
+  | 'kitchen_exit'
+  | 'bedroom_door'
+  | 'bedroom_exit'
+  | 'bathroom_sink'
+  | 'kitchen_stove'
+  | 'dining_table'
+  | 'kitchen_sink'
+  | 'laundry_area'
+  | 'living_floor'
+  | 'aquarium'
+  | 'cat_spot'
+  | 'dog_spot'
+  | 'creator_corner'
+  | 'sofa_tv'
+  | 'bedroom_bed'
+  | 'shop_gate'
+  | 'office_portal';
+
+export interface InteractiveStation {
+  id: StationId;
+  label: string;
+  actionLabel: string;
+  x: number;
+  z: number;
+  radius: number;
+  taskId?: TaskId;
+}
+
+export interface UmeshState {
+  location: UmeshLocation;
+  officeProgress: number; // 0-100
+  salaryToday: number;
+  pendingSalary: number;
+  gaveMoneyToday: boolean;
+  tasksCompletedToday: number;
+  packedTiffin: boolean;
+  currentActivity: string;
+}
+
+export interface GameSettings {
+  soundEnabled: boolean;
+  daySpeed: 1 | 2 | 4;
+  cameraSensitivity: number;
+}
+
+export interface GameState {
+  started: boolean;
+  money: number;
+  level: HouseLevel;
+  day: number;
+  timeMinutes: number; // 0..1439
+  weatherMode: 'auto' | 'sunny' | 'rainy';
+  happiness: number; // 0..100
+  xp: number;
+  followers: number;
+  likes: number;
+  videosMade: number;
+  groceries: Record<GroceryId, number>;
+  ownedItems: ShopItemId[];
+  equippedOutfit: 'simple' | 'stylish' | 'luxury';
+  pets: Record<PetType, PetStatus>;
+  completedTasksToday: TaskId[];
+  dirtSpotsRemaining: number;
+  dirtyDishesCount: number;
+  cookedMeals: {
+    breakfast: boolean;
+    lunch: boolean;
+    dinner: boolean;
+  };
+  umesh: UmeshState;
+  finances: FinancialLedger;
+  weeklyChallenges: WeeklyChallenge[];
+  achievements: AchievementBadge[];
+  tutorialStep: number; // 0..4, 5 = completed
+  settings: GameSettings;
+  lastSavedAt: number;
+}
+
+export type ActiveModal =
+  | null
+  | 'main_menu'
+  | 'shop'
+  | 'upgrades'
+  | 'finances'
+  | 'pets'
+  | 'missions'
+  | 'settings';

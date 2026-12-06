@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fb923c" />
+      <stop offset="55%" stop-color="#f43f5e" />
+      <stop offset="100%" stop-color="#7c3aed" />
+    </linearGradient>
+    <linearGradient id="roof" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fde047" />
+      <stop offset="100%" stop-color="#f97316" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#sky)" />
+  <circle cx="386" cy="126" r="44" fill="#fef08a" opacity="0.92" />
+  <path d="M96 258 L256 130 L416 258 L384 258 L384 394 C384 405 375 414 364 414 L148 414 C137 414 128 405 128 394 L128 258 Z" fill="#fffbeb" />
+  <path d="M76 266 L256 116 L436 266 L402 292 L256 172 L110 292 Z" fill="url(#roof)" />
+  <rect x="218" y="300" width="76" height="114" rx="14" fill="#f97316" />
+  <rect x="154" y="294" width="44" height="44" rx="8" fill="#38bdf8" />
+  <rect x="314" y="294" width="44" height="44" rx="8" fill="#38bdf8" />
+  <path d="M256 238 C256 225 240 214 228 224 C216 234 224 252 256 274 C288 252 296 234 284 224 C272 214 256 225 256 238 Z" fill="#f43f5e" />
+</svg>

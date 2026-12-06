@@ -1,0 +1,6 @@
+{
+  "name": "Purnima & Umesh – Dream Life Simulator",
+  "description": "A playable colorful 3D cartoon life simulation game where Purnima and Umesh grow from a modest cottage to a millionaire dream mansion.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1453 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Briefcase,
+  ChevronDown,
+  ChevronUp,
+  CloudRain,
+  Coins,
+  Compass,
+  Heart,
+  Home,
+  ListChecks,
+  LogOut,
+  Menu,
+  Moon,
+  Pause,
+  ShoppingBag,
+  Sparkles,
+  Sun,
+  Sunrise,
+  Volume2,
+  VolumeX,
+  WifiOff,
+} from 'lucide-react';
+import { GameModals } from './components/GameModals';
+import {
+  GameScene,
+  JoystickInput,
+  MinimapSnapshot,
+  RoomCommand,
+  RoomDoorsState,
+  computeWeatherFromState,
+} from './components/GameScene';
+import { MiniGamesModal } from './components/MiniGamesModal';
+import { Minimap } from './components/Minimap';
+import { VirtualJoystick } from './components/VirtualJoystick';
+import { DAILY_TASKS, HOUSE_LEVELS, createInitialGameState } from './game/catalog';
+import { sound } from './game/sound';
+import {
+  formatGameClock,
+  hasSavedGame,
+  loadGameState,
+  resetSavedGame,
+  saveGameState,
+} from './game/storage';
+import { getInteractiveStations } from './game/three/house';
+import {
+  ActiveModal,
+  GameState,
+  GroceryId,
+  HouseLevel,
+  InteractiveStation,
+  MiniGameId,
+  PetType,
+  PurnimaAction,
+  RoomId,
+  ShopItemDef,
+  StationId,
+  TaskId,
+} from './game/types';
+import { useOnlineStatus } from './hooks/usePWAInstall';
+
+const TUTORIAL_STEPS = [
+  {
+    title: 'Move Purnima',
+    body: 'Use the bottom-left joystick (or WASD keys) to walk around your home, and drag the screen to rotate the camera.',
+  },
+  {
+    title: 'Morning Routine',
+    body: 'Tap any task in the Daily Task List to guide Purnima straight to that room, then tap the Interact button!',
+  },
+  {
+    title: 'Save & Shop',
+    body: 'Earn money from chores, TikTok reels, and Umesh’s office work. Buy appliances in the Shopping Mall to see them appear in 3D!',
+  },
+  {
+    title: 'Upgrade Your Dream Home',
+    body: 'Open House Upgrades to transform your tiny cottage all the way to a Millionaire Dream Mansion!',
+  },
+];
+
+export default function App() {
+  const [gameState, setGameState] = useState<GameState>(() => loadGameState());
+  const [hasSave, setHasSave] = useState<boolean>(() => hasSavedGame());
+  const [activeModal, setActiveModal] = useState<ActiveModal>(() =>
+    loadGameState().started ? null : 'main_menu'
+  );
+  const [activeMiniGame, setActiveMiniGame] = useState<MiniGameId | null>(null);
+  const [stationChooser, setStationChooser] = useState<InteractiveStation | null>(null);
+  const [nearStation, setNearStation] = useState<InteractiveStation | null>(null);
+  const [highlightStationId, setHighlightStationId] = useState<StationId | null>(null);
+  const [activeAction, setActiveAction] = useState<PurnimaAction>('idle');
+  const [tasksExpanded, setTasksExpanded] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [currentRoom, setCurrentRoom] = useState<RoomId>('living');
+  const [doorsOpen, setDoorsOpen] = useState<RoomDoorsState>({
+    bathroom: false,
+    kitchen: false,
+    bedroom: false,
+  });
+  const [minimapSnap, setMinimapSnap] = useState<MinimapSnapshot>({
+    purnimaX: 0,
+    purnimaZ: 1.4,
+    purnimaYaw: Math.PI,
+    umeshX: 2.2,
+    umeshZ: 0.7,
+    umeshVisible: true,
+    currentRoom: 'living',
+  });
+
+  const isOnline = useOnlineStatus();
+  const joystickRef = useRef<JoystickInput>({ dx: 0, dy: 0, active: false });
+  const jumpTriggerRef = useRef<boolean>(false);
+  const autoWalkTargetRef = useRef<{
+    x: number;
+    z: number;
+    targetRoom?: RoomId;
+  } | null>(null);
+  const roomCommandRef = useRef<RoomCommand | null>(null);
+  const brushBurstRef = useRef<number>(0);
+  const pasteProgressRef = useRef<number>(0);
+  const liveStepCountRef = useRef<number>(0);
+  const liveChoreKindRef = useRef<MiniGameId | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const prevGaveMoneyRef = useRef<boolean>(gameState.umesh.gaveMoneyToday);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 3200);
+  }, []);
+
+  // Notify when Umesh walks over in the evening and hands his salary to Purnima
+  useEffect(() => {
+    if (gameState.umesh.gaveMoneyToday && !prevGaveMoneyRef.current) {
+      sound.playCoin();
+      const amt = gameState.umesh.salaryToday || gameState.finances.dailySalaryRate;
+      showToast(`Umesh came home and gave you $${amt} salary!`);
+    }
+    prevGaveMoneyRef.current = gameState.umesh.gaveMoneyToday;
+  }, [
+    gameState.umesh.gaveMoneyToday,
+    gameState.umesh.salaryToday,
+    gameState.finances.dailySalaryRate,
+    showToast,
+  ]);
+
+  // Sync sound setting
+  useEffect(() => {
+    sound.enabled = gameState.settings.soundEnabled;
+  }, [gameState.settings.soundEnabled]);
+
+  // Sync active 3D character pose while live 3D interactive chores are open
+  useEffect(() => {
+    liveStepCountRef.current = 0;
+    liveChoreKindRef.current = activeMiniGame;
+
+    if (activeMiniGame === 'brush_teeth') {
+      autoWalkTargetRef.current = null;
+      pasteProgressRef.current = 0;
+      setActiveAction('applyToothpaste');
+    } else if (activeMiniGame === 'wash_face') {
+      autoWalkTargetRef.current = null;
+      setActiveAction('washFace');
+    } else if (activeMiniGame === 'wash_dishes') {
+      autoWalkTargetRef.current = null;
+      setActiveAction('washDishes');
+    } else if (activeMiniGame === 'wash_clothes') {
+      autoWalkTargetRef.current = null;
+      setActiveAction('washClothes');
+    } else if (activeMiniGame === 'fold_clothes') {
+      autoWalkTargetRef.current = null;
+      setActiveAction('foldClothes');
+    } else if (
+      activeMiniGame === 'cook_breakfast' ||
+      activeMiniGame === 'prepare_lunch' ||
+      activeMiniGame === 'cook_dinner' ||
+      activeMiniGame === 'pack_tiffin'
+    ) {
+      const def = DAILY_TASKS.find((t) => t.id === activeMiniGame);
+      const missing =
+        def?.requiresGrocery?.some((g) => (gameState.groceries[g] ?? 0) <= 0) ?? false;
+      if (!missing) {
+        autoWalkTargetRef.current = null;
+        setActiveAction('cook');
+      } else {
+        liveChoreKindRef.current = null;
+      }
+    } else if (activeMiniGame === 'tiktok_video') {
+      autoWalkTargetRef.current = null;
+      setActiveAction('tiktok');
+    } else if (activeMiniGame === 'vacuum_clean') {
+      autoWalkTargetRef.current = null;
+      setActiveAction('clean');
+    } else if (activeMiniGame === 'eat_breakfast' || activeMiniGame === 'eat_dinner') {
+      autoWalkTargetRef.current = null;
+      setActiveAction('eat');
+    } else if (activeMiniGame === 'watch_tv') {
+      autoWalkTargetRef.current = null;
+      setActiveAction('watchTV');
+    } else if (
+      activeAction === 'applyToothpaste' ||
+      activeAction === 'brush' ||
+      activeAction === 'washFace' ||
+      activeAction === 'washDishes' ||
+      activeAction === 'washClothes' ||
+      activeAction === 'foldClothes' ||
+      activeAction === 'cook' ||
+      activeAction === 'tiktok' ||
+      activeAction === 'clean' ||
+      activeAction === 'eat' ||
+      activeAction === 'watchTV'
+    ) {
+      setActiveAction('idle');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeMiniGame]);
+
+  // Auto-save whenever state changes
+  useEffect(() => {
+    if (gameState.started) {
+      saveGameState(gameState);
+      setHasSave(true);
+    }
+  }, [gameState]);
+
+  // Day/Night Clock & Umesh Automatic Office Salary Loop
+  useEffect(() => {
+    if (!gameState.started || activeModal !== null || activeMiniGame !== null) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      setGameState((prev) => {
+        const step = prev.settings.daySpeed; // 1x = 1 in-game min per 1s
+        let nextMins = prev.timeMinutes + step;
+        let nextDay = prev.day;
+        let completedToday = prev.completedTasksToday;
+        let dirtSpots = prev.dirtSpotsRemaining;
+        let dirtyDishes = prev.dirtyDishesCount;
+        let cooked = prev.cookedMeals;
+        const umesh = { ...prev.umesh };
+        const finances = { ...prev.finances };
+        let money = prev.money;
+        let pets = prev.pets;
+
+        // Umesh full automatic 24-hour routine & salary accumulation + evening handover
+        const carBonus = prev.ownedItems.includes('car') ? 20 : 0;
+        const tiffinBonus = umesh.packedTiffin ? 15 : 0;
+        const levelRate = HOUSE_LEVELS[prev.level - 1].dailySalaryBase;
+        const targetDaily = levelRate + carBonus + tiffinBonus;
+        finances.dailySalaryRate = targetDaily;
+
+        if (nextMins >= 360 && nextMins < 390) {
+          umesh.location = 'home';
+          umesh.currentActivity = 'Waking up in bedroom';
+        } else if (nextMins >= 390 && nextMins < 440) {
+          umesh.location = 'home';
+          umesh.currentActivity = 'Getting ready for office';
+        } else if (nextMins >= 440 && nextMins < 490) {
+          umesh.location = 'home';
+          umesh.currentActivity = 'Eating breakfast';
+        } else if (nextMins >= 490 && nextMins < 535) {
+          umesh.location = 'home';
+          umesh.currentActivity = umesh.packedTiffin
+            ? 'Taking lunchbox & briefcase'
+            : 'Grabbing briefcase for office';
+        } else if (nextMins >= 535 && nextMins < 560) {
+          umesh.location = 'driving_to_office';
+          umesh.currentActivity = 'Driving to office';
+        } else if (nextMins >= 560 && nextMins < 1080) {
+          umesh.location = 'office';
+          umesh.currentActivity = 'Working at office';
+
+          const prevBucket = Math.floor((Math.max(560, prev.timeMinutes) - 560) / 60);
+          const nextBucket = Math.floor((nextMins - 560) / 60);
+          if (nextBucket > prevBucket && umesh.salaryToday < targetDaily) {
+            const remaining = targetDaily - umesh.salaryToday;
+            const chunk = Math.min(remaining, Math.max(1, Math.round(targetDaily / 8)));
+            umesh.salaryToday += chunk;
+            umesh.pendingSalary += chunk;
+            umesh.tasksCompletedToday += 1;
+            umesh.officeProgress = Math.min(
+              100,
+              Math.round((umesh.salaryToday / targetDaily) * 100)
+            );
+          }
+          if (nextMins >= 1065 && umesh.salaryToday < targetDaily && !umesh.gaveMoneyToday) {
+            const topUp = targetDaily - umesh.salaryToday;
+            umesh.salaryToday += topUp;
+            umesh.pendingSalary += topUp;
+            umesh.officeProgress = 100;
+          }
+        } else if (nextMins >= 1080 && nextMins < 1140) {
+          umesh.location = nextMins < 1096 ? 'driving_home' : 'home';
+          umesh.currentActivity = 'Returning home from office';
+          if (umesh.salaryToday < targetDaily && !umesh.gaveMoneyToday) {
+            const topUp = targetDaily - umesh.salaryToday;
+            umesh.salaryToday += topUp;
+            umesh.pendingSalary += topUp;
+            umesh.officeProgress = 100;
+          }
+        } else if (nextMins >= 1140 && nextMins < 1200) {
+          umesh.location = 'home';
+          umesh.currentActivity = 'Eating dinner';
+        } else if (nextMins >= 1200 && nextMins < 1280) {
+          umesh.location = 'home';
+          umesh.currentActivity = 'Watching TV';
+        } else if (nextMins >= 1280 && nextMins < 1320) {
+          umesh.location = 'home';
+          if (nextMins >= 1285 && !umesh.gaveMoneyToday) {
+            const payout =
+              umesh.pendingSalary > 0
+                ? umesh.pendingSalary
+                : Math.max(0, targetDaily - umesh.salaryToday);
+            if (payout > 0) {
+              money += payout;
+              umesh.salaryToday = Math.max(umesh.salaryToday, payout);
+              finances.salaryEarned += payout;
+              finances.totalEarned += payout;
+              finances.savings = money;
+            }
+            umesh.pendingSalary = 0;
+            umesh.gaveMoneyToday = true;
+          }
+          umesh.currentActivity = umesh.gaveMoneyToday
+            ? 'Gave salary to Purnima'
+            : 'Giving money to Purnima';
+        } else {
+          umesh.location = 'home';
+          if (nextMins >= 1320 && !umesh.gaveMoneyToday && umesh.pendingSalary > 0) {
+            const payout = umesh.pendingSalary;
+            money += payout;
+            finances.salaryEarned += payout;
+            finances.totalEarned += payout;
+            finances.savings = money;
+            umesh.pendingSalary = 0;
+            umesh.gaveMoneyToday = true;
+          }
+          umesh.currentActivity = 'Sleeping in bedroom';
+        }
+
+        // Pet gradual hunger/cleanliness decay over the day
+        if (Math.floor(nextMins) % 120 === 0 && Math.floor(prev.timeMinutes) % 120 !== 0) {
+          pets = {
+            fish: {
+              ...prev.pets.fish,
+              hunger: Math.max(20, prev.pets.fish.hunger - 6),
+              cleanliness: Math.max(25, prev.pets.fish.cleanliness - 5),
+            },
+            cat: {
+              ...prev.pets.cat,
+              hunger: Math.max(20, prev.pets.cat.hunger - 7),
+              happiness: Math.max(30, prev.pets.cat.happiness - 4),
+            },
+            dog: {
+              ...prev.pets.dog,
+              hunger: Math.max(20, prev.pets.dog.hunger - 8),
+              happiness: Math.max(30, prev.pets.dog.happiness - 5),
+            },
+          };
+        }
+
+        // Wrap midnight -> next morning 6:00 AM if player stays up past midnight
+        if (nextMins >= 1440) {
+          nextMins = 360;
+          nextDay += 1;
+          completedToday = [];
+          dirtSpots = 6;
+          dirtyDishes = 3;
+          cooked = { breakfast: false, lunch: false, dinner: false };
+          umesh.salaryToday = 0;
+          umesh.pendingSalary = 0;
+          umesh.gaveMoneyToday = false;
+          umesh.tasksCompletedToday = 0;
+          umesh.officeProgress = 0;
+          umesh.packedTiffin = false;
+          umesh.location = 'home';
+          umesh.currentActivity = 'Waking up in bedroom';
+        }
+
+        return {
+          ...prev,
+          money,
+          day: nextDay,
+          timeMinutes: nextMins,
+          completedTasksToday: completedToday,
+          dirtSpotsRemaining: dirtSpots,
+          dirtyDishesCount: dirtyDishes,
+          cookedMeals: cooked,
+          umesh,
+          finances,
+          pets,
+        };
+      });
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [gameState.started, activeModal, activeMiniGame]);
+
+  // Available daily tasks filtered by owned pets
+  const visibleTasks = useMemo(() => {
+    return DAILY_TASKS.filter((t) => {
+      if (t.requiresItem && !gameState.ownedItems.includes(t.requiresItem)) {
+        return false;
+      }
+      return true;
+    });
+  }, [gameState.ownedItems]);
+
+  const nextRecommendedTask = useMemo(() => {
+    return (
+      visibleTasks.find((t) => !gameState.completedTasksToday.includes(t.id)) ??
+      visibleTasks[visibleTasks.length - 1]
+    );
+  }, [visibleTasks, gameState.completedTasksToday]);
+
+  const getRoomForStation = useCallback((stationId: StationId): RoomId => {
+    if (stationId === 'bathroom_sink' || stationId === 'bathroom_exit') return 'bathroom';
+    if (stationId === 'kitchen_stove' || stationId === 'kitchen_sink' || stationId === 'kitchen_exit') {
+      return 'kitchen';
+    }
+    if (stationId === 'bedroom_bed' || stationId === 'bedroom_exit') return 'bedroom';
+    if (stationId === 'shop_gate' || stationId === 'dog_spot' || stationId === 'office_portal') {
+      return 'outdoor';
+    }
+    return 'living';
+  }, []);
+
+  // Trigger task or station interaction
+  const launchStation = useCallback(
+    (station: InteractiveStation) => {
+      sound.playTap();
+      if (station.id === 'bathroom_door') {
+        roomCommandRef.current = { type: 'open_and_enter', room: 'bathroom' };
+        showToast('Entered Bathroom');
+        return;
+      }
+      if (station.id === 'bathroom_exit') {
+        roomCommandRef.current = { type: 'exit_room', room: 'bathroom' };
+        showToast('Closed Bathroom Door');
+        return;
+      }
+      if (station.id === 'kitchen_door') {
+        roomCommandRef.current = { type: 'open_and_enter', room: 'kitchen' };
+        showToast('Entered Kitchen');
+        return;
+      }
+      if (station.id === 'kitchen_exit') {
+        roomCommandRef.current = { type: 'exit_room', room: 'kitchen' };
+        showToast('Closed Kitchen Door');
+        return;
+      }
+      if (station.id === 'bedroom_door') {
+        roomCommandRef.current = { type: 'open_and_enter', room: 'bedroom' };
+        showToast('Entered Bedroom');
+        return;
+      }
+      if (station.id === 'bedroom_exit') {
+        roomCommandRef.current = { type: 'exit_room', room: 'bedroom' };
+        showToast('Closed Bedroom Door');
+        return;
+      }
+      if (station.id === 'shop_gate') {
+        setActiveModal('shop');
+        return;
+      }
+      if (station.id === 'office_portal') {
+        setActiveMiniGame('umesh_office');
+        return;
+      }
+
+      const matchingTasks = visibleTasks.filter((t) => t.stationId === station.id);
+      if (matchingTasks.length === 0) return;
+
+      if (matchingTasks.length === 1) {
+        setActiveMiniGame(matchingTasks[0].id);
+        return;
+      }
+
+      // If only one incomplete task exists at this station, launch it directly; otherwise show quick chooser
+      const incomplete = matchingTasks.filter(
+        (t) => !gameState.completedTasksToday.includes(t.id)
+      );
+      if (incomplete.length === 1) {
+        setActiveMiniGame(incomplete[0].id);
+      } else {
+        setStationChooser(station);
+      }
+    },
+    [visibleTasks, gameState.completedTasksToday, showToast]
+  );
+
+  const handleInteractPress = useCallback(() => {
+    if (nearStation) {
+      launchStation(nearStation);
+    } else if (nextRecommendedTask) {
+      // Guide Purnima toward the next task if player taps quick-guide
+      const targetRoom = getRoomForStation(nextRecommendedTask.stationId);
+      const stations = getInteractiveStations(
+        gameState.level,
+        gameState.ownedItems,
+        gameState.umesh.location === 'office',
+        targetRoom,
+        doorsOpen
+      );
+      const target = stations.find((s) => s.id === nextRecommendedTask.stationId);
+      if (target) {
+        autoWalkTargetRef.current = { x: target.x, z: target.z, targetRoom };
+        setHighlightStationId(target.id);
+        showToast(`Walking to ${target.label}...`);
+      }
+    }
+  }, [
+    nearStation,
+    launchStation,
+    nextRecommendedTask,
+    getRoomForStation,
+    gameState.level,
+    gameState.ownedItems,
+    gameState.umesh.location,
+    doorsOpen,
+    showToast,
+  ]);
+
+  // Handle completing a mini-game
+  const handleCompleteMiniGame = useCallback(
+    (
+      id: MiniGameId,
+      bonusCoins = 0,
+      bonusFollowers = 0,
+      bonusLikes = 0
+    ) => {
+      setActiveMiniGame(null);
+
+      // Brief 3D character animation pose for modal-based chores
+      const poseMap: Partial<Record<MiniGameId, PurnimaAction>> = {
+        feed_fish: 'feed',
+        feed_cat: 'feed',
+        feed_dog: 'feed',
+        sleep: 'sleep',
+      };
+      const pose = poseMap[id] ?? 'idle';
+      if (pose !== 'idle') {
+        setActiveAction(pose);
+        window.setTimeout(() => setActiveAction('idle'), 1600);
+      }
+
+      setGameState((prev) => {
+        if (id === 'umesh_office') {
+          const pay = 35 + bonusCoins;
+          const nextMoney = prev.money + pay;
+          const nextChallenges = prev.weeklyChallenges.map((c) =>
+            c.id === 'wc_office_3' ? { ...c, progress: c.progress + 1 } : c
+          );
+          sound.playCoin();
+          showToast(`Umesh earned +$${pay} from Office Work!`);
+          return {
+            ...prev,
+            money: nextMoney,
+            xp: prev.xp + 30,
+            umesh: {
+              ...prev.umesh,
+              tasksCompletedToday: prev.umesh.tasksCompletedToday + 1,
+              salaryToday: prev.umesh.salaryToday + pay,
+            },
+            finances: {
+              ...prev.finances,
+              salaryEarned: prev.finances.salaryEarned + pay,
+              totalEarned: prev.finances.totalEarned + pay,
+              savings: nextMoney,
+            },
+            weeklyChallenges: nextChallenges,
+          };
+        }
+
+        const taskDef = DAILY_TASKS.find((t) => t.id === id);
+        if (!taskDef) return prev;
+
+        const alreadyDone = prev.completedTasksToday.includes(id);
+        const coins = (alreadyDone ? Math.round(taskDef.rewardCoins * 0.4) : taskDef.rewardCoins) + bonusCoins;
+        const xpGain = alreadyDone ? 8 : taskDef.rewardXp;
+        const happyGain = alreadyDone ? 2 : taskDef.rewardHappiness;
+
+        let nextMoney = prev.money + coins;
+        let nextTime = prev.timeMinutes + 18;
+        let nextDay = prev.day;
+        let completedToday = alreadyDone
+          ? prev.completedTasksToday
+          : [...prev.completedTasksToday, id];
+        let dirtSpots = id === 'vacuum_clean' ? 0 : prev.dirtSpotsRemaining;
+        let dirtyDishes = id === 'wash_dishes' ? 0 : prev.dirtyDishesCount;
+        const groceries = { ...prev.groceries };
+        const cookedMeals = { ...prev.cookedMeals };
+        const umesh = { ...prev.umesh };
+        const pets = {
+          fish: { ...prev.pets.fish },
+          cat: { ...prev.pets.cat },
+          dog: { ...prev.pets.dog },
+        };
+
+        if (taskDef.requiresGrocery) {
+          taskDef.requiresGrocery.forEach((g: GroceryId) => {
+            groceries[g] = Math.max(0, (groceries[g] ?? 0) - 1);
+          });
+        }
+
+        if (id === 'cook_breakfast') cookedMeals.breakfast = true;
+        if (id === 'prepare_lunch') cookedMeals.lunch = true;
+        if (id === 'cook_dinner') cookedMeals.dinner = true;
+        if (id === 'pack_tiffin') umesh.packedTiffin = true;
+
+        if (id === 'feed_fish') {
+          pets.fish.hunger = 100;
+          pets.fish.happiness = 100;
+          pets.fish.cleanliness = 100;
+        }
+        if (id === 'feed_cat') {
+          pets.cat.hunger = 100;
+          pets.cat.happiness = 100;
+          pets.cat.cleanliness = 100;
+        }
+        if (id === 'feed_dog') {
+          pets.dog.hunger = 100;
+          pets.dog.happiness = 100;
+          pets.dog.cleanliness = 100;
+        }
+
+        // Sleep advances cleanly to 6:00 AM sunrise next day & settles any uncollected Umesh salary
+        let sleepSalaryBonus = 0;
+        if (id === 'sleep') {
+          nextDay += 1;
+          nextTime = 360;
+          completedToday = [];
+          dirtSpots = 6;
+          dirtyDishes = 3;
+          cookedMeals.breakfast = false;
+          cookedMeals.lunch = false;
+          cookedMeals.dinner = false;
+
+          const carBonus = prev.ownedItems.includes('car') ? 20 : 0;
+          const tiffinBonus = umesh.packedTiffin ? 15 : 0;
+          const baseRate = HOUSE_LEVELS[prev.level - 1].dailySalaryBase + carBonus + tiffinBonus;
+          if (!umesh.gaveMoneyToday) {
+            const uncreditedWork = Math.max(0, baseRate - umesh.salaryToday);
+            sleepSalaryBonus = umesh.pendingSalary + uncreditedWork;
+            if (sleepSalaryBonus > 0) {
+              nextMoney += sleepSalaryBonus;
+            }
+          }
+          umesh.salaryToday = 0;
+          umesh.pendingSalary = 0;
+          umesh.gaveMoneyToday = false;
+          umesh.tasksCompletedToday = 0;
+          umesh.officeProgress = 0;
+          umesh.packedTiffin = false;
+          umesh.location = 'home';
+          umesh.currentActivity = 'Waking up in bedroom';
+        }
+
+        const nextChallenges = prev.weeklyChallenges.map((c) => {
+          if (c.id === 'wc_tasks_10' && !alreadyDone) {
+            return { ...c, progress: c.progress + 1 };
+          }
+          if (c.id === 'wc_tiktok_3' && id === 'tiktok_video') {
+            return { ...c, progress: c.progress + 1 };
+          }
+          return c;
+        });
+
+        const nextFollowers = prev.followers + bonusFollowers;
+        const nextAchievements = prev.achievements.map((a) => {
+          if (a.id === 'ach_first_chore' && !a.unlocked) {
+            nextMoney += a.rewardCoins;
+            return { ...a, unlocked: true };
+          }
+          if (a.id === 'ach_tiffin_love' && id === 'pack_tiffin' && !a.unlocked) {
+            nextMoney += a.rewardCoins;
+            return { ...a, unlocked: true };
+          }
+          if (a.id === 'ach_viral_creator' && nextFollowers >= 1000 && !a.unlocked) {
+            nextMoney += a.rewardCoins;
+            return { ...a, unlocked: true };
+          }
+          return a;
+        });
+
+        const nextTutorial =
+          prev.tutorialStep === 1 ? 2 : prev.tutorialStep;
+
+        sound.playCoin();
+        showToast(
+          id === 'sleep'
+            ? sleepSalaryBonus > 0
+              ? `Good morning Day ${nextDay}! +$${coins} sleep & +$${sleepSalaryBonus} Umesh salary`
+              : `Good morning Day ${nextDay}! Fresh sunrise at 6:00 AM (+$${coins})`
+            : `${taskDef.title} complete! +$${coins} · +${xpGain} XP`
+        );
+
+        return {
+          ...prev,
+          money: nextMoney,
+          day: nextDay,
+          timeMinutes: nextTime >= 1440 ? 360 : nextTime,
+          happiness: Math.min(100, prev.happiness + happyGain),
+          xp: prev.xp + xpGain,
+          followers: nextFollowers,
+          likes: prev.likes + bonusLikes,
+          videosMade: id === 'tiktok_video' ? prev.videosMade + 1 : prev.videosMade,
+          groceries,
+          cookedMeals,
+          completedTasksToday: completedToday,
+          dirtSpotsRemaining: dirtSpots,
+          dirtyDishesCount: dirtyDishes,
+          umesh,
+          pets,
+          finances: {
+            ...prev.finances,
+            salaryEarned: prev.finances.salaryEarned + sleepSalaryBonus,
+            totalEarned: prev.finances.totalEarned + coins + sleepSalaryBonus,
+            creatorEarnings:
+              id === 'tiktok_video'
+                ? prev.finances.creatorEarnings + coins
+                : prev.finances.creatorEarnings,
+            savings: nextMoney,
+          },
+          weeklyChallenges: nextChallenges,
+          achievements: nextAchievements,
+          tutorialStep: nextTutorial,
+        };
+      });
+    },
+    [showToast]
+  );
+
+  // Shopping handler
+  const handleBuyItem = useCallback(
+    (item: ShopItemDef) => {
+      setGameState((prev) => {
+        if (prev.money < item.price) return prev;
+        if (!item.consumable && prev.ownedItems.includes(item.id)) return prev;
+
+        sound.playCoin();
+        const nextMoney = prev.money - item.price;
+        const groceries = { ...prev.groceries };
+        const ownedItems = item.consumable ? prev.ownedItems : [...prev.ownedItems, item.id];
+        const pets = {
+          fish: { ...prev.pets.fish },
+          cat: { ...prev.pets.cat },
+          dog: { ...prev.pets.dog },
+        };
+
+        if (item.consumable) {
+          const gId = item.id as GroceryId;
+          groceries[gId] = (groceries[gId] ?? 0) + 3;
+        }
+        if (item.id === 'aquarium_fish') pets.fish.owned = true;
+        if (item.id === 'cat') pets.cat.owned = true;
+        if (item.id === 'dog') pets.dog.owned = true;
+
+        const isPetItem = item.category === 'pets';
+        const isGrocery = item.category === 'groceries';
+
+        let unlockedBonus = 0;
+        const nextAchievements = prev.achievements.map((a) => {
+          if (a.id === 'ach_pet_parent' && isPetItem && !a.unlocked) {
+            unlockedBonus += a.rewardCoins;
+            return { ...a, unlocked: true };
+          }
+          return a;
+        });
+
+        const nextChallenges = prev.weeklyChallenges.map((c) =>
+          c.id === 'wc_shop_5' ? { ...c, progress: c.progress + 1 } : c
+        );
+
+        showToast(
+          item.consumable
+            ? `Restocked ${item.name} (+3 in kitchen pantry)`
+            : `Purchased ${item.name}! Placed in ${item.roomLabel}.`
+        );
+
+        return {
+          ...prev,
+          money: nextMoney + unlockedBonus,
+          groceries,
+          ownedItems,
+          pets,
+          equippedOutfit:
+            item.id === 'better_clothes' ? 'stylish' : prev.equippedOutfit,
+          finances: {
+            ...prev.finances,
+            groceryExpenses: isGrocery
+              ? prev.finances.groceryExpenses + item.price
+              : prev.finances.groceryExpenses,
+            petExpenses: isPetItem
+              ? prev.finances.petExpenses + item.price
+              : prev.finances.petExpenses,
+            shoppingExpenses:
+              !isGrocery && !isPetItem
+                ? prev.finances.shoppingExpenses + item.price
+                : prev.finances.shoppingExpenses,
+            savings: nextMoney + unlockedBonus,
+          },
+          achievements: nextAchievements,
+          weeklyChallenges: nextChallenges,
+          tutorialStep: prev.tutorialStep === 2 ? 3 : prev.tutorialStep,
+        };
+      });
+    },
+    [showToast]
+  );
+
+  // House upgrade handler
+  const handleUpgradeHouse = useCallback(
+    (targetLevel: HouseLevel) => {
+      const lvlDef = HOUSE_LEVELS[targetLevel - 1];
+      if (!lvlDef) return;
+      setGameState((prev) => {
+        if (prev.level + 1 !== targetLevel || prev.money < lvlDef.upgradeCost) return prev;
+        sound.playLevelUp();
+        let nextMoney = prev.money - lvlDef.upgradeCost;
+
+        const nextAchievements = prev.achievements.map((a) => {
+          if (a.id === 'ach_level2' && targetLevel >= 2 && !a.unlocked) {
+            nextMoney += a.rewardCoins;
+            return { ...a, unlocked: true };
+          }
+          if (a.id === 'ach_millionaire' && targetLevel === 5 && !a.unlocked) {
+            nextMoney += a.rewardCoins;
+            return { ...a, unlocked: true };
+          }
+          return a;
+        });
+
+        showToast(`Congratulations! Welcome to Level ${targetLevel}: ${lvlDef.name}!`);
+        return {
+          ...prev,
+          level: targetLevel,
+          money: nextMoney,
+          xp: prev.xp + 200,
+          happiness: 100,
+          finances: {
+            ...prev.finances,
+            dailySalaryRate: lvlDef.dailySalaryBase,
+            upgradeCosts: prev.finances.upgradeCosts + lvlDef.upgradeCost,
+            savings: nextMoney,
+          },
+          achievements: nextAchievements,
+          tutorialStep: 5,
+        };
+      });
+      setActiveModal(null);
+    },
+    [showToast]
+  );
+
+  const handleCarePet = useCallback(
+    (petKey: PetType, action: 'feed' | 'play' | 'clean') => {
+      setGameState((prev) => {
+        if (action === 'feed' && prev.money < 5) {
+          showToast('Need $5 for pet treats!');
+          return prev;
+        }
+        if (petKey === 'cat') sound.playMeow();
+        else if (petKey === 'dog') sound.playBark();
+        else sound.playSplash();
+
+        const pet = prev.pets[petKey];
+        const updated = {
+          ...pet,
+          hunger: action === 'feed' ? 100 : pet.hunger,
+          happiness: action === 'play' ? 100 : Math.min(100, pet.happiness + 10),
+          cleanliness: action === 'clean' ? 100 : pet.cleanliness,
+        };
+        const cost = action === 'feed' ? 5 : 0;
+        return {
+          ...prev,
+          money: prev.money - cost,
+          happiness: Math.min(100, prev.happiness + 4),
+          xp: prev.xp + 10,
+          pets: { ...prev.pets, [petKey]: updated },
+          finances: {
+            ...prev.finances,
+            petExpenses: prev.finances.petExpenses + cost,
+            savings: prev.money - cost,
+          },
+        };
+      });
+    },
+    [showToast]
+  );
+
+  const handleClaimChallenge = useCallback(
+    (challengeId: string) => {
+      setGameState((prev) => {
+        const ch = prev.weeklyChallenges.find((c) => c.id === challengeId);
+        if (!ch || ch.claimed || ch.progress < ch.target) return prev;
+        sound.playLevelUp();
+        showToast(`Challenge Claimed! +$${ch.rewardCoins} & +${ch.rewardXp} XP`);
+        return {
+          ...prev,
+          money: prev.money + ch.rewardCoins,
+          xp: prev.xp + ch.rewardXp,
+          finances: {
+            ...prev.finances,
+            totalEarned: prev.finances.totalEarned + ch.rewardCoins,
+            savings: prev.money + ch.rewardCoins,
+          },
+          weeklyChallenges: prev.weeklyChallenges.map((c) =>
+            c.id === challengeId ? { ...c, claimed: true } : c
+          ),
+        };
+      });
+    },
+    [showToast]
+  );
+
+  const handleGuideToTask = (taskId: TaskId) => {
+    const task = DAILY_TASKS.find((t) => t.id === taskId);
+    if (!task) return;
+    const targetRoom = getRoomForStation(task.stationId);
+    const stations = getInteractiveStations(
+      gameState.level,
+      gameState.ownedItems,
+      gameState.umesh.location === 'office',
+      targetRoom,
+      doorsOpen
+    );
+    const st = stations.find((s) => s.id === task.stationId);
+    if (st) {
+      sound.playTap();
+      autoWalkTargetRef.current = { x: st.x, z: st.z, targetRoom };
+      setHighlightStationId(st.id);
+      if (gameState.tutorialStep === 0) {
+        setGameState((p) => ({ ...p, tutorialStep: 1 }));
+      }
+      showToast(`Guiding Purnima to ${st.label}`);
+    }
+  };
+
+  const handleRoomChange = useCallback((room: RoomId, doors: RoomDoorsState) => {
+    setCurrentRoom(room);
+    setDoorsOpen(doors);
+  }, []);
+
+  const currentWeather = computeWeatherFromState(
+    gameState.timeMinutes,
+    gameState.weatherMode
+  );
+  const currentLevelDef = HOUSE_LEVELS[gameState.level - 1];
+
+  return (
+    <div className="relative w-full h-[100dvh] overflow-hidden bg-slate-950 select-none">
+      {/* 3D Interactive World */}
+      <GameScene
+        gameState={gameState}
+        joystickRef={joystickRef}
+        jumpTriggerRef={jumpTriggerRef}
+        autoWalkTargetRef={autoWalkTargetRef}
+        roomCommandRef={roomCommandRef}
+        brushBurstRef={brushBurstRef}
+        pasteProgressRef={pasteProgressRef}
+        liveStepCountRef={liveStepCountRef}
+        liveChoreKindRef={liveChoreKindRef}
+        activeAction={activeAction}
+        highlightStationId={highlightStationId}
+        onNearStationChange={setNearStation}
+        onRoomChange={handleRoomChange}
+        onInteractKey={handleInteractPress}
+        onMinimapUpdate={setMinimapSnap}
+      />
+
+      {/* TOP HUD BAR (Left: Level/Clock/Weather | Right: Money/Happiness/XP) */}
+      <div className="pointer-events-none fixed top-0 inset-x-0 z-20 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:p-4 flex items-start justify-between gap-1.5 sm:gap-2">
+        {/* Top-Left Status Card */}
+        <div className="pointer-events-auto flex flex-col gap-1.5 min-w-0 flex-1 max-w-[202px] sm:max-w-[300px]">
+          <div className="rounded-xl sm:rounded-2xl bg-slate-900/85 border border-white/15 px-1.5 py-1.5 sm:px-3 sm:py-2 text-white shadow-lg flex flex-col gap-1 sm:gap-1.5 overflow-hidden">
+            <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  setActiveModal('main_menu');
+                }}
+                aria-label="Pause and Main Menu"
+                className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-orange-500 hover:bg-orange-600 flex items-center justify-center text-white shrink-0 active:scale-95 transition"
+              >
+                <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </button>
+              <div className="min-w-0 flex-1 overflow-hidden">
+                <div className="flex items-center gap-1 text-[10px] sm:text-xs font-display font-bold text-amber-300 whitespace-nowrap overflow-hidden">
+                  <span className="shrink-0">Lv.{gameState.level}</span>
+                  <span className="shrink-0">·</span>
+                  <span className="truncate">{currentLevelDef.name}</span>
+                </div>
+                <div className="flex items-center gap-1 sm:gap-1.5 text-[10px] sm:text-[11px] font-mono-num text-slate-200 whitespace-nowrap overflow-hidden">
+                  <span className="shrink-0">D{gameState.day}</span>
+                  <span className="shrink-0">·</span>
+                  <span className="truncate">{formatGameClock(gameState.timeMinutes)}</span>
+                  <span className="shrink-0">·</span>
+                  <button
+                    onClick={() =>
+                      setGameState((p) => ({
+                        ...p,
+                        weatherMode: p.weatherMode === 'rainy' ? 'auto' : 'rainy',
+                      }))
+                    }
+                    className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 shrink-0"
+                    title="Toggle Weather"
+                  >
+                    {currentWeather === 'rainy' ? (
+                      <CloudRain className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                    ) : currentWeather === 'night' ? (
+                      <Moon className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                    ) : currentWeather === 'sunset' ? (
+                      <Sunrise className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-orange-300" />
+                    ) : (
+                      <Sun className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-yellow-300" />
+                    )}
+                    <span className="hidden sm:inline capitalize">{currentWeather}</span>
+                  </button>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  const nextSound = !gameState.settings.soundEnabled;
+                  sound.enabled = nextSound;
+                  if (nextSound) sound.playTap();
+                  setGameState((p) => ({
+                    ...p,
+                    settings: { ...p.settings, soundEnabled: nextSound },
+                  }));
+                }}
+                aria-label={gameState.settings.soundEnabled ? 'Mute Sound' : 'Unmute Sound'}
+                title={gameState.settings.soundEnabled ? 'Sound On' : 'Sound Off'}
+                className="p-1 sm:p-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-sky-300 shrink-0 active:scale-95 transition"
+              >
+                {gameState.settings.soundEnabled ? (
+                  <Volume2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                ) : (
+                  <VolumeX className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-400" />
+                )}
+              </button>
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  setGameState((p) => {
+                    const nextSpeed: 1 | 2 | 4 =
+                      p.settings.daySpeed === 1 ? 2 : p.settings.daySpeed === 2 ? 4 : 1;
+                    return {
+                      ...p,
+                      settings: { ...p.settings, daySpeed: nextSpeed },
+                    };
+                  });
+                }}
+                aria-label="Cycle Time Speed"
+                title="Cycle Day Speed (1x / 2x / 4x)"
+                className="px-1.5 py-0.5 sm:px-2 sm:py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] sm:text-[11px] font-mono-num font-bold text-amber-200 shrink-0 active:scale-95 transition"
+              >
+                {gameState.settings.daySpeed}x
+              </button>
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10 text-[10px] sm:text-[11px] min-w-0">
+              <span className="text-sky-300 truncate">
+                Umesh: <span className="text-slate-100">{gameState.umesh.currentActivity}</span>
+              </span>
+              {gameState.umesh.pendingSalary > 0 && (
+                <span className="font-mono-num font-bold text-emerald-300 shrink-0">
+                  +${gameState.umesh.pendingSalary}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Left Collapsible Daily Task List */}
+          <div className="w-full sm:w-64 rounded-xl sm:rounded-2xl bg-slate-900/85 border border-white/15 text-white shadow-lg overflow-hidden">
+            <button
+              onClick={() => {
+                sound.playTap();
+                setTasksExpanded((e) => !e);
+              }}
+              className="w-full px-2 sm:px-3 py-1.5 sm:py-2 flex items-center justify-between text-[11px] sm:text-xs font-bold hover:bg-white/5 min-h-[32px] sm:min-h-[40px]"
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <ListChecks className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+                <span className="truncate">
+                  Tasks ({gameState.completedTasksToday.length}/{visibleTasks.length})
+                </span>
+              </span>
+              {tasksExpanded ? (
+                <ChevronUp className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-300 shrink-0" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-300 shrink-0" />
+              )}
+            </button>
+
+            {!tasksExpanded && nextRecommendedTask && (
+              <button
+                onClick={() => handleGuideToTask(nextRecommendedTask.id)}
+                className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border-t border-white/10 text-left hover:bg-white/10 flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px]"
+              >
+                <div className="truncate min-w-0">
+                  <span className="text-amber-300 font-semibold">
+                    {nextRecommendedTask.timeLabel}
+                  </span>{' '}
+                  <span className="text-slate-100">{nextRecommendedTask.title}</span>
+                </div>
+                <Compass className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+              </button>
+            )}
+
+            {tasksExpanded && (
+              <div className="max-h-40 sm:max-h-52 overflow-y-auto game-scroll border-t border-white/10 divide-y divide-white/10">
+                {visibleTasks.map((task) => {
+                  const done = gameState.completedTasksToday.includes(task.id);
+                  return (
+                    <button
+                      key={task.id}
+                      onClick={() => handleGuideToTask(task.id)}
+                      className={`w-full px-2 sm:px-3 py-1.5 sm:py-2 text-left text-[10px] sm:text-[11px] flex items-center justify-between gap-2 hover:bg-white/10 ${
+                        done ? 'opacity-55 line-through' : ''
+                      }`}
+                    >
+                      <span className="truncate">
+                        <strong className="text-amber-300">{task.timeLabel}</strong> ·{' '}
+                        {task.title}
+                      </span>
+                      <span className="font-mono-num text-emerald-300 shrink-0">
+                        +${task.rewardCoins}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Top-Right Stats & Minimap */}
+        <div className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-3 rounded-xl sm:rounded-2xl bg-slate-900/85 border border-white/15 px-2 py-1 sm:px-3 sm:py-2 text-white shadow-lg">
+            <button
+              onClick={() => setActiveModal('finances')}
+              className="flex items-center gap-1 font-mono-num text-[10px] sm:text-sm font-bold text-emerald-400 whitespace-nowrap"
+            >
+              <Coins className="w-3 h-3 sm:w-4 sm:h-4" />
+              <span>${gameState.money.toLocaleString()}</span>
+            </button>
+            <span className="text-white/25 text-[10px]">|</span>
+            <div className="flex items-center gap-0.5 sm:gap-1 font-mono-num text-[10px] sm:text-xs font-bold text-rose-400 whitespace-nowrap">
+              <Heart className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span>{gameState.happiness}%</span>
+            </div>
+            <span className="hidden sm:inline text-white/25">|</span>
+            <div className="hidden sm:flex items-center gap-1 font-mono-num text-xs font-bold text-amber-300 whitespace-nowrap">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{gameState.xp} XP</span>
+            </div>
+          </div>
+
+          <div className="flex flex-col items-end gap-1.5 sm:gap-2">
+            <Minimap level={gameState.level} snapshot={minimapSnap} />
+            {(currentRoom === 'bathroom' ||
+              currentRoom === 'kitchen' ||
+              currentRoom === 'bedroom') &&
+              !activeMiniGame &&
+              !activeModal && (
+                <button
+                  onClick={() => {
+                    sound.playTap();
+                    roomCommandRef.current = { type: 'exit_room', room: currentRoom };
+                    showToast(`Exited ${currentRoom}`);
+                  }}
+                  className="px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-xl bg-rose-600 hover:bg-rose-700 border border-white/25 text-white text-[11px] sm:text-xs font-bold shadow-lg flex items-center gap-1 sm:gap-1.5 whitespace-nowrap active:scale-95 transition"
+                >
+                  <LogOut className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                  <span className="capitalize">Exit {currentRoom}</span>
+                </button>
+              )}
+          </div>
+        </div>
+      </div>
+
+      {/* Playable Tutorial Banner */}
+      {gameState.started && gameState.tutorialStep < TUTORIAL_STEPS.length && !activeModal && !activeMiniGame && (
+        <div className="pointer-events-auto fixed top-24 left-1/2 -translate-x-1/2 z-20 w-[92vw] max-w-md rounded-2xl bg-amber-50 border-2 border-amber-400 px-4 py-3 shadow-xl flex items-start justify-between gap-3">
+          <div>
+            <div className="text-[11px] font-bold text-orange-600">
+              Tutorial Step {gameState.tutorialStep + 1} of {TUTORIAL_STEPS.length}
+            </div>
+            <div className="font-display font-bold text-sm text-slate-900">
+              {TUTORIAL_STEPS[gameState.tutorialStep].title}
+            </div>
+            <p className="text-xs text-slate-700 mt-0.5">
+              {TUTORIAL_STEPS[gameState.tutorialStep].body}
+            </p>
+          </div>
+          <div className="flex flex-col gap-1 shrink-0">
+            <button
+              onClick={() =>
+                setGameState((p) => ({ ...p, tutorialStep: p.tutorialStep + 1 }))
+              }
+              className="px-2.5 py-1.5 rounded-lg bg-orange-500 text-white text-[11px] font-bold"
+            >
+              Next
+            </button>
+            <button
+              onClick={() => setGameState((p) => ({ ...p, tutorialStep: 5 }))}
+              className="px-2.5 py-1 rounded-lg text-slate-500 text-[10px] font-semibold"
+            >
+              Skip
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Reward / Activity Toast */}
+      {toastMessage && (
+        <div className="pointer-events-none fixed bottom-28 sm:bottom-36 left-1/2 -translate-x-1/2 z-30 max-w-[90vw] truncate px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-slate-900/90 border border-amber-400/50 text-white text-xs sm:text-sm font-semibold shadow-xl">
+          {toastMessage}
+        </div>
+      )}
+
+      {/* Offline Banner */}
+      {!isOnline && (
+        <div className="pointer-events-none fixed bottom-2 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white shadow">
+          <WifiOff className="w-3.5 h-3.5" />
+          <span>Offline Mode — Progress Saved Locally</span>
+        </div>
+      )}
+
+      {/* BOTTOM CONTROLS: Left Joystick, Center Quick Bar, Right Interact + Jump */}
+      <div className="pointer-events-none fixed bottom-0 inset-x-0 z-20 p-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:p-5 flex items-end justify-between gap-2">
+        {/* Bottom-Left Joystick */}
+        <div className="pointer-events-auto">
+          <VirtualJoystick joystickRef={joystickRef} />
+        </div>
+
+        {/* Bottom-Center Quick Action Bar (Mall, House, Office, Menu) */}
+        <div className="pointer-events-auto hidden sm:flex items-center gap-1.5 p-1.5 rounded-2xl bg-slate-900/85 border border-white/15 shadow-xl">
+          <button
+            onClick={() => {
+              sound.playTap();
+              setActiveModal('shop');
+            }}
+            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+          >
+            <ShoppingBag className="w-4 h-4 text-orange-400" />
+            <span>Shop</span>
+          </button>
+          <button
+            onClick={() => {
+              sound.playTap();
+              setActiveModal('upgrades');
+            }}
+            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+          >
+            <Home className="w-4 h-4 text-rose-400" />
+            <span>Upgrade</span>
+          </button>
+          <button
+            onClick={() => {
+              sound.playTap();
+              setActiveMiniGame('umesh_office');
+            }}
+            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+          >
+            <Briefcase className="w-4 h-4 text-sky-400" />
+            <span>Office</span>
+          </button>
+          <button
+            onClick={() => {
+              sound.playTap();
+              setActiveModal('main_menu');
+            }}
+            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+          >
+            <Menu className="w-4 h-4 text-amber-300" />
+            <span>Menu</span>
+          </button>
+        </div>
+
+        {/* Bottom-Right Interaction + Jump + Mobile Shortcuts */}
+        <div className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2">
+          <div className="flex sm:hidden items-center gap-1.5">
+            <button
+              onClick={() => {
+                sound.playTap();
+                setActiveModal('shop');
+              }}
+              aria-label="Open Shop"
+              className="w-10 h-10 rounded-xl bg-slate-900/85 border border-white/20 text-orange-400 flex items-center justify-center shadow-lg"
+            >
+              <ShoppingBag className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => {
+                sound.playTap();
+                setActiveModal('upgrades');
+              }}
+              aria-label="House Upgrades"
+              className="w-10 h-10 rounded-xl bg-slate-900/85 border border-white/20 text-rose-400 flex items-center justify-center shadow-lg"
+            >
+              <Home className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => {
+                sound.playTap();
+                setActiveMiniGame('umesh_office');
+              }}
+              aria-label="Umesh Office Work"
+              className="w-10 h-10 rounded-xl bg-slate-900/85 border border-white/20 text-sky-400 flex items-center justify-center shadow-lg"
+            >
+              <Briefcase className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-2.5">
+            <button
+              onClick={() => {
+                sound.playJump();
+                jumpTriggerRef.current = true;
+              }}
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-slate-900/80 border-2 border-white/30 text-white font-display font-bold text-[11px] sm:text-xs shadow-xl active:scale-90 transition"
+            >
+              Jump
+            </button>
+
+            <button
+              onClick={handleInteractPress}
+              className={`min-w-[78px] sm:min-w-[84px] h-14 sm:h-16 px-3 sm:px-4 rounded-2xl font-display font-bold text-xs sm:text-sm shadow-xl border-2 active:scale-95 transition flex flex-col items-center justify-center ${
+                nearStation
+                  ? 'bg-orange-500 border-amber-200 text-white'
+                  : 'bg-slate-800/90 border-white/25 text-slate-100'
+              }`}
+            >
+              <span className="truncate max-w-[100px] sm:max-w-[110px]">
+                {nearStation ? nearStation.actionLabel : 'Go Next'}
+              </span>
+              <span className="text-[9px] sm:text-[10px] font-normal opacity-80">
+                {nearStation ? nearStation.label : 'Auto-Guide'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Multi-Task Station Chooser */}
+      {stationChooser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl border border-slate-200 space-y-3">
+            <h3 className="font-display text-lg font-bold text-slate-900">
+              {stationChooser.label}
+            </h3>
+            <p className="text-xs text-slate-500">Choose an activity to do here:</p>
+            <div className="space-y-2">
+              {visibleTasks
+                .filter((t) => t.stationId === stationChooser.id)
+                .map((t) => {
+                  const done = gameState.completedTasksToday.includes(t.id);
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={() => {
+                        setStationChooser(null);
+                        setActiveMiniGame(t.id);
+                      }}
+                      className="w-full py-3 px-4 rounded-2xl bg-slate-100 hover:bg-orange-50 border border-slate-200 flex items-center justify-between text-left"
+                    >
+                      <div>
+                        <div className="font-bold text-sm text-slate-900">{t.title}</div>
+                        <div className="text-xs text-slate-500">
+                          {t.timeLabel} · {done ? 'Completed today' : `+$${t.rewardCoins}`}
+                        </div>
+                      </div>
+                      <span className="text-xs font-bold text-orange-600">Play</span>
+                    </button>
+                  );
+                })}
+            </div>
+            <button
+              onClick={() => setStationChooser(null)}
+              className="w-full py-2.5 text-xs font-semibold text-slate-500"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Mini-Game Activity Modal */}
+      {activeMiniGame && (
+        <MiniGamesModal
+          miniGameId={activeMiniGame}
+          gameState={gameState}
+          onScrubTap={() => {
+            brushBurstRef.current = 1.2;
+          }}
+          onStepProgress={(step) => {
+            liveStepCountRef.current = step;
+          }}
+          onBrushPhaseChange={(phase, ratio) => {
+            pasteProgressRef.current = ratio;
+            setActiveAction(phase === 'paste' ? 'applyToothpaste' : 'brush');
+          }}
+          onComplete={handleCompleteMiniGame}
+          onClose={() => setActiveMiniGame(null)}
+        />
+      )}
+
+      {/* Menus, Mall, Upgrades, Finances, Pets, Missions, Settings */}
+      <GameModals
+        activeModal={activeModal}
+        gameState={gameState}
+        hasSave={hasSave}
+        onClose={() => setActiveModal(null)}
+        onStartNewGame={() => {
+          const fresh = { ...createInitialGameState(), started: true };
+          setGameState(fresh);
+          setActiveModal(null);
+        }}
+        onContinueGame={() => {
+          setGameState((p) => ({ ...p, started: true }));
+          setActiveModal(null);
+        }}
+        onOpenModal={(m) => setActiveModal(m)}
+        onBuyItem={handleBuyItem}
+        onUpgradeHouse={handleUpgradeHouse}
+        onEquipOutfit={(outfit) => {
+          sound.playTap();
+          setGameState((p) => ({ ...p, equippedOutfit: outfit }));
+        }}
+        onCarePet={handleCarePet}
+        onClaimChallenge={handleClaimChallenge}
+        onUpdateSettings={(patch) =>
+          setGameState((p) => ({
+            ...p,
+            settings: { ...p.settings, ...patch },
+          }))
+        }
+        onWeatherChange={(mode) =>
+          setGameState((p) => ({ ...p, weatherMode: mode }))
+        }
+        onResetSave={() => {
+          const fresh = resetSavedGame();
+          setHasSave(false);
+          setGameState({ ...fresh, started: true });
+          setActiveModal(null);
+          showToast('Fresh life started on Day 1!');
+        }}
+      />
+    </div>
+  );
+}
