@@ -10,6 +10,8 @@ export interface CharacterRig {
   rightArm: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
+  leftKnee?: THREE.Group;
+  rightKnee?: THREE.Group;
   outfitParts: THREE.Mesh[];
   sleepwearParts?: THREE.Mesh[];
   officeParts?: THREE.Object3D[];
@@ -2311,45 +2313,54 @@ export function createUmeshRig(): CharacterRig {
   cashProp.visible = false;
   propGroup.add(cashProp);
 
-  // 4) Slate Cargo Pants with Rolled Cuffs, Red Socks & Red-White-Yellow Sneakers!
+  // 4) Slate Cargo Pants with Articulated Knee Joint, Rolled Cuffs, Red Socks & Sneakers!
   function buildLeg(isRight: boolean) {
     const sign = isRight ? 1 : -1;
     const leg = new THREE.Group();
     leg.position.set(sign * 0.096, -0.04, 0);
 
-    const legMesh = makeRoundedLimb(0.072, 0.48, pantsMat);
-    legMesh.position.y = -0.32;
-    leg.add(legMesh);
+    const thighMesh = makeRoundedLimb(0.074, 0.22, pantsMat);
+    thighMesh.position.y = -0.17;
+    leg.add(thighMesh);
 
     // Side cargo pocket + brass button on thigh
-    const cargoPocket = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.13, 0.098), pantsMat);
-    cargoPocket.position.set(sign * 0.068, -0.24, 0.005);
+    const cargoPocket = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.12, 0.098), pantsMat);
+    cargoPocket.position.set(sign * 0.068, -0.2, 0.005);
     cargoPocket.castShadow = true;
     leg.add(cargoPocket);
     casualParts.push(cargoPocket);
 
     const pocketBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.01, 8), buckleMat);
     pocketBtn.rotation.z = Math.PI / 2;
-    pocketBtn.position.set(sign * 0.088, -0.205, 0.025);
+    pocketBtn.position.set(sign * 0.088, -0.17, 0.025);
     leg.add(pocketBtn);
     casualParts.push(pocketBtn);
+
+    // Knee articulation pivot for realistic seated posture (straight at 0 when standing/walking)
+    const kneePivot = new THREE.Group();
+    kneePivot.position.set(0, -0.35, 0);
+    leg.add(kneePivot);
+
+    const shinMesh = makeRoundedLimb(0.064, 0.24, pantsMat);
+    shinMesh.position.y = -0.17;
+    kneePivot.add(shinMesh);
 
     // Thick rolled cargo pant cuff above ankle
     const rolledCuff = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.02, 8, 16), cuffMat);
     rolledCuff.rotation.x = Math.PI / 2;
-    rolledCuff.position.y = -0.57;
-    leg.add(rolledCuff);
+    rolledCuff.position.y = -0.22;
+    kneePivot.add(rolledCuff);
     casualParts.push(rolledCuff);
 
     // Red sock peeking cleanly between rolled cuff and sneaker
     const redSock = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.044, 0.13, 12), sockMat);
-    redSock.position.y = -0.66;
-    leg.add(redSock);
+    redSock.position.y = -0.31;
+    kneePivot.add(redSock);
     casualParts.push(redSock);
 
-    // Sneaker / Loafer Shoe Unit (sole flush cleanly at root y = 0!)
+    // Sneaker / Loafer Shoe Unit (sole flush cleanly at root y = 0 when straight)
     const shoeGrp = new THREE.Group();
-    shoeGrp.position.set(0, -0.76, 0.032);
+    shoeGrp.position.set(0, -0.41, 0.032);
 
     const shoeSole = new THREE.Mesh(new THREE.BoxGeometry(0.128, 0.036, 0.225), shoeSoleMat);
     shoeSole.position.set(0, -0.042, 0.006);
@@ -2384,9 +2395,9 @@ export function createUmeshRig(): CharacterRig {
       casualParts.push(lace);
     }
 
-    leg.add(shoeGrp);
+    kneePivot.add(shoeGrp);
     bodyGroup.add(leg);
-    return { leg, legMesh, shoeUpper };
+    return { leg, kneePivot, thighMesh, shinMesh, shoeUpper };
   }
 
   const leftBuilt = buildLeg(false);
@@ -2400,10 +2411,20 @@ export function createUmeshRig(): CharacterRig {
     rightArm,
     leftLeg: leftBuilt.leg,
     rightLeg: rightBuilt.leg,
+    leftKnee: leftBuilt.kneePivot,
+    rightKnee: rightBuilt.kneePivot,
     outfitParts: [torso, leftSleeve, rightSleeve, leftShoulder, rightShoulder],
     officeParts,
     casualParts,
-    sleepwearParts: [leftBuilt.legMesh, rightBuilt.legMesh, hips, leftBuilt.shoeUpper, rightBuilt.shoeUpper],
+    sleepwearParts: [
+      leftBuilt.thighMesh,
+      rightBuilt.thighMesh,
+      leftBuilt.shinMesh,
+      rightBuilt.shinMesh,
+      hips,
+      leftBuilt.shoeUpper,
+      rightBuilt.shoeUpper,
+    ],
     propGroup,
     tiffinProp,
     briefcaseProp,
@@ -2427,11 +2448,11 @@ export function setUmeshOutfit(rig: CharacterRig, mode: 'office' | 'sleepwear') 
   }
 
   if (rig.sleepwearParts) {
-    // indices 0,1,2 = legs + hips; indices 3,4 = shoe uppers
-    for (let i = 0; i < Math.min(3, rig.sleepwearParts.length); i++) {
+    // indices 0..4 = thighs + shins + hips; indices 5..6 = shoe uppers
+    for (let i = 0; i < Math.min(5, rig.sleepwearParts.length); i++) {
       (rig.sleepwearParts[i].material as THREE.MeshStandardMaterial).color.setHex(pantsColor);
     }
-    for (let i = 3; i < rig.sleepwearParts.length; i++) {
+    for (let i = 5; i < rig.sleepwearParts.length; i++) {
       (rig.sleepwearParts[i].material as THREE.MeshStandardMaterial).color.setHex(shoeColor);
     }
   }
@@ -2455,6 +2476,8 @@ export function animateUmesh(
   rig.head.rotation.set(0, 0, 0);
   rig.leftArm.rotation.set(0, 0, 0);
   rig.rightArm.rotation.set(0, 0, 0);
+  if (rig.leftKnee) rig.leftKnee.rotation.set(0, 0, 0);
+  if (rig.rightKnee) rig.rightKnee.rotation.set(0, 0, 0);
 
   if (rig.eyelids) {
     const blinkCycle = (elapsed + 1.7) % 4.4;
@@ -2500,40 +2523,66 @@ export function animateUmesh(
     rig.leftArm.rotation.z = 0.12;
     rig.head.rotation.x = 0.06;
   } else if (mode === 'eat') {
-    rig.leftLeg.rotation.x = -1.16;
-    rig.rightLeg.rotation.x = -1.16;
-    rig.bodyGroup.position.y = 0.63;
+    rig.leftLeg.rotation.x = -1.35;
+    rig.rightLeg.rotation.x = -1.35;
+    if (rig.leftKnee) rig.leftKnee.rotation.x = 1.28;
+    if (rig.rightKnee) rig.rightKnee.rotation.x = 1.28;
+    rig.bodyGroup.position.y = 0.62;
     rig.rightArm.rotation.x = -0.95 + Math.sin(elapsed * 4.8) * 0.34;
     rig.rightArm.rotation.z = -0.18;
     rig.leftArm.rotation.x = -0.68;
     rig.head.rotation.x = 0.12 + Math.sin(elapsed * 5.2) * 0.04;
     rig.head.rotation.y = Math.sin(elapsed * 2.0) * 0.07;
   } else if (mode === 'watchTV') {
-    rig.leftLeg.rotation.x = -1.24;
-    rig.rightLeg.rotation.x = -1.24;
+    rig.leftLeg.rotation.x = -1.38;
+    rig.rightLeg.rotation.x = -1.38;
+    if (rig.leftKnee) rig.leftKnee.rotation.x = 1.32;
+    if (rig.rightKnee) rig.rightKnee.rotation.x = 1.32;
     rig.bodyGroup.position.y = 0.59;
     rig.bodyGroup.rotation.x = -0.06;
     rig.leftArm.rotation.x = -0.44;
     rig.rightArm.rotation.x = -0.48 + Math.sin(elapsed * 2.2) * 0.06;
     rig.head.rotation.y = Math.sin(elapsed * 1.2) * 0.09;
   } else if (mode === 'work') {
-    // Seated in office swivel chair typing intently on the glowing 3D laptop!
-    rig.leftLeg.rotation.x = -1.25;
-    rig.rightLeg.rotation.x = -1.25;
-    rig.bodyGroup.position.y = 0.58;
-    rig.bodyGroup.rotation.x = 0.08;
-    rig.leftArm.rotation.x = -1.04 + Math.sin(elapsed * 16) * 0.06;
-    rig.rightArm.rotation.x = -1.04 + Math.cos(elapsed * 18) * 0.06;
+    // Realistic bent-knee posture seated squarely on the ergonomic chair typing & operating mouse
+    rig.leftLeg.rotation.x = -1.48;
+    rig.rightLeg.rotation.x = -1.48;
+    if (rig.leftKnee) rig.leftKnee.rotation.x = 1.44;
+    if (rig.rightKnee) rig.rightKnee.rotation.x = 1.44;
+    rig.bodyGroup.position.y = 0.595;
+    rig.bodyGroup.rotation.x = 0.09 + Math.sin(elapsed * 1.1) * 0.015;
+    rig.bodyGroup.rotation.y = Math.sin(elapsed * 0.55) * 0.035;
+
+    const cycle = elapsed % 6.2;
+    const usingMouse = cycle > 4.2;
+    // Left arm types actively on keyboard (shifts slightly right toward laptop center)
+    rig.leftArm.rotation.x = usingMouse
+      ? -1.12 + Math.sin(elapsed * 4.0) * 0.02
+      : -1.16 + Math.sin(elapsed * 17.5) * 0.055;
     rig.leftArm.rotation.z = -0.14;
-    rig.rightArm.rotation.z = 0.14;
-    rig.leftArm.rotation.y = 0.12;
-    rig.rightArm.rotation.y = -0.12;
-    rig.head.rotation.x = 0.12 + Math.sin(elapsed * 2.5) * 0.03;
-    rig.head.rotation.y = Math.sin(elapsed * 1.4) * 0.07;
+    rig.leftArm.rotation.y = 0.16;
+
+    // Right arm alternates between keyboard typing and gliding right to wireless mouse on pad
+    if (usingMouse) {
+      rig.rightArm.rotation.x = -1.14 + Math.sin(elapsed * 6.5) * 0.025;
+      rig.rightArm.rotation.z = 0.24 + Math.sin(elapsed * 3.2) * 0.04;
+      rig.rightArm.rotation.y = -0.22;
+    } else {
+      rig.rightArm.rotation.x = -1.16 + Math.cos(elapsed * 19.0) * 0.055;
+      rig.rightArm.rotation.z = 0.12;
+      rig.rightArm.rotation.y = -0.08;
+    }
+
+    // Head glances smoothly between primary laptop screen and left curved analytics monitor
+    const lookMonitor = (elapsed % 7.5) > 4.5 ? 0.28 : 0.04;
+    rig.head.rotation.x = 0.13 + Math.sin(elapsed * 2.6) * 0.03;
+    rig.head.rotation.y = THREE.MathUtils.lerp(0.02, lookMonitor, 0.5 + 0.5 * Math.sin(elapsed * 0.9)) + Math.sin(elapsed * 1.4) * 0.04;
   } else if (mode === 'drive') {
     // Seated comfortably in driver's seat gripping the car steering wheel!
-    rig.leftLeg.rotation.x = -1.22;
-    rig.rightLeg.rotation.x = -1.22;
+    rig.leftLeg.rotation.x = -1.32;
+    rig.rightLeg.rotation.x = -1.32;
+    if (rig.leftKnee) rig.leftKnee.rotation.x = 1.12;
+    if (rig.rightKnee) rig.rightKnee.rotation.x = 1.12;
     rig.bodyGroup.position.y = 0.56;
     rig.bodyGroup.rotation.x = -0.05;
     const steerTurn = Math.sin(elapsed * 2.2) * 0.06;
@@ -2591,6 +2640,7 @@ export interface CuteChibiHeadOpts {
   lashStyle: 'girl' | 'boy';
   irisTone?: 'amber' | 'golden';
   helmetHex?: number;
+  helmetStyle?: 'fullface' | 'openface';
 }
 
 export function createCuteChibiNpcHead(opts: CuteChibiHeadOpts): THREE.Group {
@@ -2723,63 +2773,303 @@ export function createCuteChibiNpcHead(opts: CuteChibiHeadOpts): THREE.Group {
   ]);
   head.add(new THREE.Mesh(new THREE.TubeGeometry(smileCurve, 12, 0.0068, 6, false), lipMat));
 
-  // Stylized Chibi Hair (skip back dome overlap when wearing helmet, leaving cute front bangs peeking out!)
+  // Stylized Chibi Hair OR Realistic Multi-Part 3D Motorcycle / Scooter Helmet
   if (opts.helmetHex !== undefined) {
-    const hMat = new THREE.MeshPhysicalMaterial({
+    const isFullFace = opts.helmetStyle === 'fullface';
+    const shellMat = new THREE.MeshPhysicalMaterial({
       color: opts.helmetHex,
-      roughness: 0.18,
-      metalness: 0.2,
+      roughness: 0.14,
+      metalness: 0.24,
       clearcoat: 1.0,
+      clearcoatRoughness: 0.06,
+      side: THREE.DoubleSide,
     });
-    const helmetShell = new THREE.Mesh(
-      new THREE.SphereGeometry(0.312, 22, 18, 0, Math.PI * 2, 0, Math.PI * 0.58),
-      hMat
-    );
-    helmetShell.position.set(0, 0.026, -0.018);
-    helmetShell.rotation.x = -0.34;
-    helmetShell.castShadow = true;
-    head.add(helmetShell);
+    const rubberTrimMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.84,
+      metalness: 0.08,
+    });
+    const linerMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.92,
+      side: THREE.DoubleSide,
+    });
+    const chromeMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.16,
+      metalness: 0.92,
+    });
+    const stripeMat = new THREE.MeshPhysicalMaterial({
+      color: opts.helmetHex === 0xf8fafc ? 0xdc2626 : 0xf8fafc,
+      roughness: 0.2,
+      metalness: 0.18,
+      clearcoat: 0.9,
+    });
 
-    // Clear flip-up polycarbonate visor strip above brows + helmet chin strap!
-    const visorStrip = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.314, 0.314, 0.08, 18, 1, true, -Math.PI * 0.36, Math.PI * 0.72),
-      new THREE.MeshPhysicalMaterial({
-        color: 0xe0f2fe,
-        roughness: 0.08,
-        transparent: true,
-        opacity: 0.42,
-        side: THREE.DoubleSide,
-      })
-    );
-    visorStrip.position.set(0, 0.08, 0.008);
-    visorStrip.rotation.x = -0.22;
-    head.add(visorStrip);
+    if (isFullFace) {
+      // 1. Aerodynamic Full-Face Motorbike Shell + Back Occipital Guard
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(0.324, 24, 20, 0, Math.PI * 2, 0, Math.PI * 0.66),
+        shellMat
+      );
+      dome.position.set(0, 0.025, -0.024);
+      dome.rotation.x = -0.24;
+      dome.scale.set(1.04, 1.04, 1.15);
+      dome.castShadow = true;
+      head.add(dome);
 
-    // Cute peeking front hair bangs beneath helmet brim!
-    head.add(
-      createTaperedHairLock(
-        [
-          new THREE.Vector3(0.09, 0.165, 0.19),
-          new THREE.Vector3(0.01, 0.145, 0.258),
-          new THREE.Vector3(-0.1, 0.115, 0.245),
-        ],
-        0.048,
-        0.022,
-        hairMat
-      )
-    );
-    head.add(
-      createTaperedHairLock(
-        [
-          new THREE.Vector3(0.14, 0.15, 0.15),
-          new THREE.Vector3(0.2, 0.1, 0.21),
-          new THREE.Vector3(0.15, 0.06, 0.23),
-        ],
-        0.04,
-        0.02,
-        hairMat
-      )
-    );
+      const backGuard = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.324, 0.304, 0.17, 22, 1, true, Math.PI * 0.58, Math.PI * 0.84),
+        shellMat
+      );
+      backGuard.position.set(0, -0.105, -0.03);
+      backGuard.scale.set(1.04, 1.0, 1.12);
+      head.add(backGuard);
+
+      // Matte black rubber neck-roll gasket around lower perimeter
+      const neckRoll = new THREE.Mesh(new THREE.TorusGeometry(0.304, 0.022, 8, 22), rubberTrimMat);
+      neckRoll.rotation.x = Math.PI / 2;
+      neckRoll.position.set(0, -0.185, -0.015);
+      neckRoll.scale.set(1.02, 1.14, 1.0);
+      head.add(neckRoll);
+
+      // Sport racing stripe along crown + aerodynamic rear spoiler wing
+      const crownStripe = new THREE.Mesh(
+        new THREE.TorusGeometry(0.328, 0.024, 6, 18, Math.PI * 0.92),
+        stripeMat
+      );
+      crownStripe.rotation.y = Math.PI / 2;
+      crownStripe.rotation.x = 0.22;
+      crownStripe.position.set(0, 0.028, -0.024);
+      crownStripe.scale.set(1.15, 1.04, 1.0);
+      head.add(crownStripe);
+
+      const spoiler = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.038, 0.13), rubberTrimMat);
+      spoiler.position.set(0, 0.18, -0.34);
+      spoiler.rotation.x = -0.34;
+      head.add(spoiler);
+      [-0.105, 0.105].forEach((sx) => {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.055, 0.12), rubberTrimMat);
+        fin.position.set(sx, 0.19, -0.335);
+        fin.rotation.x = -0.34;
+        head.add(fin);
+      });
+
+      // Twin top intake air vents + brow intake duct
+      [-0.086, 0.086].forEach((vx) => {
+        const topVent = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.028, 0.11), rubberTrimMat);
+        topVent.position.set(vx, 0.312, 0.058);
+        topVent.rotation.x = 0.18;
+        head.add(topVent);
+      });
+      const browVent = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.026, 0.04), rubberTrimMat);
+      browVent.position.set(0, 0.205, 0.29);
+      browVent.rotation.x = -0.25;
+      head.add(browVent);
+
+      // Sculpted Wrap-Around Jaw / Chin Bar + Inner EPS Liner + Front Chin Vent Grille
+      const chinBar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.326, 0.304, 0.135, 22, 1, true, -Math.PI * 0.44, Math.PI * 0.88),
+        shellMat
+      );
+      chinBar.position.set(0, -0.122, 0.034);
+      chinBar.rotation.x = 0.08;
+      chinBar.scale.set(1.01, 1.0, 1.08);
+      chinBar.castShadow = true;
+      head.add(chinBar);
+
+      const chinLiner = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.296, 0.285, 0.12, 18, 1, true, -Math.PI * 0.42, Math.PI * 0.84),
+        linerMat
+      );
+      chinLiner.position.set(0, -0.122, 0.032);
+      chinLiner.rotation.x = 0.08;
+      head.add(chinLiner);
+
+      const chinVentBox = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.054, 0.045), rubberTrimMat);
+      chinVentBox.position.set(0, -0.122, 0.362);
+      chinVentBox.rotation.x = 0.12;
+      head.add(chinVentBox);
+
+      const chinVentSlat = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.012, 0.05), chromeMat);
+      chinVentSlat.position.set(0, -0.122, 0.364);
+      head.add(chinVentSlat);
+
+      // Nose breath deflector
+      const breathGuard = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.026, 0.048), rubberTrimMat);
+      breathGuard.position.set(0, -0.046, 0.322);
+      breathGuard.rotation.x = 0.32;
+      head.add(breathGuard);
+
+      // Wrap-around dark smoked/iridium polycarbonate visor shield + brow seal
+      const sportVisor = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.336, 0.328, 0.165, 24, 1, true, -Math.PI * 0.43, Math.PI * 0.86),
+        new THREE.MeshPhysicalMaterial({
+          color: 0x0f172a,
+          roughness: 0.05,
+          metalness: 0.48,
+          clearcoat: 1.0,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+        })
+      );
+      sportVisor.position.set(0, 0.022, 0.026);
+      sportVisor.rotation.x = -0.04;
+      sportVisor.scale.set(1.02, 1.0, 1.07);
+      head.add(sportVisor);
+
+      const visorBrowSeal = new THREE.Mesh(
+        new THREE.TorusGeometry(0.332, 0.012, 6, 18, Math.PI * 0.82),
+        rubberTrimMat
+      );
+      visorBrowSeal.rotation.x = Math.PI / 2;
+      visorBrowSeal.rotation.z = -Math.PI * 0.41;
+      visorBrowSeal.position.set(0, 0.102, 0.026);
+      visorBrowSeal.scale.set(1.02, 1.07, 1.0);
+      head.add(visorBrowSeal);
+
+      // Side Visor Pivot Ratchet Caps
+      [-0.34, 0.34].forEach((px) => {
+        const pivotBase = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.018, 12), rubberTrimMat);
+        pivotBase.rotation.z = Math.PI / 2;
+        pivotBase.position.set(px, 0.024, 0.032);
+        head.add(pivotBase);
+        const pivotCap = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.022, 12), chromeMat);
+        pivotCap.rotation.z = Math.PI / 2;
+        pivotCap.position.set(px + (px > 0 ? 0.004 : -0.004), 0.024, 0.032);
+        head.add(pivotCap);
+      });
+
+      // Padded Chin Strap beneath jaw
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.026, 0.045), rubberTrimMat);
+      strap.position.set(0, -0.21, 0.04);
+      head.add(strap);
+    } else {
+      // 2. Classic Urban 3/4 Open-Face Vespa Scooter Helmet with Clear Flip-Down Bubble Visor
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(0.322, 24, 20, 0, Math.PI * 2, 0, Math.PI * 0.64),
+        shellMat
+      );
+      dome.position.set(0, 0.03, -0.022);
+      dome.rotation.x = -0.32;
+      dome.scale.set(1.04, 1.02, 1.06);
+      dome.castShadow = true;
+      head.add(dome);
+
+      // Classic top center contrast pin-stripe
+      const centerStripe = new THREE.Mesh(
+        new THREE.TorusGeometry(0.326, 0.018, 6, 18, Math.PI * 0.84),
+        stripeMat
+      );
+      centerStripe.rotation.y = Math.PI / 2;
+      centerStripe.rotation.x = 0.25;
+      centerStripe.position.set(0, 0.03, -0.022);
+      centerStripe.scale.set(1.06, 1.02, 1.0);
+      head.add(centerStripe);
+
+      // Sculpted Ear/Cheek Guards + Inner Padded Ear Cushions + Leather Rim Bead
+      [-1, 1].forEach((s) => {
+        const earGuard = new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 12), shellMat);
+        earGuard.scale.set(0.45, 0.95, 1.05);
+        earGuard.position.set(s * 0.275, -0.055, -0.03);
+        earGuard.castShadow = true;
+        head.add(earGuard);
+
+        const cheekPad = new THREE.Mesh(new THREE.SphereGeometry(0.118, 12, 10), linerMat);
+        cheekPad.scale.set(0.36, 0.84, 0.94);
+        cheekPad.position.set(s * 0.252, -0.058, -0.022);
+        head.add(cheekPad);
+
+        // Chrome Side Visor Hinge Disc + Visor Arm
+        const hingeDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.02, 12), chromeMat);
+        hingeDisc.rotation.z = Math.PI / 2;
+        hingeDisc.position.set(s * 0.326, 0.032, 0.02);
+        head.add(hingeDisc);
+
+        const hingeArm = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.032, 0.095), rubberTrimMat);
+        hingeArm.position.set(s * 0.328, 0.028, 0.065);
+        head.add(hingeArm);
+
+        // Cheek-to-chin webbing strap
+        const strapSide = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.16, 0.032), rubberTrimMat);
+        strapSide.position.set(s * 0.195, -0.155, 0.02);
+        strapSide.rotation.z = s * 0.58;
+        head.add(strapSide);
+      });
+
+      // Lower chin strap + quick-release metallic buckle
+      const chinStrap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.026, 0.036), rubberTrimMat);
+      chinStrap.position.set(0, -0.215, 0.035);
+      head.add(chinStrap);
+      const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.032, 0.042), chromeMat);
+      buckle.position.set(-0.04, -0.215, 0.04);
+      head.add(buckle);
+
+      // Rear leather goggle-strap keeper loop
+      const goggleLoop = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.085, 0.024), rubberTrimMat);
+      goggleLoop.position.set(0, -0.03, -0.348);
+      head.add(goggleLoop);
+
+      // Classic snap-on dark sun peak rim + 3 chrome snap studs on forehead
+      const peak = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.328, 0.348, 0.046, 18, 1, true, -Math.PI * 0.3, Math.PI * 0.6),
+        rubberTrimMat
+      );
+      peak.position.set(0, 0.21, 0.032);
+      peak.rotation.x = 0.24;
+      head.add(peak);
+
+      [-0.11, 0, 0.11].forEach((sx) => {
+        const snap = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.016, 8), chromeMat);
+        snap.rotation.x = Math.PI / 2;
+        snap.position.set(sx, 0.205, 0.295);
+        head.add(snap);
+      });
+
+      // Transparent Flip-Down Polycarbonate Bubble Shield Visor (leaves cute face clearly visible!)
+      const scooterVisor = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.336, 0.328, 0.16, 24, 1, true, -Math.PI * 0.4, Math.PI * 0.8),
+        new THREE.MeshPhysicalMaterial({
+          color: 0xe0f2fe,
+          roughness: 0.05,
+          metalness: 0.08,
+          clearcoat: 1.0,
+          transparent: true,
+          opacity: 0.34,
+          side: THREE.DoubleSide,
+        })
+      );
+      scooterVisor.position.set(0, 0.018, 0.022);
+      scooterVisor.rotation.x = -0.05;
+      head.add(scooterVisor);
+
+      // Cute peeking front hair bangs beneath open-face helmet brim!
+      head.add(
+        createTaperedHairLock(
+          [
+            new THREE.Vector3(0.09, 0.165, 0.19),
+            new THREE.Vector3(0.01, 0.145, 0.258),
+            new THREE.Vector3(-0.1, 0.115, 0.245),
+          ],
+          0.048,
+          0.022,
+          hairMat
+        )
+      );
+      head.add(
+        createTaperedHairLock(
+          [
+            new THREE.Vector3(0.14, 0.15, 0.15),
+            new THREE.Vector3(0.2, 0.1, 0.21),
+            new THREE.Vector3(0.15, 0.06, 0.23),
+          ],
+          0.04,
+          0.02,
+          hairMat
+        )
+      );
+    }
   } else if (opts.hairStyle === 'bob' || opts.hairStyle === 'ponytail') {
     const bobHair = new THREE.Mesh(assets.bobGeo, hairMat);
     bobHair.castShadow = true;
@@ -3050,6 +3340,7 @@ export function createCuteChibiVehicleRider(opts: {
     lashStyle: opts.style ?? 'boy',
     irisTone: 'golden',
     helmetHex: opts.helmetHex,
+    helmetStyle: opts.riding === 'motorbike' ? 'fullface' : 'openface',
   });
   riderHead.position.set(0, 0.74, opts.riding === 'motorbike' ? 0.14 : 0.06);
   body.add(riderHead);
@@ -3103,5 +3394,72 @@ export function createCuteChibiVehicleRider(opts: {
   });
 
   return { rider, riderHead };
+}
+
+export function createCuteCarOccupant(opts: {
+  role: 'driver' | 'passenger';
+  style: 'girl' | 'boy';
+  shirtHex: number;
+  hairHex: number;
+  hairStyle?: 'bob' | 'spiky' | 'ponytail' | 'short';
+}): { root: THREE.Group; head: THREE.Group } {
+  const root = new THREE.Group();
+  root.scale.setScalar(0.66);
+
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf8d0b4, roughness: 0.54 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: opts.shirtHex, roughness: 0.72 });
+  const beltMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.65 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+
+  const bodyGroup = new THREE.Group();
+  bodyGroup.position.set(0, 0.56, 0);
+  bodyGroup.rotation.x = -0.05;
+  root.add(bodyGroup);
+
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.138, 0.36, 16), shirtMat);
+  torso.position.y = 0.35;
+  torso.scale.set(1.1, 1.0, 0.8);
+  torso.castShadow = true;
+  bodyGroup.add(torso);
+
+  // Diagonal seatbelt strap across chest
+  const seatbelt = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.38, 0.028), beltMat);
+  seatbelt.position.set(0, 0.36, 0.112);
+  seatbelt.rotation.z = opts.role === 'driver' ? 0.45 : -0.45;
+  bodyGroup.add(seatbelt);
+
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.06, 0.1, 10), skinMat);
+  neck.position.y = 0.56;
+  bodyGroup.add(neck);
+
+  const head = createCuteChibiNpcHead({
+    hairTint: opts.hairHex,
+    hairStyle: opts.hairStyle ?? (opts.style === 'girl' ? 'bob' : 'short'),
+    lashStyle: opts.style,
+    irisTone: opts.style === 'boy' ? 'golden' : 'amber',
+  });
+  head.position.y = 0.765;
+  bodyGroup.add(head);
+
+  // Seated arms: driver grips steering wheel, passenger rests arms naturally
+  [-1, 1].forEach((s) => {
+    const isDriver = opts.role === 'driver';
+    const arm = makeRoundedLimb(0.036, 0.31, opts.style === 'boy' ? shirtMat : skinMat);
+    arm.position.set(s * 0.17, isDriver ? 0.39 : 0.32, isDriver ? 0.16 : 0.08);
+    arm.rotation.x = isDriver ? 1.08 : 0.55;
+    arm.rotation.z = -s * (isDriver ? 0.14 : 0.1);
+    bodyGroup.add(arm);
+
+    const hand = createSculptedHand(skinMat, s > 0);
+    hand.position.set(s * (isDriver ? 0.15 : 0.18), isDriver ? 0.45 : 0.2, isDriver ? 0.33 : 0.22);
+    bodyGroup.add(hand);
+
+    const thigh = makeRoundedLimb(0.054, 0.28, pantsMat);
+    thigh.position.set(s * 0.095, 0.12, 0.16);
+    thigh.rotation.x = 1.48;
+    bodyGroup.add(thigh);
+  });
+
+  return { root, head };
 }
 

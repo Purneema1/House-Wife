@@ -1,14 +1,42 @@
-// Procedural Web Audio API Sound Effects & Foley (zero external audio dependencies)
+// Procedural Web Audio API Sound Effects, Real Rainfall, Vehicle Traffic & AI Voice Playback
+
+export interface AmbientAudioState {
+  raining: boolean;
+  outdoorFactor: number; // 1.0 outside, ~0.35 indoors
+  carProximity: number; // 0..1
+  carSpeed: number;
+  bikeProximity: number; // 0..1
+  bikeSpeed: number;
+  isPaused: boolean;
+}
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private pinkNoiseBuffer: AudioBuffer | null = null;
+  private activeVoiceAudio: HTMLAudioElement | null = null;
+  private activeVoiceSource: AudioBufferSourceNode | null = null;
+
+  // Continuous ambient node graphs (lazily created on first user-unlocked AudioContext)
+  private ambientReady = false;
+  private rainLowGain: GainNode | null = null;
+  private rainLowFilter: BiquadFilterNode | null = null;
+  private rainHighGain: GainNode | null = null;
+  private carOsc1: OscillatorNode | null = null;
+  private carOsc2: OscillatorNode | null = null;
+  private carEngineGain: GainNode | null = null;
+  private carTireGain: GainNode | null = null;
+  private bikeOsc: OscillatorNode | null = null;
+  private bikeGain: GainNode | null = null;
+  private nextRainDropAt = 0;
+  private nextThunderAt = 0;
+
   public enabled = true;
   public volume = 0.9;
 
-  private getCtx(): AudioContext | null {
+  private getCtx(createIfMissing = true): AudioContext | null {
     if (!this.enabled || typeof window === 'undefined') return null;
-    if (!this.ctx) {
+    if (!this.ctx && createIfMissing) {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -34,6 +62,282 @@ class SoundEngine {
     }
     this.noiseBuffer = buf;
     return buf;
+  }
+
+  private getPinkNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.pinkNoiseBuffer && this.pinkNoiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.pinkNoiseBuffer;
+    }
+    const len = Math.floor(ctx.sampleRate * 3.2);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const out = buf.getChannelData(0);
+    // Voss / Paul Kellet pink-noise approximation for natural rainfall texture
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let b3 = 0;
+    let b4 = 0;
+    let b5 = 0;
+    let b6 = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.96900 * b2 + white * 0.1538520;
+      b3 = 0.86650 * b3 + white * 0.3104856;
+      b4 = 0.55000 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.0168980;
+      out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+      b6 = white * 0.115926;
+    }
+    // Crossfade loop ends so 3.2s seamless loop never clicks
+    const fadeSamples = Math.min(2048, Math.floor(len * 0.05));
+    for (let i = 0; i < fadeSamples; i++) {
+      const t = i / fadeSamples;
+      out[i] = out[i] * t + out[len - fadeSamples + i] * (1 - t);
+    }
+    this.pinkNoiseBuffer = buf;
+    return buf;
+  }
+
+  private ensureAmbientNodes(ctx: AudioContext) {
+    if (this.ambientReady) return;
+    this.ambientReady = true;
+
+    const pinkBuf = this.getPinkNoiseBuffer(ctx);
+
+    // 1. Rainfall Steady Low-Patter Layer + Crisp Drizzle Layer
+    const rainLowSrc = ctx.createBufferSource();
+    rainLowSrc.buffer = pinkBuf;
+    rainLowSrc.loop = true;
+    const rainLowFilter = ctx.createBiquadFilter();
+    rainLowFilter.type = 'lowpass';
+    rainLowFilter.frequency.value = 680;
+    const rainLowGain = ctx.createGain();
+    rainLowGain.gain.value = 0;
+    rainLowSrc.connect(rainLowFilter);
+    rainLowFilter.connect(rainLowGain);
+    rainLowGain.connect(ctx.destination);
+    rainLowSrc.start();
+
+    const rainHighSrc = ctx.createBufferSource();
+    rainHighSrc.buffer = pinkBuf;
+    rainHighSrc.loop = true;
+    const rainHighFilter = ctx.createBiquadFilter();
+    rainHighFilter.type = 'bandpass';
+    rainHighFilter.frequency.value = 3200;
+    rainHighFilter.Q.value = 0.85;
+    const rainHighGain = ctx.createGain();
+    rainHighGain.gain.value = 0;
+    rainHighSrc.connect(rainHighFilter);
+    rainHighFilter.connect(rainHighGain);
+    rainHighGain.connect(ctx.destination);
+    rainHighSrc.start();
+
+    this.rainLowFilter = rainLowFilter;
+    this.rainLowGain = rainLowGain;
+    this.rainHighGain = rainHighGain;
+
+    // 2. Car Engine Rumble + Road Tire Whoosh
+    const carOsc1 = ctx.createOscillator();
+    carOsc1.type = 'sawtooth';
+    carOsc1.frequency.value = 54;
+    const carOsc2 = ctx.createOscillator();
+    carOsc2.type = 'triangle';
+    carOsc2.frequency.value = 108;
+    const carFilter = ctx.createBiquadFilter();
+    carFilter.type = 'lowpass';
+    carFilter.frequency.value = 210;
+    const carEngineGain = ctx.createGain();
+    carEngineGain.gain.value = 0;
+    carOsc1.connect(carFilter);
+    carOsc2.connect(carFilter);
+    carFilter.connect(carEngineGain);
+    carEngineGain.connect(ctx.destination);
+    carOsc1.start();
+    carOsc2.start();
+
+    const carTireSrc = ctx.createBufferSource();
+    carTireSrc.buffer = pinkBuf;
+    carTireSrc.loop = true;
+    const carTireFilter = ctx.createBiquadFilter();
+    carTireFilter.type = 'bandpass';
+    carTireFilter.frequency.value = 430;
+    carTireFilter.Q.value = 1.1;
+    const carTireGain = ctx.createGain();
+    carTireGain.gain.value = 0;
+    carTireSrc.connect(carTireFilter);
+    carTireFilter.connect(carTireGain);
+    carTireGain.connect(ctx.destination);
+    carTireSrc.start();
+
+    this.carOsc1 = carOsc1;
+    this.carOsc2 = carOsc2;
+    this.carEngineGain = carEngineGain;
+    this.carTireGain = carTireGain;
+
+    // 3. Motorbike / Scooter Exhaust Thrum
+    const bikeOsc = ctx.createOscillator();
+    bikeOsc.type = 'sawtooth';
+    bikeOsc.frequency.value = 102;
+    const bikeFilter = ctx.createBiquadFilter();
+    bikeFilter.type = 'bandpass';
+    bikeFilter.frequency.value = 390;
+    bikeFilter.Q.value = 2.1;
+    const bikeGain = ctx.createGain();
+    bikeGain.gain.value = 0;
+    bikeOsc.connect(bikeFilter);
+    bikeFilter.connect(bikeGain);
+    bikeGain.connect(ctx.destination);
+    bikeOsc.start();
+
+    this.bikeOsc = bikeOsc;
+    this.bikeGain = bikeGain;
+    this.nextRainDropAt = ctx.currentTime + 0.5;
+    this.nextThunderAt = ctx.currentTime + 8;
+  }
+
+  public updateAmbient(state: AmbientAudioState) {
+    if (!this.enabled || typeof window === 'undefined') {
+      if (this.ctx && this.ambientReady) {
+        const now = this.ctx.currentTime;
+        this.rainLowGain?.gain.setTargetAtTime(0, now, 0.05);
+        this.rainHighGain?.gain.setTargetAtTime(0, now, 0.05);
+        this.carEngineGain?.gain.setTargetAtTime(0, now, 0.05);
+        this.carTireGain?.gain.setTargetAtTime(0, now, 0.05);
+        this.bikeGain?.gain.setTargetAtTime(0, now, 0.05);
+      }
+      return;
+    }
+
+    // Only drive ambient nodes once user has unlocked AudioContext via any click/tap
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    this.ensureAmbientNodes(ctx);
+
+    const now = ctx.currentTime;
+    const master = state.isPaused ? 0 : this.volume;
+
+    // Rain levels
+    const rainFactor = state.raining ? state.outdoorFactor : 0;
+    this.rainLowFilter?.frequency.setTargetAtTime(
+      state.outdoorFactor > 0.7 ? 740 : 320,
+      now,
+      0.18
+    );
+    this.rainLowGain?.gain.setTargetAtTime(rainFactor * 0.22 * master, now, 0.14);
+    this.rainHighGain?.gain.setTargetAtTime(
+      (state.outdoorFactor > 0.7 ? rainFactor * 0.14 : rainFactor * 0.03) * master,
+      now,
+      0.14
+    );
+
+    if (state.raining && !state.isPaused && master > 0.05) {
+      if (now >= this.nextRainDropAt) {
+        this.nextRainDropAt = now + 0.14 + Math.random() * 0.26;
+        if (state.outdoorFactor > 0.5) {
+          const dropFreq = 1150 + Math.random() * 1400;
+          this.playTone(dropFreq, dropFreq * 1.25, 0.045, 'sine', 0.025 * state.outdoorFactor);
+        }
+      }
+      if (now >= this.nextThunderAt) {
+        this.nextThunderAt = now + 11 + Math.random() * 14;
+        this.playNoise({
+          filterType: 'lowpass',
+          startFreq: 135,
+          endFreq: 55,
+          duration: 1.5,
+          volume: 0.18 * state.outdoorFactor,
+        });
+      }
+    }
+
+    // Car traffic pass-by
+    const carLevel = state.carProximity * state.outdoorFactor * master;
+    const carRpmFactor = 0.8 + Math.min(1.1, state.carSpeed / 8.5);
+    this.carOsc1?.frequency.setTargetAtTime(52 * carRpmFactor, now, 0.09);
+    this.carOsc2?.frequency.setTargetAtTime(104 * carRpmFactor, now, 0.09);
+    this.carEngineGain?.gain.setTargetAtTime(carLevel * 0.095, now, 0.08);
+    this.carTireGain?.gain.setTargetAtTime(carLevel * 0.11, now, 0.08);
+
+    // Bike / Scooter exhaust pass-by
+    const bikeLevel = state.bikeProximity * state.outdoorFactor * master;
+    const bikeRpmFactor = 0.85 + Math.min(1.2, state.bikeSpeed / 8.0);
+    this.bikeOsc?.frequency.setTargetAtTime(92 * bikeRpmFactor, now, 0.08);
+    this.bikeGain?.gain.setTargetAtTime(bikeLevel * 0.075, now, 0.08);
+  }
+
+  public unlockAudio() {
+    this.getCtx(true);
+  }
+
+  public stopVoiceAudio() {
+    if (this.activeVoiceSource) {
+      try {
+        this.activeVoiceSource.stop();
+        this.activeVoiceSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.activeVoiceSource = null;
+    }
+    if (this.activeVoiceAudio) {
+      try {
+        this.activeVoiceAudio.pause();
+        this.activeVoiceAudio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      this.activeVoiceAudio = null;
+    }
+  }
+
+  public async playVoiceBase64(base64Wav: string, mimeType = 'audio/wav'): Promise<void> {
+    if (!this.enabled || !base64Wav) return;
+    this.stopVoiceAudio();
+
+    const ctx = this.getCtx(true);
+    if (ctx) {
+      try {
+        if (ctx.state === 'suspended') {
+          await ctx.resume();
+        }
+        const bin = window.atob(base64Wav);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+          bytes[i] = bin.charCodeAt(i);
+        }
+        const audioBuf = await ctx.decodeAudioData(bytes.buffer.slice(0));
+        const src = ctx.createBufferSource();
+        src.buffer = audioBuf;
+        const gain = ctx.createGain();
+        gain.gain.value = Math.min(1.2, Math.max(0.15, this.volume));
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        this.activeVoiceSource = src;
+        await new Promise<void>((resolve) => {
+          src.onended = () => {
+            if (this.activeVoiceSource === src) {
+              this.activeVoiceSource = null;
+            }
+            resolve();
+          };
+          src.start(0);
+        });
+        return;
+      } catch {
+        // Fall through to HTMLAudioElement if decodeAudioData fails
+      }
+    }
+
+    const audio = new Audio(`data:${mimeType};base64,${base64Wav}`);
+    audio.volume = Math.min(1, Math.max(0.1, this.volume));
+    this.activeVoiceAudio = audio;
+    await new Promise<void>((resolve) => {
+      audio.onended = () => resolve();
+      audio.onerror = () => resolve();
+      audio.play().catch(() => resolve());
+    });
   }
 
   private playTone(

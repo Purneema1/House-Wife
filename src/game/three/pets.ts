@@ -429,11 +429,11 @@ export function createCarModel(colorHex: number, isLuxury: boolean): CarRig {
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.18, metalness: 0.92 });
   const interiorMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78 });
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xbfe3ff,
-    roughness: 0.08,
-    metalness: 0.1,
+    color: 0xdbeafe,
+    roughness: 0.06,
+    metalness: 0.08,
     transparent: true,
-    opacity: 0.36,
+    opacity: 0.25,
     depthWrite: false,
   });
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.88 });

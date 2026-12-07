@@ -186,7 +186,13 @@ export type StationId =
   | 'bedroom_wardrobe'
   | 'shop_gate'
   | 'garden_gate'
-  | 'office_portal';
+  | 'office_portal'
+  | 'talk_umesh'
+  | 'talk_anu'
+  | 'talk_sita'
+  | 'talk_maya'
+  | 'talk_priya'
+  | 'talk_rina';
 
 export interface InteractiveStation {
   id: StationId;
@@ -201,6 +207,8 @@ export interface InteractiveStation {
 export interface UmeshState {
   location: UmeshLocation;
   officeProgress: number; // 0-100
+  officeLevel: number; // Career promotion level (1+)
+  officeXp: number; // XP toward next promotion
   salaryToday: number;
   pendingSalary: number;
   gaveMoneyToday: boolean;
@@ -217,6 +225,10 @@ export interface GameSettings {
   displayQuality: 'high' | 'standard';
   showMinimap: boolean;
   wideFov: boolean;
+  joystickScale: number; // 0.8..1.3
+  joystickSide: 'left' | 'right';
+  joystickOffsetY: number; // 0..48 px lift from bottom
+  joystickSensitivity: number; // 0.6..1.5
 }
 
 export interface GameState {

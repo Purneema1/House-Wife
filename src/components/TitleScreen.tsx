@@ -1,6 +1,7 @@
-import React from 'react';
-import { Play, RotateCcw, Settings, Sparkles } from 'lucide-react';
-import purnimaHeroImg from '../assets/images/house_wife_purnima_hero_1796584441089.jpg';
+import React, { useState } from 'react';
+import { RotateCcw, Settings } from 'lucide-react';
+import titleSceneLandscapeImg from '../assets/images/title_scene_landscape_1796631415474.jpg';
+import titleScenePortraitImg from '../assets/images/title_scene_portrait_1796631414956.jpg';
 import { HOUSE_LEVELS } from '../game/catalog';
 import { sound } from '../game/sound';
 import { GameState } from '../game/types';
@@ -20,113 +21,255 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onNewGame,
   onOpenSettings,
 }) => {
+  const [portraitFailed, setPortraitFailed] = useState(false);
+  const [landscapeFailed, setLandscapeFailed] = useState(false);
+
   const levelDef = HOUSE_LEVELS[gameState.level - 1];
   const hasProgress = hasSave && gameState.started;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-gradient-to-br from-amber-50 via-orange-50 to-rose-100 p-3 sm:p-6 overflow-y-auto overscroll-contain">
-      <div className="w-full max-w-3xl rounded-3xl bg-white border border-amber-200/80 shadow-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12">
-        {/* Left / Top: 3D Portrait Photo of Purnima */}
-        <div className="md:col-span-6 relative bg-gradient-to-b from-amber-100 to-orange-100 flex items-center justify-center">
-          <div className="w-full h-72 sm:h-80 md:h-full md:min-h-[460px] overflow-hidden">
-            <img
-              src={purnimaHeroImg}
-              alt="Purnima 3D Character Portrait"
-              className="w-full h-full object-cover object-top"
-            />
-          </div>
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-950/65 to-transparent" />
-          <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between text-white">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-200">
-                Starring
-              </div>
-              <div className="font-display text-lg font-extrabold leading-tight">
-                Purnima &amp; Umesh
-              </div>
-            </div>
-            <div className="px-2.5 py-1 rounded-lg bg-slate-900/80 border border-white/20 text-xs font-semibold flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              <span>3D World</span>
-            </div>
+    <div className="fixed inset-0 z-40 overflow-hidden select-none bg-gradient-to-b from-sky-400 via-amber-200 to-emerald-600">
+      {/* Full-bleed animated illustrated scene featuring the House, Purnima & Umesh */}
+      {!portraitFailed && (
+        <img
+          src={titleScenePortraitImg}
+          alt="House Wife cozy home with Purnima and Umesh in the sunny garden"
+          referrerPolicy="no-referrer"
+          onError={() => setPortraitFailed(true)}
+          className="portrait:block landscape:hidden absolute inset-0 w-full h-full object-cover object-center title-bg-pan"
+        />
+      )}
+      {!landscapeFailed && (
+        <img
+          src={titleSceneLandscapeImg}
+          alt="House Wife cozy home with Purnima and Umesh in the sunny garden"
+          referrerPolicy="no-referrer"
+          onError={() => setLandscapeFailed(true)}
+          className="hidden landscape:block absolute inset-0 w-full h-full object-cover object-center title-bg-pan"
+        />
+      )}
+
+      {/* Subtle animated sunlit shimmer & floating garden sparkles */}
+      <div className="pointer-events-none absolute -top-20 left-1/2 -translate-x-1/2 w-[520px] h-[280px] rounded-full bg-radial from-amber-200/50 via-yellow-200/20 to-transparent blur-2xl title-sun-glow" />
+      <span className="pointer-events-none absolute top-[22%] left-[12%] w-2.5 h-2.5 rounded-full bg-amber-200/90 shadow-[0_0_12px_rgba(253,224,71,0.95)] title-sparkle-a" />
+      <span className="pointer-events-none absolute top-[32%] right-[14%] w-2 h-2 rounded-full bg-yellow-100/90 shadow-[0_0_10px_rgba(254,240,138,0.95)] title-sparkle-b" />
+      <span className="pointer-events-none absolute bottom-[34%] left-[16%] w-2 h-2 rounded-full bg-emerald-200/85 shadow-[0_0_10px_rgba(167,243,208,0.9)] title-sparkle-c" />
+      <span className="pointer-events-none absolute bottom-[38%] right-[18%] w-2.5 h-2.5 rounded-full bg-amber-100/90 shadow-[0_0_12px_rgba(253,230,138,0.95)] title-sparkle-d" />
+
+      {/* Subtle bottom contrast vignette so buttons always pop crisply over sunlit grass */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-emerald-950/55 via-emerald-950/20 to-transparent" />
+
+      {/* Title Logo (top sky) + Center Scene Window + Play/Settings Controls (bottom grass) */}
+      <div className="relative z-10 w-full h-full flex flex-col items-center justify-between px-4 pt-3 pb-4 sm:pt-4 sm:pb-5 landscape:pt-2 landscape:pb-3 pointer-events-none">
+        {/* Arched 3D Cartoon Golden "HOUSE WIFE" Logo (spring entrance + lively float) */}
+        <div className="w-full max-w-[330px] sm:max-w-[400px] landscape:max-w-[270px] lg:landscape:max-w-[360px] mt-1 sm:mt-2 landscape:mt-0 title-logo-enter">
+          <div className="title-logo-float">
+            <svg
+              viewBox="0 0 600 205"
+              className="w-full h-auto overflow-visible drop-shadow-[0_8px_14px_rgba(30,27,75,0.35)]"
+              role="img"
+              aria-label="House Wife"
+            >
+              <defs>
+                <linearGradient id="houseGoldGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#fffbeb" />
+                  <stop offset="28%" stopColor="#fde047" />
+                  <stop offset="72%" stopColor="#facc15" />
+                  <stop offset="100%" stopColor="#ea580c" />
+                </linearGradient>
+                <linearGradient id="wifeGoldGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#fef9c3" />
+                  <stop offset="32%" stopColor="#fde047" />
+                  <stop offset="78%" stopColor="#f59e0b" />
+                  <stop offset="100%" stopColor="#ea580c" />
+                </linearGradient>
+                <path id="houseArchPath" d="M 110 82 Q 300 46 490 82" />
+                <path id="wifeArchPath" d="M 55 152 Q 300 188 545 152" />
+              </defs>
+
+              {/* 3D Extruded Shadow Layer */}
+              <g transform="translate(0, 8)">
+                <text
+                  fontFamily="'Outfit', system-ui, sans-serif"
+                  fontWeight="900"
+                  fontSize="68"
+                  letterSpacing="4"
+                  fill="#451a03"
+                  stroke="#451a03"
+                  strokeWidth="18"
+                  strokeLinejoin="round"
+                >
+                  <textPath href="#houseArchPath" startOffset="50%" textAnchor="middle">
+                    HOUSE
+                  </textPath>
+                </text>
+                <text
+                  fontFamily="'Outfit', system-ui, sans-serif"
+                  fontWeight="900"
+                  fontSize="102"
+                  letterSpacing="5"
+                  fill="#451a03"
+                  stroke="#451a03"
+                  strokeWidth="22"
+                  strokeLinejoin="round"
+                >
+                  <textPath href="#wifeArchPath" startOffset="50%" textAnchor="middle">
+                    WIFE
+                  </textPath>
+                </text>
+              </g>
+
+              {/* Warm Inner Bevel Layer */}
+              <g transform="translate(0, 3)">
+                <text
+                  fontFamily="'Outfit', system-ui, sans-serif"
+                  fontWeight="900"
+                  fontSize="68"
+                  letterSpacing="4"
+                  fill="#c2410c"
+                  stroke="#7c2d12"
+                  strokeWidth="14"
+                  strokeLinejoin="round"
+                >
+                  <textPath href="#houseArchPath" startOffset="50%" textAnchor="middle">
+                    HOUSE
+                  </textPath>
+                </text>
+                <text
+                  fontFamily="'Outfit', system-ui, sans-serif"
+                  fontWeight="900"
+                  fontSize="102"
+                  letterSpacing="5"
+                  fill="#c2410c"
+                  stroke="#7c2d12"
+                  strokeWidth="18"
+                  strokeLinejoin="round"
+                >
+                  <textPath href="#wifeArchPath" startOffset="50%" textAnchor="middle">
+                    WIFE
+                  </textPath>
+                </text>
+              </g>
+
+              {/* Main Glossy Golden Face */}
+              <text
+                fontFamily="'Outfit', system-ui, sans-serif"
+                fontWeight="900"
+                fontSize="68"
+                letterSpacing="4"
+                fill="url(#houseGoldGrad)"
+                stroke="#78350f"
+                strokeWidth="9"
+                strokeLinejoin="round"
+                paintOrder="stroke fill"
+              >
+                <textPath href="#houseArchPath" startOffset="50%" textAnchor="middle">
+                  HOUSE
+                </textPath>
+              </text>
+              <text
+                fontFamily="'Outfit', system-ui, sans-serif"
+                fontWeight="900"
+                fontSize="102"
+                letterSpacing="5"
+                fill="url(#wifeGoldGrad)"
+                stroke="#78350f"
+                strokeWidth="11"
+                strokeLinejoin="round"
+                paintOrder="stroke fill"
+              >
+                <textPath href="#wifeArchPath" startOffset="50%" textAnchor="middle">
+                  WIFE
+                </textPath>
+              </text>
+            </svg>
           </div>
         </div>
 
-        {/* Right / Bottom: House Wife Title, Play & Settings */}
-        <div className="md:col-span-6 p-5 sm:p-7 flex flex-col justify-between gap-5 bg-white">
-          <div>
-            <div className="text-xs font-bold uppercase tracking-widest text-orange-600">
-              3D Family &amp; Home Simulator
-            </div>
-            <h1 className="font-display text-4xl sm:text-5xl font-black tracking-tight text-slate-900 mt-1.5 leading-none">
-              House Wife
-            </h1>
-            <p className="text-sm text-slate-600 mt-3 leading-relaxed">
-              Cook warm family meals, tidy up every room, pick dresses from your bedroom daraz, walk to Dream Mart Shop, and upgrade from a humble cottage to a dream mansion.
-            </p>
+        {/* Open Center Window so House, Purnima & Umesh shine unobstructed */}
+        <div className="flex-1" />
 
-            {hasProgress && (
-              <div className="mt-4 grid grid-cols-3 gap-2">
-                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200">
-                  <div className="text-[10px] font-semibold uppercase text-amber-700">Day</div>
-                  <div className="font-mono-num text-sm font-bold text-slate-900 mt-0.5">
-                    Day {gameState.day}
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-orange-50 border border-orange-200">
-                  <div className="text-[10px] font-semibold uppercase text-orange-700">Home</div>
-                  <div className="text-xs font-bold text-slate-900 mt-0.5 truncate">
-                    Lv.{gameState.level} {levelDef.name.split(' ')[0]}
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                  <div className="text-[10px] font-semibold uppercase text-emerald-700">Wallet</div>
-                  <div className="font-mono-num text-sm font-bold text-emerald-700 mt-0.5">
-                    ${gameState.money.toLocaleString()}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-2.5">
+        {/* Bottom Casual-Game Glossy PLAY, NEW GAME & SETTINGS Animated Buttons */}
+        <div className="pointer-events-auto w-full max-w-[260px] sm:max-w-[290px] flex flex-col items-center gap-2.5">
+          <div className="w-full title-btn-enter-1">
             <button
+              type="button"
               onClick={() => {
                 sound.playTap();
                 onPlay();
               }}
-              className="w-full py-3.5 px-5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-display font-bold text-base shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2.5 active:scale-98 transition whitespace-nowrap"
+              className="title-play-pulse relative overflow-hidden w-full h-14 sm:h-16 rounded-2xl bg-gradient-to-b from-fuchsia-400 via-purple-500 to-purple-700 border-2 border-purple-950 shadow-[0_6px_0_#3b0764,0_12px_24px_rgba(15,23,42,0.45)] flex items-center justify-center hover:brightness-110 active:translate-y-1 active:shadow-[0_2px_0_#3b0764] transition duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300 whitespace-nowrap"
             >
-              <Play className="w-5 h-5 fill-current" />
-              <span>{hasProgress ? `Play (Continue Day ${gameState.day})` : 'Play'}</span>
+              <span className="pointer-events-none absolute inset-y-0 left-0 w-16 bg-gradient-to-r from-transparent via-white/40 to-transparent title-sheen-sweep" />
+              <span className="pointer-events-none absolute inset-x-3 top-1.5 h-2.5 rounded-full bg-white/30" />
+              <span className="relative font-display text-3xl sm:text-4xl font-black tracking-wider text-white drop-shadow-[0_3px_0_rgba(59,7,100,0.95)]">
+                PLAY
+              </span>
             </button>
+          </div>
 
-            <button
-              onClick={() => {
-                sound.playTap();
-                onOpenSettings();
-              }}
-              className="w-full py-3 px-5 rounded-2xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 font-display font-bold text-sm flex items-center justify-center gap-2 active:scale-98 transition whitespace-nowrap"
-            >
-              <Settings className="w-4 h-4 text-slate-600" />
-              <span>Settings</span>
-            </button>
-
-            {hasProgress && (
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  onNewGame();
-                }}
-                className="w-full py-2.5 px-4 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-50 text-xs font-semibold flex items-center justify-center gap-1.5 transition whitespace-nowrap"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Start Fresh New Game</span>
-              </button>
+          <div className="flex items-center justify-center gap-2.5 w-full">
+            {hasProgress ? (
+              <>
+                <div className="flex-1 title-btn-enter-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.playTap();
+                      onNewGame();
+                    }}
+                    className="group title-btn-float-a relative overflow-hidden w-full h-12 rounded-2xl bg-gradient-to-b from-sky-300 via-sky-500 to-blue-700 border-2 border-blue-950 shadow-[0_4px_0_#1e3a8a,0_8px_16px_rgba(15,23,42,0.4)] px-4 flex items-center justify-center gap-2 text-white font-display font-extrabold text-sm tracking-wide hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_#1e3a8a] transition duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300 whitespace-nowrap shrink-0"
+                  >
+                    <span className="pointer-events-none absolute inset-y-0 left-0 w-12 bg-gradient-to-r from-transparent via-white/35 to-transparent title-sheen-sweep-delayed" />
+                    <span className="pointer-events-none absolute inset-x-3 top-1 h-1.5 rounded-full bg-white/30" />
+                    <RotateCcw className="relative w-4 h-4 drop-shadow-[0_2px_0_rgba(30,58,138,0.85)] group-hover:-rotate-90 transition-transform duration-300" />
+                    <span className="relative drop-shadow-[0_2px_0_rgba(30,58,138,0.85)]">NEW GAME</span>
+                  </button>
+                </div>
+                <div className="title-btn-enter-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.playTap();
+                      onOpenSettings();
+                    }}
+                    aria-label="Settings"
+                    title="Settings"
+                    className="group title-btn-float-b relative overflow-hidden w-12 h-12 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 border-2 border-amber-950 shadow-[0_4px_0_#78350f,0_8px_16px_rgba(15,23,42,0.4)] flex items-center justify-center text-amber-950 hover:brightness-105 active:translate-y-0.5 active:shadow-[0_2px_0_#78350f] transition duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white shrink-0"
+                  >
+                    <span className="pointer-events-none absolute inset-y-0 left-0 w-9 bg-gradient-to-r from-transparent via-white/40 to-transparent title-sheen-sweep-delayed" />
+                    <span className="pointer-events-none absolute inset-x-2 top-1 h-1.5 rounded-full bg-white/40" />
+                    <Settings className="relative w-6 h-6 stroke-[2.5] title-gear-spin group-hover:rotate-90 transition-transform duration-300" />
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="w-full title-btn-enter-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    onOpenSettings();
+                  }}
+                  className="group title-btn-float-a relative overflow-hidden w-full h-12 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 border-2 border-amber-950 shadow-[0_4px_0_#78350f,0_8px_16px_rgba(15,23,42,0.4)] px-5 flex items-center justify-center gap-2 text-amber-950 font-display font-black text-base tracking-wide hover:brightness-105 active:translate-y-0.5 active:shadow-[0_2px_0_#78350f] transition duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white whitespace-nowrap"
+                >
+                  <span className="pointer-events-none absolute inset-y-0 left-0 w-14 bg-gradient-to-r from-transparent via-white/40 to-transparent title-sheen-sweep-delayed" />
+                  <span className="pointer-events-none absolute inset-x-3 top-1 h-1.5 rounded-full bg-white/40" />
+                  <Settings className="relative w-5 h-5 stroke-[2.5] title-gear-spin group-hover:rotate-90 transition-transform duration-300" />
+                  <span className="relative">SETTINGS</span>
+                </button>
+              </div>
             )}
           </div>
+
+          {hasProgress && (
+            <div className="title-meta-fade text-xs font-bold text-white/95 tracking-wide drop-shadow-[0_2px_4px_rgba(15,23,42,0.9)] text-center tabular-nums">
+              Day {gameState.day} · {levelDef.name} · ${gameState.money.toLocaleString()}
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 };
+

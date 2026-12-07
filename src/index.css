@@ -47,3 +47,250 @@
   background: rgba(100, 116, 139, 0.45);
   border-radius: 999px;
 }
+
+/* Title Screen Animations (compositor-only: transform & opacity) */
+@keyframes titleBgPan {
+  0% {
+    transform: scale(1.03) translate3d(0%, 0%, 0);
+  }
+  50% {
+    transform: scale(1.09) translate3d(-1.1%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1.05) translate3d(1.0%, -0.4%, 0);
+  }
+}
+
+@keyframes titleSunGlow {
+  0%,
+  100% {
+    opacity: 0.28;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.56;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes titleSparkleFloatA {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translate3d(0, 0, 0) scale(0.8);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translate3d(10px, -18px, 0) scale(1.2);
+  }
+}
+
+@keyframes titleSparkleFloatB {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: translate3d(0, 0, 0) scale(0.75);
+  }
+  50% {
+    opacity: 0.9;
+    transform: translate3d(-12px, -22px, 0) scale(1.15);
+  }
+}
+
+@keyframes titleLogoEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -24px, 0) scale(0.72);
+  }
+  68% {
+    opacity: 1;
+    transform: translate3d(0, 4px, 0) scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes titleLogoFloat {
+  0%,
+  100% {
+    transform: translate3d(0, -4px, 0) rotate(-0.7deg);
+  }
+  50% {
+    transform: translate3d(0, 5px, 0) rotate(0.7deg);
+  }
+}
+
+@keyframes titleBtnPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.82);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes titlePlayPulse {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0) scale(1.032);
+  }
+}
+
+@keyframes titleBtnFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+@keyframes titleSheenSweep {
+  0% {
+    transform: translate3d(-160%, 0, 0) skewX(-22deg);
+  }
+  38%,
+  100% {
+    transform: translate3d(280%, 0, 0) skewX(-22deg);
+  }
+}
+
+@keyframes titleGearSpin {
+  0%,
+  65% {
+    transform: rotate(0deg);
+  }
+  82% {
+    transform: rotate(90deg) scale(1.08);
+  }
+  100% {
+    transform: rotate(180deg);
+  }
+}
+
+@keyframes titleMetaFade {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.title-bg-pan {
+  animation: titleBgPan 16s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.title-sun-glow {
+  animation: titleSunGlow 4.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.title-sparkle-a {
+  animation: titleSparkleFloatA 4.2s ease-in-out infinite;
+}
+
+.title-sparkle-b {
+  animation: titleSparkleFloatB 5.1s ease-in-out 0.8s infinite;
+}
+
+.title-sparkle-c {
+  animation: titleSparkleFloatA 4.8s ease-in-out 1.6s infinite;
+}
+
+.title-sparkle-d {
+  animation: titleSparkleFloatB 5.6s ease-in-out 2.3s infinite;
+}
+
+.title-logo-enter {
+  animation: titleLogoEnter 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.title-logo-float {
+  animation: titleLogoFloat 3.4s ease-in-out 0.75s infinite;
+  will-change: transform;
+}
+
+.title-btn-enter-1 {
+  animation: titleBtnPop 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+.title-btn-enter-2 {
+  animation: titleBtnPop 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.26s both;
+}
+
+.title-btn-enter-3 {
+  animation: titleBtnPop 0.58s cubic-bezier(0.22, 1, 0.36, 1) 0.36s both;
+}
+
+.title-play-pulse {
+  animation: titlePlayPulse 2.4s ease-in-out 0.75s infinite;
+  will-change: transform;
+}
+
+.title-btn-float-a {
+  animation: titleBtnFloat 2.8s ease-in-out 0.9s infinite;
+  will-change: transform;
+}
+
+.title-btn-float-b {
+  animation: titleBtnFloat 2.8s ease-in-out 1.4s infinite;
+  will-change: transform;
+}
+
+.title-sheen-sweep {
+  animation: titleSheenSweep 3.4s ease-in-out 0.9s infinite;
+  will-change: transform;
+}
+
+.title-sheen-sweep-delayed {
+  animation: titleSheenSweep 4.0s ease-in-out 1.8s infinite;
+  will-change: transform;
+}
+
+.title-gear-spin {
+  animation: titleGearSpin 4.4s ease-in-out 1.1s infinite;
+  will-change: transform;
+}
+
+.title-meta-fade {
+  animation: titleMetaFade 0.55s ease-out 0.48s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .title-bg-pan,
+  .title-sun-glow,
+  .title-sparkle-a,
+  .title-sparkle-b,
+  .title-sparkle-c,
+  .title-sparkle-d,
+  .title-logo-enter,
+  .title-logo-float,
+  .title-btn-enter-1,
+  .title-btn-enter-2,
+  .title-btn-enter-3,
+  .title-play-pulse,
+  .title-btn-float-a,
+  .title-btn-float-b,
+  .title-sheen-sweep,
+  .title-sheen-sweep-delayed,
+  .title-gear-spin,
+  .title-meta-fade {
+    animation: none !important;
+  }
+}

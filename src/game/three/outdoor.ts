@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HouseLevel } from '../types';
 import {
+  createCuteCarOccupant,
   createCuteChibiPedestrian,
   createCuteChibiVehicleRider,
 } from './characters';
@@ -14,6 +15,7 @@ export interface StreetVehicleRig {
   wheels: THREE.Group[];
   headlightMat: THREE.MeshStandardMaterial;
   riderHead?: THREE.Group;
+  occupantHeads?: THREE.Group[];
   laneZ: number;
   dir: 1 | -1;
   baseSpeed: number;
@@ -867,18 +869,21 @@ export function buildGardenAndStreetWorld(
 
   // A. LUSH 3D GARDEN: FLOWERING TREES, FRUIT TREES, RAISED FLOWER BEDS, BENCH & BUTTERFLIES
   const treeSpecs: { x: number; z: number; s: number; style: 'shade' | 'blossom' | 'fruit'; col: number }[] = [
-    { x: -7.5, z: 4.5, s: 1.02, style: 'blossom', col: 0x22c55e },
+    { x: -10.5, z: 3.6, s: 1.0, style: 'blossom', col: 0x22c55e },
     { x: -11.8, z: -2.2, s: 1.18, style: 'fruit', col: 0x16a34a },
     { x: -12.6, z: -8.5, s: 1.12, style: 'shade', col: 0x22c55e },
-    { x: -21.2, z: 2.2, s: 1.2, style: 'blossom', col: 0x4ade80 },
+    { x: -20.8, z: 2.2, s: 1.2, style: 'blossom', col: 0x4ade80 },
     { x: 12.6, z: -7.5, s: 1.1, style: 'fruit', col: 0x16a34a },
     { x: 12.8, z: 2.8, s: 1.05, style: 'blossom', col: 0x22c55e },
-    { x: 24.4, z: 1.8, s: 1.2, style: 'shade', col: 0x15803d },
-    { x: -22.2, z: 8.8, s: 1.24, style: 'shade', col: 0x16a34a },
-    { x: 24.5, z: 8.8, s: 1.28, style: 'fruit', col: 0x22c55e },
-    { x: -11.5, z: 18.0, s: 1.08, style: 'blossom', col: 0x22c55e },
-    { x: 0.5, z: 18.2, s: 1.15, style: 'shade', col: 0x16a34a },
-    { x: 11.8, z: 18.0, s: 1.15, style: 'fruit', col: 0x15803d },
+    { x: 23.2, z: 1.8, s: 1.15, style: 'shade', col: 0x15803d },
+    { x: -21.2, z: 8.8, s: 1.24, style: 'shade', col: 0x16a34a },
+    { x: 23.4, z: 8.8, s: 1.22, style: 'fruit', col: 0x22c55e },
+    { x: -8.0, z: 19.8, s: 1.12, style: 'blossom', col: 0x22c55e },
+    { x: 8.0, z: 19.8, s: 1.15, style: 'shade', col: 0x16a34a },
+    { x: -24.0, z: 20.4, s: 1.18, style: 'fruit', col: 0x15803d },
+    { x: 24.0, z: 20.4, s: 1.18, style: 'blossom', col: 0x22c55e },
+    { x: -37.2, z: 4.0, s: 1.25, style: 'shade', col: 0x16a34a },
+    { x: 38.4, z: 4.0, s: 1.25, style: 'fruit', col: 0x22c55e },
     { x: -20, z: -14, s: 1.38, style: 'shade', col: 0x16a34a },
     { x: 20, z: -14, s: 1.34, style: 'shade', col: 0x22c55e },
   ];
@@ -886,6 +891,7 @@ export function buildGardenAndStreetWorld(
   treeSpecs.forEach((t) => {
     // Keep clear of level 5 house footprint & pool
     if (level === 5 && t.x > -11.5 && t.x < -5.8 && t.z > 3.5 && t.z < 10.2) return;
+    if (level >= 4 && t.x > -10.0 && t.x < 9.5 && t.z > -6.5 && t.z < 5.1) return;
     const tree = createRealisticTree(t.s, t.style, t.col);
     tree.position.set(t.x, 0, t.z);
     root.add(tree);
@@ -895,11 +901,11 @@ export function buildGardenAndStreetWorld(
   const warmFlowers = [0xf43f5e, 0xfacc15, 0xf97316, 0xec4899, 0xffffff];
   const coolFlowers = [0xa855f7, 0xf43f5e, 0xfbbf24, 0x38bdf8, 0xf472b6];
 
-  // Right front garden flower beds (clear on all levels: x: 2.3..4.3, z: 5.6..6.5)
+  // Right front garden flower beds (clear on all levels: x: 2.1..4.3, z: 5.7..6.8)
   const rightGardenBed = createFlowerBed(2.1, 1.05, warmFlowers);
-  rightGardenBed.position.set(3.2, 0, 5.95);
+  rightGardenBed.position.set(3.2, 0, 6.25);
   root.add(rightGardenBed);
-  obstacles.push({ minX: 2.1, maxX: 4.3, minZ: 5.38, maxZ: 6.52 });
+  obstacles.push({ minX: 2.1, maxX: 4.3, minZ: 5.68, maxZ: 6.82 });
 
   // Left front garden flower bed (shifted cleanly away from dog house / Lv5 pool)
   if (level < 5) {
@@ -968,8 +974,8 @@ export function buildGardenAndStreetWorld(
     phase: number;
     scale: number;
   }[] = [
-    { x: 3.05, z: 5.9, species: 'monarch', phase: 0.0, scale: 1.05 },
-    { x: 3.55, z: 6.1, species: 'morpho', phase: 2.1, scale: 0.96 },
+    { x: 3.05, z: 6.2, species: 'monarch', phase: 0.0, scale: 1.05 },
+    { x: 3.55, z: 6.38, species: 'morpho', phase: 2.1, scale: 0.96 },
     { x: -2.85, z: 9.15, species: 'swallowtail', phase: 4.0, scale: 1.02 },
     { x: -3.55, z: 9.25, species: 'rose', phase: 1.1, scale: 0.92 },
     { x: -19.5, z: 9.2, species: 'monarch', phase: 2.9, scale: 1.0 },
@@ -1077,7 +1083,7 @@ export function buildGardenAndStreetWorld(
 
   // Far-side paved sidewalk along opposite edge of road (z = 17.2)
   const farSidewalk = new THREE.Mesh(
-    new THREE.BoxGeometry(74, 0.032, 1.3),
+    new THREE.BoxGeometry(94, 0.032, 1.3),
     new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.75 })
   );
   farSidewalk.position.set(0, 0.016, 17.2);
@@ -1117,8 +1123,31 @@ export function buildGardenAndStreetWorld(
   // Moving 3D Street Vehicles: Cars, Motorbikes & Scooters driving smoothly in separate lanes!
   const vehicles: StreetVehicleRig[] = [];
 
-  const addStreetCar = (colorHex: number, isLux: boolean, laneZ: number, dir: 1 | -1, speed: number, x: number) => {
+  const addStreetCar = (
+    colorHex: number,
+    isLux: boolean,
+    laneZ: number,
+    dir: 1 | -1,
+    speed: number,
+    x: number,
+    driverOpts: { style: 'girl' | 'boy'; shirtHex: number; hairHex: number; hairStyle?: 'bob' | 'spiky' | 'ponytail' | 'short' },
+    passengerOpts?: { style: 'girl' | 'boy'; shirtHex: number; hairHex: number; hairStyle?: 'bob' | 'spiky' | 'ponytail' | 'short' }
+  ) => {
     const carRig = createCarModel(colorHex, isLux);
+    const occupantHeads: THREE.Group[] = [];
+
+    const driver = createCuteCarOccupant({ role: 'driver', ...driverOpts });
+    driver.root.position.set(-0.34, 0.28, -0.14);
+    carRig.group.add(driver.root);
+    occupantHeads.push(driver.head);
+
+    if (passengerOpts) {
+      const passenger = createCuteCarOccupant({ role: 'passenger', ...passengerOpts });
+      passenger.root.position.set(0.34, 0.28, -0.16);
+      carRig.group.add(passenger.root);
+      occupantHeads.push(passenger.head);
+    }
+
     carRig.group.position.set(x, 0, laneZ);
     carRig.group.rotation.y = dir === 1 ? Math.PI / 2 : -Math.PI / 2;
     root.add(carRig.group);
@@ -1128,6 +1157,7 @@ export function buildGardenAndStreetWorld(
       carRig,
       wheels: carRig.wheels,
       headlightMat: carRig.headlightMats[0],
+      occupantHeads,
       laneZ,
       dir,
       baseSpeed: speed,
@@ -1138,9 +1168,35 @@ export function buildGardenAndStreetWorld(
   };
 
   // Westbound lane (z = 12.25) & Eastbound lane (z = 15.35) spaced generously so traffic never starts overlapped
-  addStreetCar(0x3b82f6, false, 12.25, -1, 7.0, 24);
-  addStreetCar(0x10b981, true, 15.35, 1, 6.6, -26);
-  addStreetCar(0xf43f5e, false, 15.35, 1, 6.6, 10);
+  addStreetCar(
+    0x3b82f6,
+    false,
+    12.25,
+    -1,
+    7.0,
+    24,
+    { style: 'boy', shirtHex: 0xf97316, hairHex: 0x3b2113, hairStyle: 'spiky' },
+    { style: 'girl', shirtHex: 0xf472b6, hairHex: 0x452818, hairStyle: 'bob' }
+  );
+  addStreetCar(
+    0x10b981,
+    true,
+    15.35,
+    1,
+    6.6,
+    -26,
+    { style: 'boy', shirtHex: 0xf8fafc, hairHex: 0x29180d, hairStyle: 'short' },
+    { style: 'girl', shirtHex: 0xfde047, hairHex: 0x3f2414, hairStyle: 'ponytail' }
+  );
+  addStreetCar(
+    0xf43f5e,
+    false,
+    15.35,
+    1,
+    6.6,
+    10,
+    { style: 'girl', shirtHex: 0x38bdf8, hairHex: 0x311d11, hairStyle: 'bob' }
+  );
 
   const moto1 = createMotorbikeRig(0xdc2626, 0x0f172a, 0xf8fafc, 0x3f2414);
   moto1.laneZ = 12.25;
@@ -1276,6 +1332,11 @@ export function updateOutdoorWorld(
 
     if (v.carRig) {
       animateCarWheels(v.carRig, v.speed, delta, isNightOrDusk);
+      if (v.occupantHeads) {
+        for (let h = 0; h < v.occupantHeads.length; h++) {
+          v.occupantHeads[h].rotation.y = Math.sin(elapsed * 1.3 + i * 1.7 + h * 2.1) * 0.1;
+        }
+      }
     } else {
       for (let w = 0; w < v.wheels.length; w++) {
         v.wheels[w].rotation.x += v.speed * delta * 3.8;

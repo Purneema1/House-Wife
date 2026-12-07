@@ -12,7 +12,11 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { DAILY_TASKS } from '../game/catalog';
+import {
+  DAILY_TASKS,
+  generateOfficeQuestionsForLevel,
+  getUmeshCareerInfo,
+} from '../game/catalog';
 import { sound } from '../game/sound';
 import { GameState, MiniGameId } from '../game/types';
 
@@ -55,6 +59,12 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
   const [heatPos, setHeatPos] = useState(15);
   const [heatDir, setHeatDir] = useState(1);
   const [officePromptIdx, setOfficePromptIdx] = useState(0);
+  const [officeCorrectCount, setOfficeCorrectCount] = useState(0);
+  const [officeFeedback, setOfficeFeedback] = useState<{
+    selected: string;
+    isCorrect: boolean;
+    ans: string;
+  } | null>(null);
   const [tiktokBeats, setTiktokBeats] = useState(0);
   const [tiktokBeatPos, setTiktokBeatPos] = useState(20);
   const [washSpinTaps, setWashSpinTaps] = useState(0);
@@ -118,11 +128,15 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
     return taskDef.requiresGrocery.filter((g) => (gameState.groceries[g] ?? 0) <= 0);
   }, [taskDef, gameState.groceries]);
 
-  const officePrompts = [
-    { q: 'Client Budget Sheet: $420 + $180 = ?', options: ['$600', '$580', '$640'], ans: '$600' },
-    { q: 'Project Deadline Report: Mark Priority', options: ['Send Approved', 'Delete File', 'Ignore'], ans: 'Send Approved' },
-    { q: 'Quarterly Target: 12 × 5 Tasks = ?', options: ['55', '60', '72'], ans: '60' },
-  ];
+  const officeLevel = Math.max(1, gameState.umesh.officeLevel ?? 1);
+  const officeXp = Math.max(0, gameState.umesh.officeXp ?? 0);
+  const officeCareer = useMemo(() => getUmeshCareerInfo(officeLevel), [officeLevel]);
+  const officePrompts = useMemo(
+    () => (miniGameId === 'umesh_office' ? generateOfficeQuestionsForLevel(officeLevel) : []),
+    // Lock generated question set for this shift session
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [miniGameId]
+  );
 
   const renderContent = () => {
     if (missingGroceries.length > 0) {
@@ -887,10 +901,14 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
         >
           <div>
             <div className={`text-[11px] font-semibold ${accentTextClass}`}>
-              {roomTag} · {isOfficeWork ? 'Shift Terminal' : taskDef?.timeLabel ?? 'Daily Chore'}
+              {isOfficeWork
+                ? `Skyline Office · Lv.${officeLevel} ${officeCareer.title}`
+                : `${roomTag} · ${taskDef?.timeLabel ?? 'Daily Chore'}`}
             </div>
             <div className="font-display text-sm sm:text-base font-bold">
-              {isOfficeWork ? 'Umesh Working on 3D Laptop' : taskDef?.title ?? 'Household Activity'}
+              {isOfficeWork
+                ? `Workstation Terminal (${officeCareer.difficultyLabel})`
+                : taskDef?.title ?? 'Household Activity'}
             </div>
           </div>
           <button
@@ -922,11 +940,13 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
                         : isFeedFish
                           ? 'Happy Sparkling Aquarium!'
                           : isOfficeWork
-                            ? 'Office Shift Bonus Earned!'
+                            ? 'Office Shift Complete!'
                             : 'Spotlessly Done!'}
               </div>
               <div className="text-xs text-emerald-600 font-semibold">
-                Coins, XP &amp; Happiness added!
+                {isOfficeWork
+                  ? `Score ${officeCorrectCount}/${officePrompts.length} · Salary & Office XP earned!`
+                  : 'Coins, XP & Happiness added!'}
               </div>
             </div>
           ) : (
@@ -1281,36 +1301,84 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
                 </>
               )}
 
-              {isOfficeWork && (
+              {isOfficeWork && officePrompts[officePromptIdx] && (
                 <>
-                  <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold bg-slate-100 rounded-xl px-2.5 py-1.5 border border-slate-200">
                     <span className="flex items-center gap-1.5 text-sky-700 font-bold">
-                      <Briefcase className="w-4 h-4 shrink-0" />
-                      Task {officePromptIdx + 1}/{officePrompts.length}
+                      <Briefcase className="w-3.5 h-3.5 shrink-0" />
+                      Lv.{officeLevel} · {officeCareer.difficultyLabel}
                     </span>
-                    <span className="truncate text-slate-900 font-bold">
+                    <span className="text-emerald-700 font-bold">
+                      Pay ${officeCareer.sessionBasePay}+ · Score {officeCorrectCount}/{officePrompts.length}
+                    </span>
+                    <span className="font-mono-num text-indigo-700 font-bold">
+                      XP {officeXp}/{officeCareer.xpForNextLevel}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-indigo-500 rounded-full transition-all"
+                      style={{
+                        width: `${Math.min(100, Math.round((officeXp / officeCareer.xpForNextLevel) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 font-bold text-[10px] shrink-0">
+                      Q{officePromptIdx + 1}/{officePrompts.length} · {officePrompts[officePromptIdx].category}
+                    </span>
+                    <span className="text-slate-900 font-bold text-right leading-snug">
                       {officePrompts[officePromptIdx].q}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
-                    {officePrompts[officePromptIdx].options.map((opt) => (
-                      <button
-                        key={opt}
-                        onClick={() => {
-                          const correct = opt === officePrompts[officePromptIdx].ans;
-                          sound.playCoin();
-                          onScrubTap?.();
-                          if (officePromptIdx + 1 >= officePrompts.length) {
-                            finishGame(correct ? 45 : 25);
-                          } else {
-                            setOfficePromptIdx((i) => i + 1);
-                          }
-                        }}
-                        className="py-3 px-2 rounded-xl border border-slate-300 bg-sky-50 hover:bg-sky-500 hover:text-white hover:border-sky-600 text-center font-bold text-xs text-slate-800 active:scale-95 transition"
-                      >
-                        {opt}
-                      </button>
-                    ))}
+                    {officePrompts[officePromptIdx].options.map((opt) => {
+                      const isAns = opt === officePrompts[officePromptIdx].ans;
+                      const isSel = officeFeedback?.selected === opt;
+                      let btnStyle =
+                        'border-slate-300 bg-sky-50 hover:bg-sky-500 hover:text-white hover:border-sky-600 text-slate-800';
+                      if (officeFeedback) {
+                        if (isAns) {
+                          btnStyle = 'border-emerald-600 bg-emerald-500 text-white shadow';
+                        } else if (isSel && !officeFeedback.isCorrect) {
+                          btnStyle = 'border-rose-600 bg-rose-500 text-white';
+                        } else {
+                          btnStyle = 'border-slate-200 bg-slate-100 text-slate-400';
+                        }
+                      }
+                      return (
+                        <button
+                          key={opt}
+                          disabled={Boolean(officeFeedback)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (officeFeedback || doneBanner) return;
+                            const currentQ = officePrompts[officePromptIdx];
+                            const correct = opt === currentQ.ans;
+                            const nextCorrect = correct ? officeCorrectCount + 1 : officeCorrectCount;
+                            if (correct) sound.playCoin();
+                            else sound.playTap();
+                            onScrubTap?.();
+                            setOfficeCorrectCount(nextCorrect);
+                            setOfficeFeedback({ selected: opt, isCorrect: correct, ans: currentQ.ans });
+                            window.setTimeout(() => {
+                              setOfficeFeedback(null);
+                              if (officePromptIdx + 1 >= officePrompts.length) {
+                                const bonus = Math.round(
+                                  (nextCorrect / officePrompts.length) * (20 + officeLevel * 15)
+                                );
+                                finishGame(bonus);
+                              } else {
+                                setOfficePromptIdx((i) => i + 1);
+                              }
+                            }, 360);
+                          }}
+                          className={`py-3 px-2 rounded-xl border text-center font-bold text-xs active:scale-95 transition ${btnStyle}`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
                   </div>
                 </>
               )}

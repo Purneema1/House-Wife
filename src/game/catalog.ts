@@ -151,6 +151,351 @@ export const HOUSE_LEVELS: HouseLevelDef[] = [
   },
 ];
 
+export interface UmeshCareerTier {
+  level: number;
+  title: string;
+  dailySalaryBonus: number;
+  sessionBasePay: number;
+  xpForNextLevel: number;
+  difficultyLabel: string;
+  questionCount: number;
+}
+
+export interface OfficeQuestion {
+  category: string;
+  q: string;
+  options: string[];
+  ans: string;
+}
+
+const UMESH_CAREER_TIERS: UmeshCareerTier[] = [
+  {
+    level: 1,
+    title: 'Junior Trainee',
+    dailySalaryBonus: 0,
+    sessionBasePay: 35,
+    xpForNextLevel: 60,
+    difficultyLabel: 'Easy',
+    questionCount: 3,
+  },
+  {
+    level: 2,
+    title: 'Office Associate',
+    dailySalaryBonus: 25,
+    sessionBasePay: 55,
+    xpForNextLevel: 85,
+    difficultyLabel: 'Standard',
+    questionCount: 3,
+  },
+  {
+    level: 3,
+    title: 'Financial Analyst',
+    dailySalaryBonus: 55,
+    sessionBasePay: 80,
+    xpForNextLevel: 110,
+    difficultyLabel: 'Intermediate',
+    questionCount: 4,
+  },
+  {
+    level: 4,
+    title: 'Senior Specialist',
+    dailySalaryBonus: 95,
+    sessionBasePay: 115,
+    xpForNextLevel: 140,
+    difficultyLabel: 'Challenging',
+    questionCount: 4,
+  },
+  {
+    level: 5,
+    title: 'Project Manager',
+    dailySalaryBonus: 145,
+    sessionBasePay: 155,
+    xpForNextLevel: 175,
+    difficultyLabel: 'Hard',
+    questionCount: 4,
+  },
+  {
+    level: 6,
+    title: 'Department Head',
+    dailySalaryBonus: 205,
+    sessionBasePay: 205,
+    xpForNextLevel: 215,
+    difficultyLabel: 'Expert',
+    questionCount: 5,
+  },
+];
+
+export function getUmeshCareerInfo(officeLevel: number): UmeshCareerTier {
+  const lv = Math.max(1, Math.floor(officeLevel));
+  if (lv <= UMESH_CAREER_TIERS.length) {
+    return UMESH_CAREER_TIERS[lv - 1];
+  }
+  const extra = lv - UMESH_CAREER_TIERS.length;
+  return {
+    level: lv,
+    title: lv === 7 ? 'VP Director' : `Executive Lv.${lv}`,
+    dailySalaryBonus: 205 + extra * 70,
+    sessionBasePay: 205 + extra * 55,
+    xpForNextLevel: 215 + extra * 45,
+    difficultyLabel: 'Master',
+    questionCount: 5,
+  };
+}
+
+function shuffleArray<T>(arr: T[]): T[] {
+  const copy = arr.slice();
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function buildNumericOptions(
+  correctVal: number,
+  offsets: number[],
+  format: (n: number) => string
+): { options: string[]; ans: string } {
+  const ans = format(correctVal);
+  const picked = new Set<string>([ans]);
+  for (const off of offsets) {
+    const candidate = correctVal + off;
+    if (candidate > 0) {
+      const formatted = format(candidate);
+      if (formatted !== ans) picked.add(formatted);
+    }
+    if (picked.size >= 3) break;
+  }
+  let bump = 10;
+  while (picked.size < 3) {
+    const formatted = format(correctVal + bump);
+    if (formatted !== ans) picked.add(formatted);
+    bump += 12;
+  }
+  return {
+    options: shuffleArray(Array.from(picked).slice(0, 3)),
+    ans,
+  };
+}
+
+export function generateOfficeQuestionsForLevel(officeLevel: number): OfficeQuestion[] {
+  const lv = Math.max(1, Math.floor(officeLevel));
+  const tier = getUmeshCareerInfo(lv);
+  const pool: OfficeQuestion[] = [];
+  const rInt = (min: number, max: number) =>
+    Math.floor(Math.random() * (max - min + 1)) + min;
+
+  if (lv === 1) {
+    // Level 1 (Easy): Warm-up office addition, subtraction & simple multiplication
+    const a1 = rInt(12, 45) * 10;
+    const b1 = rInt(11, 38) * 10;
+    const q1 = buildNumericOptions(a1 + b1, [-20, 40, -40, 20], (n) => `$${n}`);
+    pool.push({ category: 'Petty Cash', q: `Client Receipt Audit: $${a1} + $${b1} = ?`, ...q1 });
+
+    const u2 = rInt(6, 12);
+    const v2 = rInt(4, 9);
+    const q2 = buildNumericOptions(u2 * v2, [6, -5, 12], (n) => `${n}`);
+    pool.push({ category: 'Daily Quota', q: `File Target: ${u2} folders × ${v2} sheets = ?`, ...q2 });
+
+    const tot3 = rInt(80, 140);
+    const used3 = rInt(24, 52);
+    const q3 = buildNumericOptions(tot3 - used3, [10, -8, 14], (n) => `${n}`);
+    pool.push({ category: 'Supply Stock', q: `Stock Left: ${tot3} pens − ${used3} issued = ?`, ...q3 });
+
+    pool.push({
+      category: 'Inbox Triage',
+      q: 'Urgent CEO Deadline Request: Correct Action?',
+      options: shuffleArray(['Approve & Submit', 'Delay Until Friday', 'Archive Unread']),
+      ans: 'Approve & Submit',
+    });
+  } else if (lv === 2) {
+    // Level 2 (Standard): Hourly pay, simple percentages & averages
+    const rate = rInt(14, 24);
+    const hrs = rInt(11, 16);
+    const q1 = buildNumericOptions(rate * hrs, [16, -14, 28], (n) => `$${n}`);
+    pool.push({ category: 'Payroll Check', q: `Overtime Billing: $${rate}/hr × ${hrs} hrs = ?`, ...q1 });
+
+    const base = rInt(3, 8) * 100;
+    const pct = [10, 20, 25][rInt(0, 2)];
+    const net = Math.round(base * (1 - pct / 100));
+    const q2 = buildNumericOptions(net, [pct, -pct, 40], (n) => `$${n}`);
+    pool.push({ category: 'Client Quote', q: `Invoice After ${pct}% Discount on $${base} = ?`, ...q2 });
+
+    const mBase = rInt(30, 60);
+    const step = rInt(6, 14);
+    const avg = mBase + step;
+    const q3 = buildNumericOptions(avg, [step, -Math.max(4, Math.floor(step / 2)), 12], (n) => `${n}`);
+    pool.push({
+      category: 'KPI Average',
+      q: `Mean Daily Tickets: (${mBase}, ${mBase + step}, ${mBase + step * 2}) = ?`,
+      ...q3,
+    });
+
+    const teams = rInt(4, 8);
+    const perTeam = rInt(65, 130);
+    const q4 = buildNumericOptions(perTeam, [15, -12, 24], (n) => `$${n}`);
+    pool.push({
+      category: 'Budget Split',
+      q: `Split $${teams * perTeam} equally across ${teams} teams = ?`,
+      ...q4,
+    });
+  } else if (lv === 3) {
+    // Level 3 (Intermediate): Profit net, tax markup, multi-op & ratios
+    const qty = rInt(12, 19);
+    const price = rInt(32, 48);
+    const cost = rInt(180, 290);
+    const profit = qty * price - cost;
+    const q1 = buildNumericOptions(profit, [45, -35, 80], (n) => `$${n}`);
+    pool.push({
+      category: 'Net Profit',
+      q: `${qty} orders @ $${price} minus $${cost} cost = Net?`,
+      ...q1,
+    });
+
+    const preTax = rInt(4, 9) * 100;
+    const taxPct = [12, 15, 18][rInt(0, 2)];
+    const total = Math.round(preTax * (1 + taxPct / 100));
+    const q2 = buildNumericOptions(total, [24, -18, 45], (n) => `$${n}`);
+    pool.push({ category: 'Tax Compliance', q: `Bill Total: $${preTax} + ${taxPct}% VAT = ?`, ...q2 });
+
+    const unit = rInt(40, 85);
+    const rA = 3;
+    const rB = 2;
+    const totRatio = unit * (rA + rB);
+    const q3 = buildNumericOptions(unit * rA, [-unit, unit, -45], (n) => `$${n}`);
+    pool.push({
+      category: 'Ratio Allocation',
+      q: `Divide $${totRatio} in ${rA}:${rB} ratio. Larger share?`,
+      ...q3,
+    });
+
+    const servers = rInt(8, 14);
+    const perSrv = rInt(35, 65);
+    const extra = rInt(18, 42);
+    const q4 = buildNumericOptions(perSrv + extra, [-extra, 16, 25], (n) => `${n}`);
+    pool.push({
+      category: 'Server Ops',
+      q: `Load = (${servers * perSrv} ÷ ${servers} nodes) + ${extra} buffer = ?`,
+      ...q4,
+    });
+  } else if (lv === 4) {
+    // Level 4 (Challenging): Compound % growth, break-even, dual-tier billing, sequential discounts
+    const cap = [1000, 1200, 1500, 2000][rInt(0, 3)];
+    const g1 = 20;
+    const g2 = 10;
+    const finalVal = Math.round(cap * 1.2 * 1.1);
+    const q1 = buildNumericOptions(
+      finalVal,
+      [Math.round(cap * 1.3) - finalVal, -80, 110],
+      (n) => `$${n}`
+    );
+    pool.push({
+      category: 'Compound Growth',
+      q: `$${cap} grows +${g1}% Q1 then +${g2}% Q2 → Final Value?`,
+      ...q1,
+    });
+
+    const sell = rInt(45, 70);
+    const varCost = rInt(20, 32);
+    const margin = sell - varCost;
+    const unitsBE = rInt(25, 55);
+    const fixed = margin * unitsBE;
+    const q2 = buildNumericOptions(unitsBE, [12, -8, 18], (n) => `${n} units`);
+    pool.push({
+      category: 'Break-Even',
+      q: `Fixed $${fixed}, Price $${sell}, Var Cost $${varCost} → Break-even?`,
+      ...q2,
+    });
+
+    const tag = [600, 800, 1000, 1200][rInt(0, 3)];
+    const d1 = 25;
+    const d2 = 10;
+    const afterTwo = Math.round(tag * 0.75 * 0.9);
+    const q3 = buildNumericOptions(
+      afterTwo,
+      [Math.round(tag * 0.65) - afterTwo, 45, -35],
+      (n) => `$${n}`
+    );
+    pool.push({
+      category: 'Stacked Discount',
+      q: `$${tag} contract: ${d1}% off, then extra ${d2}% off = ?`,
+      ...q3,
+    });
+
+    const srHrs = rInt(8, 14);
+    const jrHrs = rInt(10, 18);
+    const srRate = rInt(55, 75);
+    const jrRate = rInt(30, 42);
+    const q4 = buildNumericOptions(srHrs * srRate + jrHrs * jrRate, [120, -90, 155], (n) => `$${n}`);
+    pool.push({
+      category: 'Sprint Costing',
+      q: `Dev Sprint: (${srHrs}h × $${srRate}) + (${jrHrs}h × $${jrRate}) = ?`,
+      ...q4,
+    });
+  } else {
+    // Level 5+ (Hard / Expert / Master): Margins, multi-year compounding, ARR churn, complex allocations
+    const scale = 1 + Math.floor((lv - 5) * 0.4);
+    const marginPct = [20, 25, 30][rInt(0, 2)];
+    const sellPrice = [400, 500, 800, 1000][rInt(0, 3)] * scale;
+    const costPrice = Math.round(sellPrice * (1 - marginPct / 100));
+    const q1 = buildNumericOptions(
+      marginPct,
+      [Math.round(((sellPrice - costPrice) / costPrice) * 100) - marginPct, -5, 8],
+      (n) => `${n}%`
+    );
+    pool.push({
+      category: 'Gross Margin',
+      q: `Cost $${costPrice}, Revenue $${sellPrice} → Profit Margin on Sales?`,
+      ...q1,
+    });
+
+    const principal = [2000, 2500, 3000, 4000][rInt(0, 3)] * scale;
+    const ratePct = [10, 20][rInt(0, 1)];
+    const compounded = Math.round(principal * Math.pow(1 + ratePct / 100, 2));
+    const simpleInt = Math.round(principal * (1 + (ratePct * 2) / 100));
+    const q2 = buildNumericOptions(compounded, [simpleInt - compounded, 140 * scale, -120 * scale], (n) => `$${n}`);
+    pool.push({
+      category: 'Treasury Yield',
+      q: `$${principal} @ ${ratePct}%/yr compounded for 2 yrs = ?`,
+      ...q2,
+    });
+
+    const clients = rInt(30, 60) * scale;
+    const mrr = 100;
+    const churnPct = 10;
+    const annualNet = Math.round(clients * mrr * 12 * (1 - churnPct / 100));
+    const q3 = buildNumericOptions(annualNet, [clients * mrr * 12 - annualNet, -2400 * scale, 1800 * scale], (n) => `$${n.toLocaleString()}`);
+    pool.push({
+      category: 'SaaS ARR',
+      q: `${clients} clients @ $${mrr}/mo × 12m minus ${churnPct}% churn = ?`,
+      ...q3,
+    });
+
+    const bBase = rInt(4, 9) * 200 * scale;
+    const bonusA = rInt(2, 5) * 150 * scale;
+    const totalBudget = bBase * 3 + bonusA;
+    const teamA = bBase * 2 + bonusA;
+    const q4 = buildNumericOptions(teamA, [-bonusA, 350 * scale, -250 * scale], (n) => `$${n}`);
+    pool.push({
+      category: 'Headcount Cap',
+      q: `Budget $${totalBudget}: Team A = 2×Team B + $${bonusA}. Team A gets?`,
+      ...q4,
+    });
+
+    const reqRate = rInt(12, 24) * 50 * scale;
+    const cacheHitPct = 60;
+    const dbCalls = Math.round(reqRate * (1 - cacheHitPct / 100) * 5);
+    const q5 = buildNumericOptions(dbCalls, [Math.round(reqRate * 0.6 * 5) - dbCalls, 250 * scale, -180 * scale], (n) => `${n}`);
+    pool.push({
+      category: 'System Scale',
+      q: `${reqRate} req/s with ${cacheHitPct}% cache hit over 5s → DB hits?`,
+      ...q5,
+    });
+  }
+
+  return shuffleArray(pool).slice(0, tier.questionCount);
+}
+
 export const SHOP_CATALOG: ShopItemDef[] = [
   // Groceries (consumables)
   {
@@ -291,7 +636,7 @@ export const SHOP_CATALOG: ShopItemDef[] = [
     category: 'appliances',
     price: 45,
     roomLabel: 'Living Room Wall',
-    description: 'Sleek glowing LED wall clock showing live digital time, seconds, and date.',
+    description: 'Replaces the old wall clock with a sleek glowing LED clock showing live time, seconds, and date.',
   },
   {
     id: 'vacuum_cleaner',
@@ -770,6 +1115,8 @@ export function createInitialGameState(): GameState {
     umesh: {
       location: 'home',
       officeProgress: 0,
+      officeLevel: 1,
+      officeXp: 0,
       salaryToday: 0,
       pendingSalary: 0,
       gaveMoneyToday: false,
@@ -799,6 +1146,10 @@ export function createInitialGameState(): GameState {
       displayQuality: 'high',
       showMinimap: true,
       wideFov: false,
+      joystickScale: 1,
+      joystickSide: 'left',
+      joystickOffsetY: 0,
+      joystickSensitivity: 1,
     },
     lastSavedAt: Date.now(),
   };

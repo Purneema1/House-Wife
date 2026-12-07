@@ -22,7 +22,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { DRESS_CATALOG, HOUSE_LEVELS, SHOP_CATALOG } from '../game/catalog';
+import { DRESS_CATALOG, getUmeshCareerInfo, HOUSE_LEVELS, SHOP_CATALOG } from '../game/catalog';
 import { sound } from '../game/sound';
 import {
   ActiveModal,
@@ -602,8 +602,10 @@ export const GameModals: React.FC<GameModalsProps> = ({
   // FINANCES & INVENTORY
   if (activeModal === 'finances') {
     const f = gameState.finances;
+    const career = getUmeshCareerInfo(gameState.umesh.officeLevel ?? 1);
     const rows = [
       { label: 'Total Family Wallet', value: `$${gameState.money.toLocaleString()}`, tone: 'text-emerald-700' },
+      { label: 'Umesh Office Career', value: `Lv.${career.level} · ${career.title} (+$${career.dailySalaryBonus}/day)`, tone: 'text-indigo-700' },
       { label: 'Umesh Daily Salary Rate', value: `$${f.dailySalaryRate}/day`, tone: 'text-blue-700' },
       { label: 'Umesh Wallet (Brings Evening)', value: `$${gameState.umesh.pendingSalary.toLocaleString()}`, tone: 'text-amber-600' },
       { label: 'Cumulative Office Salary', value: `$${f.salaryEarned.toLocaleString()}`, tone: 'text-slate-900' },
@@ -1156,6 +1158,135 @@ export const GameModals: React.FC<GameModalsProps> = ({
                   }
                   className="w-full accent-orange-500 cursor-pointer"
                 />
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">Virtual Joystick Controls</div>
+                    <div className="text-xs text-slate-500">
+                      Adjust side, size, height, and movement speed
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      onUpdateSettings({
+                        joystickSide: 'left',
+                        joystickScale: 1,
+                        joystickOffsetY: 0,
+                        joystickSensitivity: 1,
+                      });
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-bold text-slate-700"
+                  >
+                    Default
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200">
+                  <span className="text-xs font-semibold text-slate-700">Joystick Hand / Side</span>
+                  <div className="flex gap-1.5">
+                    {(['left', 'right'] as const).map((side) => {
+                      const activeSide = (gameState.settings.joystickSide ?? 'left') === side;
+                      return (
+                        <button
+                          key={side}
+                          onClick={() => {
+                            sound.playTap();
+                            onUpdateSettings({ joystickSide: side });
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold capitalize min-h-[36px] ${
+                            activeSide
+                              ? 'bg-orange-500 text-white'
+                              : 'bg-white border border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {side}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 pt-1 border-t border-slate-200">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-700">Joystick Size</span>
+                    <span className="font-mono-num font-bold text-orange-600">
+                      {Math.round((gameState.settings.joystickScale ?? 1) * 100)}%
+                    </span>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {(
+                      [
+                        { val: 0.8, label: 'Small' },
+                        { val: 0.9, label: 'Compact' },
+                        { val: 1.0, label: 'Normal' },
+                        { val: 1.15, label: 'Large' },
+                        { val: 1.3, label: 'XL' },
+                      ] as const
+                    ).map((preset) => {
+                      const activeScale =
+                        Math.abs((gameState.settings.joystickScale ?? 1) - preset.val) < 0.05;
+                      return (
+                        <button
+                          key={preset.val}
+                          onClick={() => {
+                            sound.playTap();
+                            onUpdateSettings({ joystickScale: preset.val });
+                          }}
+                          className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold ${
+                            activeScale
+                              ? 'bg-orange-500 text-white'
+                              : 'bg-white border border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1 pt-1 border-t border-slate-200">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-700">Bottom Height Offset</span>
+                    <span className="font-mono-num font-bold text-orange-600">
+                      +{gameState.settings.joystickOffsetY ?? 0}px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={48}
+                    step={12}
+                    value={gameState.settings.joystickOffsetY ?? 0}
+                    onChange={(e) =>
+                      onUpdateSettings({ joystickOffsetY: Number(e.target.value) })
+                    }
+                    className="w-full accent-orange-500 cursor-pointer"
+                  />
+                </div>
+
+                <div className="space-y-1 pt-1 border-t border-slate-200">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-700">Joystick Speed Sensitivity</span>
+                    <span className="font-mono-num font-bold text-orange-600">
+                      {(gameState.settings.joystickSensitivity ?? 1).toFixed(1)}x
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.6}
+                    max={1.5}
+                    step={0.1}
+                    value={gameState.settings.joystickSensitivity ?? 1}
+                    onChange={(e) =>
+                      onUpdateSettings({ joystickSensitivity: Number(e.target.value) })
+                    }
+                    className="w-full accent-orange-500 cursor-pointer"
+                  />
+                </div>
               </div>
 
               <div className="p-4 rounded-2xl border border-orange-200 bg-orange-50 space-y-2.5">

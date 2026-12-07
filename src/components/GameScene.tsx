@@ -11,13 +11,21 @@ import {
   setUmeshOutfit,
 } from '../game/three/characters';
 import {
+  HOUSE_ROOMS,
   HouseWorldRefs,
   buildHouseWorld,
   getInteractiveStations,
 } from '../game/three/house';
+import { sound } from '../game/sound';
 import { createMaterialLibrary } from '../game/three/materials';
+import {
+  applyNeighborHouseCollisions,
+  detectActiveNeighborHouse,
+  worldToNeighborLocal,
+} from '../game/three/neighbors';
 import { updateOutdoorWorld } from '../game/three/outdoor';
 import { animateAquarium, animateCarWheels } from '../game/three/pets';
+import { createSkyAtmosphere } from '../game/three/sky';
 import {
   GameState,
   InteractiveStation,
@@ -90,11 +98,6 @@ interface GameSceneProps {
 
 const _camGoal = new THREE.Vector3();
 const _lookTarget = new THREE.Vector3();
-const _skyColor = new THREE.Color();
-const _fogColor = new THREE.Color();
-const _sunColor = new THREE.Color();
-const _hemiSky = new THREE.Color();
-const _hemiGround = new THREE.Color();
 const _carPt = new THREE.Vector3();
 const _carTan = new THREE.Vector3();
 
@@ -146,9 +149,16 @@ function detectRoom(x: number, z: number, bounds: HouseWorldRefs['bounds']): Roo
   if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) {
     return 'outdoor';
   }
-  if (x >= -5.5 && x <= -2.3 && z >= -0.3 && z <= 3.6) return 'bathroom';
-  if (x >= -5.5 && x <= -2.3 && z >= -4.2 && z < -0.3) return 'bedroom';
-  if (x >= 2.0 && x <= 5.5 && z >= -4.2 && z <= -0.5) return 'kitchen';
+  const { bathroom, bedroom, kitchen } = HOUSE_ROOMS;
+  if (x >= bathroom.minX && x <= bathroom.maxX && z >= bathroom.minZ && z <= bathroom.maxZ) {
+    return 'bathroom';
+  }
+  if (x >= bedroom.minX && x <= bedroom.maxX && z >= bedroom.minZ && z < bedroom.maxZ) {
+    return 'bedroom';
+  }
+  if (x >= kitchen.minX && x <= kitchen.maxX && z >= kitchen.minZ && z <= kitchen.maxZ) {
+    return 'kitchen';
+  }
   return 'living';
 }
 
@@ -166,9 +176,15 @@ function isInsideCompound(x: number, z: number): boolean {
   return x > -12.15 && x < 11.25 && z > -7.0 && z < 9.92;
 }
 
-function getSurfaceFloorY(x: number, z: number, bounds: HouseWorldRefs['bounds']): number {
+function getSurfaceFloorY(
+  x: number,
+  z: number,
+  bounds: HouseWorldRefs['bounds'],
+  neighborHouses?: HouseWorldRefs['neighborHouses']
+): number {
   if (detectRoom(x, z, bounds) !== 'outdoor') return 0.14;
   if (isInsideOffice(x, z) || isInsideShop(x, z)) return 0.14;
+  if (neighborHouses && detectActiveNeighborHouse(x, z, neighborHouses)) return 0.14;
   return 0.0;
 }
 
@@ -216,20 +232,21 @@ function computeUmeshWaypoint(
   }
 
   if (curRoom !== goalRoom) {
+    const { bedroom, bathroom, kitchen } = HOUSE_ROOMS;
     // Exit current enclosed room through its doorway first
     if (curRoom === 'bedroom') {
-      _uWay.x = -1.75;
-      _uWay.z = -2.3;
+      _uWay.x = bedroom.maxX + 0.52;
+      _uWay.z = bedroom.doorZ;
       return _uWay;
     }
     if (curRoom === 'kitchen') {
-      _uWay.x = 3.2;
-      _uWay.z = 0.05;
+      _uWay.x = kitchen.doorX;
+      _uWay.z = kitchen.maxZ + 0.52;
       return _uWay;
     }
     if (curRoom === 'bathroom') {
-      _uWay.x = -1.75;
-      _uWay.z = 1.65;
+      _uWay.x = bathroom.maxX + 0.52;
+      _uWay.z = bathroom.doorZ;
       return _uWay;
     }
 
@@ -257,33 +274,33 @@ function computeUmeshWaypoint(
 
     // Entering an enclosed room from Living Hall via its doorway
     if (goalRoom === 'bedroom') {
-      if (Math.hypot(curX - -1.85, curZ - -2.3) > 0.5) {
-        _uWay.x = -1.85;
-        _uWay.z = -2.3;
+      if (Math.hypot(curX - (bedroom.maxX + 0.48), curZ - bedroom.doorZ) > 0.5) {
+        _uWay.x = bedroom.maxX + 0.48;
+        _uWay.z = bedroom.doorZ;
         return _uWay;
       }
-      _uWay.x = -2.85;
-      _uWay.z = -2.3;
+      _uWay.x = bedroom.maxX - 0.55;
+      _uWay.z = bedroom.doorZ;
       return _uWay;
     }
     if (goalRoom === 'kitchen') {
-      if (Math.hypot(curX - 3.2, curZ - 0.0) > 0.5) {
-        _uWay.x = 3.2;
-        _uWay.z = 0.0;
+      if (Math.hypot(curX - kitchen.doorX, curZ - (kitchen.maxZ + 0.48)) > 0.5) {
+        _uWay.x = kitchen.doorX;
+        _uWay.z = kitchen.maxZ + 0.48;
         return _uWay;
       }
-      _uWay.x = 3.2;
-      _uWay.z = -1.1;
+      _uWay.x = kitchen.doorX;
+      _uWay.z = kitchen.maxZ - 0.55;
       return _uWay;
     }
     if (goalRoom === 'bathroom') {
-      if (Math.hypot(curX - -1.85, curZ - 1.65) > 0.5) {
-        _uWay.x = -1.85;
-        _uWay.z = 1.65;
+      if (Math.hypot(curX - (bathroom.maxX + 0.48), curZ - bathroom.doorZ) > 0.5) {
+        _uWay.x = bathroom.maxX + 0.48;
+        _uWay.z = bathroom.doorZ;
         return _uWay;
       }
-      _uWay.x = -2.85;
-      _uWay.z = 1.65;
+      _uWay.x = bathroom.maxX - 0.55;
+      _uWay.z = bathroom.doorZ;
       return _uWay;
     }
   }
@@ -370,7 +387,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.12;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -381,11 +398,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x87ceeb);
-    scene.fog = new THREE.Fog(0x87ceeb, 26, 72);
+    scene.background = new THREE.Color(0x5bc0f8);
+    scene.fog = new THREE.Fog(0x5bc0f8, 58, 155);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.48;
     pmremGenerator.dispose();
 
     const initAspect = container.clientWidth / Math.max(1, container.clientHeight);
@@ -398,29 +416,32 @@ export const GameScene: React.FC<GameSceneProps> = ({
       computeFovForAspect(initAspect, Boolean(stateRef.current.settings.wideFov)),
       initAspect,
       0.1,
-      140
+      260
     );
 
-    const hemiLight = new THREE.HemisphereLight(0xbbe8ff, 0x5c7c48, 0.72);
+    const hemiLight = new THREE.HemisphereLight(0xbbe8ff, 0x4f7736, 0.78);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.45);
-    sunLight.position.set(16, 24, 14);
+    const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.65);
+    sunLight.position.set(18, 26, 16);
     sunLight.castShadow = !isSoftwareGl;
-    sunLight.shadow.mapSize.set(isSoftwareGl ? 512 : 1024, isSoftwareGl ? 512 : 1024);
+    sunLight.shadow.mapSize.set(isSoftwareGl ? 512 : 2048, isSoftwareGl ? 512 : 2048);
     sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = 65;
-    sunLight.shadow.camera.left = -18;
-    sunLight.shadow.camera.right = 18;
-    sunLight.shadow.camera.top = 18;
-    sunLight.shadow.camera.bottom = -18;
-    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.camera.far = 92;
+    sunLight.shadow.camera.left = -28;
+    sunLight.shadow.camera.right = 28;
+    sunLight.shadow.camera.top = 28;
+    sunLight.shadow.camera.bottom = -28;
+    sunLight.shadow.bias = -0.0004;
     sunLight.shadow.normalBias = 0.02;
     scene.add(sunLight);
 
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.35);
-    rimLight.position.set(-14, 10, -16);
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.4);
+    rimLight.position.set(-16, 12, -18);
     scene.add(rimLight);
+
+    const skyAtmosphere = createSkyAtmosphere(isSoftwareGl);
+    scene.add(skyAtmosphere.group);
 
     const mats = createMaterialLibrary(renderer.capabilities.getMaxAnisotropy(), isSoftwareGl);
     let worldRefs: HouseWorldRefs = buildHouseWorld(
@@ -603,9 +624,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
     const pPos = { x: 0, y: 0.14, z: 1.4, yaw: Math.PI };
     const startMins = stateRef.current.timeMinutes;
     const uPos = {
-      x: startMins >= 360 && startMins < 440 ? -2.95 : startMins >= 1320 || startMins < 360 ? -4.35 : 2.45,
+      x: startMins >= 360 && startMins < 440 ? -4.1 : startMins >= 1320 || startMins < 360 ? -5.8 : 3.68,
       y: startMins >= 1320 || startMins < 360 ? 0.45 : 0.14,
-      z: startMins >= 360 && startMins < 440 ? -2.45 : startMins >= 1320 || startMins < 360 ? -3.02 : 1.35,
+      z: startMins >= 360 && startMins < 440 ? -3.55 : startMins >= 1320 || startMins < 360 ? -4.22 : 1.85,
       yaw: 0,
     };
     let jumpVel = 0;
@@ -655,34 +676,44 @@ export const GameScene: React.FC<GameSceneProps> = ({
       const b = worldRefs.bounds;
       const prevRoom = detectRoom(prevX, prevZ, b);
 
+      const { bathroom, bedroom, kitchen } = HOUSE_ROOMS;
+
       // Strict containment inside enclosed rooms: ONLY allow exiting through an OPEN doorway!
       if (prevRoom === 'bathroom') {
-        x = Math.max(-5.5 + r, x);
-        z = THREE.MathUtils.clamp(z, -0.3 + r, 3.6 - r);
+        x = Math.max(bathroom.minX + r, x);
+        z = THREE.MathUtils.clamp(z, bathroom.minZ + r, bathroom.maxZ - r);
         const atOpenBathDoor =
-          (doorsOpen.bathroom || pPos.x >= -2.95) && z >= 1.22 && z <= 2.08;
+          (doorsOpen.bathroom || pPos.x >= bathroom.maxX - 0.65) &&
+          z >= bathroom.doorZ - bathroom.doorHalf &&
+          z <= bathroom.doorZ + bathroom.doorHalf;
         if (!atOpenBathDoor) {
-          x = Math.min(-2.3 - r, x);
+          x = Math.min(bathroom.maxX - r, x);
         }
         return { x, z };
       }
 
       if (prevRoom === 'bedroom') {
-        x = Math.max(-5.5 + r, x);
-        z = THREE.MathUtils.clamp(z, -4.2 + r, -0.3 - r);
-        const atOpenBedDoor = doorsOpen.bedroom && z >= -2.72 && z <= -1.86;
+        x = Math.max(bedroom.minX + r, x);
+        z = THREE.MathUtils.clamp(z, bedroom.minZ + r, bedroom.maxZ - r);
+        const atOpenBedDoor =
+          doorsOpen.bedroom &&
+          z >= bedroom.doorZ - bedroom.doorHalf &&
+          z <= bedroom.doorZ + bedroom.doorHalf;
         if (!atOpenBedDoor) {
-          x = Math.min(-2.3 - r, x);
+          x = Math.min(bedroom.maxX - r, x);
         }
         return { x, z };
       }
 
       if (prevRoom === 'kitchen') {
-        x = THREE.MathUtils.clamp(x, 2.0 + r, 5.5 - r);
-        z = Math.max(-4.2 + r, z);
-        const atOpenKitchenDoor = doorsOpen.kitchen && x >= 2.75 && x <= 3.65;
+        x = THREE.MathUtils.clamp(x, kitchen.minX + r, kitchen.maxX - r);
+        z = Math.max(kitchen.minZ + r, z);
+        const atOpenKitchenDoor =
+          doorsOpen.kitchen &&
+          x >= kitchen.doorX - kitchen.doorHalf &&
+          x <= kitchen.doorX + kitchen.doorHalf;
         if (!atOpenKitchenDoor) {
-          z = Math.min(-0.5 - r, z);
+          z = Math.min(kitchen.maxZ - r, z);
         }
         return { x, z };
       }
@@ -699,36 +730,48 @@ export const GameScene: React.FC<GameSceneProps> = ({
         }
 
         // Prevent entering Bathroom from Living Hall unless its door is open and aligned
-        if (z > -0.3 - r && z < 3.6 + r && x < -2.3 + r && prevX >= -2.3) {
-          const atOpenBathDoor = doorsOpen.bathroom && z >= 1.22 && z <= 2.08;
+        if (z > bathroom.minZ - r && z < bathroom.maxZ + r && x < bathroom.maxX + r && prevX >= bathroom.maxX) {
+          const atOpenBathDoor =
+            doorsOpen.bathroom &&
+            z >= bathroom.doorZ - bathroom.doorHalf &&
+            z <= bathroom.doorZ + bathroom.doorHalf;
           if (!atOpenBathDoor) {
-            x = Math.max(-2.3 + r, x);
+            x = Math.max(bathroom.maxX + r, x);
           }
         }
-        // Prevent entering Bathroom from South/North exterior side if Lv3-5 hall wraps around it
-        if (x < -2.3 && x > -5.5 - r) {
-          if (prevZ >= 3.6 && z < 3.6 + r) z = 3.6 + r;
-        }
-        if (x < -2.3 && x > -5.5 - r) {
-          if (prevX <= -5.5 && x > -5.5 - r) x = -5.5 - r;
+        // Prevent entering Bathroom/Bedroom/Kitchen from Lv3-5 perimeter wrap-around hallways
+        if (x < bathroom.maxX && x > bathroom.minX - r) {
+          if (prevZ >= bathroom.maxZ && z < bathroom.maxZ + r) z = bathroom.maxZ + r;
+          if (prevZ <= bedroom.minZ && z > bedroom.minZ - r) z = bedroom.minZ - r;
+          if (prevX <= bedroom.minX && x > bedroom.minX - r && z < bathroom.maxZ + r && z > bedroom.minZ - r) {
+            x = bedroom.minX - r;
+          }
         }
 
         // Prevent entering Bedroom from Living Hall unless its door is open and aligned
-        if (z < -0.3 + r && z > -4.2 - r && x < -2.3 + r && prevX >= -2.3) {
-          const atOpenBedDoor = doorsOpen.bedroom && z >= -2.72 && z <= -1.86;
+        if (z < bedroom.maxZ + r && z > bedroom.minZ - r && x < bedroom.maxX + r && prevX >= bedroom.maxX) {
+          const atOpenBedDoor =
+            doorsOpen.bedroom &&
+            z >= bedroom.doorZ - bedroom.doorHalf &&
+            z <= bedroom.doorZ + bedroom.doorHalf;
           if (!atOpenBedDoor) {
-            x = Math.max(-2.3 + r, x);
+            x = Math.max(bedroom.maxX + r, x);
           }
         }
 
         // Prevent entering Kitchen from Living Hall unless its door is open and aligned
-        if (x > 2.0 - r && x < 5.5 + r && z < -0.5 + r) {
-          if (prevX <= 2.0 && x > 2.0 - r) {
-            x = 2.0 - r;
-          } else if (prevZ >= -0.5 && z < -0.5 + r) {
-            const atOpenKitchenDoor = doorsOpen.kitchen && x >= 2.75 && x <= 3.65;
+        if (x > kitchen.minX - r && x < kitchen.maxX + r && z < kitchen.maxZ + r) {
+          if (prevX <= kitchen.minX && x > kitchen.minX - r) {
+            x = kitchen.minX - r;
+          } else if (prevX >= kitchen.maxX && x < kitchen.maxX + r) {
+            x = kitchen.maxX + r;
+          } else if (prevZ >= kitchen.maxZ && z < kitchen.maxZ + r) {
+            const atOpenKitchenDoor =
+              doorsOpen.kitchen &&
+              x >= kitchen.doorX - kitchen.doorHalf &&
+              x <= kitchen.doorX + kitchen.doorHalf;
             if (!atOpenKitchenDoor) {
-              z = -0.5 + r;
+              z = kitchen.maxZ + r;
             }
           }
         }
@@ -799,56 +842,33 @@ export const GameScene: React.FC<GameSceneProps> = ({
       return _colOut;
     }
 
-    function updateLightingForTime(minutes: number, weather: WeatherType) {
-      const isRain = weather === 'rainy';
+    function updateLightingForTime(
+      minutes: number,
+      weather: WeatherType,
+      tElapsed: number,
+      tDelta: number
+    ) {
       const hour = minutes / 60;
 
       if (hour >= 20.5 || hour < 5.5) {
-        _skyColor.setHex(0x0f172a);
-        _sunColor.setHex(0x93c5fd);
-        sunLight.intensity = 0.45;
-        sunLight.position.set(-10, 18, -8);
-        hemiLight.intensity = 0.42;
-        _hemiSky.setHex(0x334155);
-        _hemiGround.setHex(0x1e293b);
         worldRefs.indoorLights.forEach((l) => (l.intensity = 2.6));
       } else if (hour >= 5.5 && hour < 7.2) {
-        _skyColor.setHex(isRain ? 0x64748b : 0xfdba74);
-        _sunColor.setHex(0xfb923c);
-        sunLight.intensity = isRain ? 0.75 : 1.25;
-        sunLight.position.set(22, 10, 8);
-        hemiLight.intensity = 0.65;
-        _hemiSky.setHex(0xfde68a);
-        _hemiGround.setHex(0x5c7c48);
         worldRefs.indoorLights.forEach((l) => (l.intensity = 1.25));
       } else if (hour >= 17.5 && hour < 20.5) {
-        _skyColor.setHex(isRain ? 0x475569 : 0xf97316);
-        _sunColor.setHex(0xfb7185);
-        sunLight.intensity = isRain ? 0.7 : 1.2;
-        sunLight.position.set(-20, 9, 10);
-        hemiLight.intensity = 0.58;
-        _hemiSky.setHex(0xfda4af);
-        _hemiGround.setHex(0x4d5e3c);
         worldRefs.indoorLights.forEach((l) => (l.intensity = 1.9));
       } else {
-        _skyColor.setHex(isRain ? 0x64748b : 0x7dd3fc);
-        _sunColor.setHex(isRain ? 0xcbd5e1 : 0xfff4d6);
-        sunLight.intensity = isRain ? 0.85 : 1.5;
-        sunLight.position.set(14, 24, 14);
-        hemiLight.intensity = isRain ? 0.58 : 0.76;
-        _hemiSky.setHex(isRain ? 0x94a3b8 : 0xbbe8ff);
-        _hemiGround.setHex(0x5c7c48);
         worldRefs.indoorLights.forEach((l) => (l.intensity = 1.0));
       }
 
-      _fogColor.copy(_skyColor);
-      (scene.background as THREE.Color).lerp(_skyColor, 0.08);
+      skyAtmosphere.update(minutes, weather, tElapsed, tDelta, sunLight, hemiLight);
+
+      (scene.background as THREE.Color).lerp(skyAtmosphere.skyColorOut, 0.08);
       if (scene.fog instanceof THREE.Fog) {
-        scene.fog.color.lerp(_fogColor, 0.08);
+        scene.fog.color.lerp(skyAtmosphere.skyColorOut, 0.08);
       }
-      sunLight.color.lerp(_sunColor, 0.08);
-      hemiLight.color.lerp(_hemiSky, 0.08);
-      hemiLight.groundColor.lerp(_hemiGround, 0.08);
+      sunLight.color.lerp(skyAtmosphere.sunLightColorOut, 0.08);
+      hemiLight.color.lerp(skyAtmosphere.hemiSkyOut, 0.08);
+      hemiLight.groundColor.lerp(skyAtmosphere.hemiGroundOut, 0.08);
     }
 
     function afterDraw(cb: () => void) {
@@ -916,14 +936,16 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       worldRefs.ceilingFan.rotation.y += delta * 2.4;
 
-      // Update Real-Time Analog & Digital Wall Clocks cleanly from live system time
+      // Update Real-Time Analog (if mounted) or Digital LED Wall Clock cleanly from live system time
       const liveWallDate = new Date();
-      const secFloat = liveWallDate.getSeconds() + liveWallDate.getMilliseconds() / 1000;
-      const minFloat = liveWallDate.getMinutes() + secFloat / 60;
-      const hrFloat = (liveWallDate.getHours() % 12) + minFloat / 60;
-      worldRefs.clockHourPivot.rotation.z = -(hrFloat / 12) * Math.PI * 2;
-      worldRefs.clockMinutePivot.rotation.z = -(minFloat / 60) * Math.PI * 2;
-      worldRefs.clockSecondPivot.rotation.z = -(secFloat / 60) * Math.PI * 2;
+      if (worldRefs.clockHourPivot && worldRefs.clockMinutePivot && worldRefs.clockSecondPivot) {
+        const secFloat = liveWallDate.getSeconds() + liveWallDate.getMilliseconds() / 1000;
+        const minFloat = liveWallDate.getMinutes() + secFloat / 60;
+        const hrFloat = (liveWallDate.getHours() % 12) + minFloat / 60;
+        worldRefs.clockHourPivot.rotation.z = -(hrFloat / 12) * Math.PI * 2;
+        worldRefs.clockMinutePivot.rotation.z = -(minFloat / 60) * Math.PI * 2;
+        worldRefs.clockSecondPivot.rotation.z = -(secFloat / 60) * Math.PI * 2;
+      }
       worldRefs.updateDigitalClock(liveWallDate);
 
       // Maintain 60fps continuous clock interpolation so car motion & lighting glide smoothly
@@ -954,18 +976,18 @@ export const GameScene: React.FC<GameSceneProps> = ({
             // Auto-close bathroom door right behind Purnima after entering!
             doorsOpen.bathroom = false;
             doorAngles.bathroom = -1.42;
-            pPos.x = -3.45;
-            pPos.z = 1.68;
+            pPos.x = -4.25;
+            pPos.z = 1.8;
             pPos.yaw = -Math.PI / 2;
           } else {
             doorsOpen[cmd.room] = true;
             if (cmd.room === 'kitchen') {
-              pPos.x = 3.2;
-              pPos.z = -1.05;
+              pPos.x = 4.2;
+              pPos.z = -1.15;
               pPos.yaw = Math.PI;
             } else if (cmd.room === 'bedroom') {
-              pPos.x = -2.72;
-              pPos.z = -2.15;
+              pPos.x = -3.72;
+              pPos.z = -3.0;
               pPos.yaw = -Math.PI / 2;
             }
           }
@@ -975,16 +997,16 @@ export const GameScene: React.FC<GameSceneProps> = ({
         } else if (cmd.type === 'exit_room') {
           doorsOpen[cmd.room] = false;
           if (cmd.room === 'bathroom') {
-            pPos.x = -1.7;
-            pPos.z = 1.65;
+            pPos.x = -2.6;
+            pPos.z = 1.8;
             pPos.yaw = Math.PI / 2;
           } else if (cmd.room === 'kitchen') {
-            pPos.x = 3.2;
-            pPos.z = 0.15;
+            pPos.x = 4.2;
+            pPos.z = 0.05;
             pPos.yaw = 0;
           } else if (cmd.room === 'bedroom') {
-            pPos.x = -1.7;
-            pPos.z = -2.3;
+            pPos.x = -2.6;
+            pPos.z = -3.0;
             pPos.yaw = Math.PI / 2;
           }
         }
@@ -1019,6 +1041,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
         isOfficeWorkChore;
 
       // 1. Movement Input
+      const joySens = gs.settings.joystickSensitivity ?? 1;
+      const usingJoystick = joystickRef.current.active && !(keys['KeyW'] || keys['ArrowUp'] || keys['KeyS'] || keys['ArrowDown'] || keys['KeyA'] || keys['ArrowLeft'] || keys['KeyD'] || keys['ArrowRight']);
       let moveX = joystickRef.current.active ? joystickRef.current.dx : 0;
       let moveZ = joystickRef.current.active ? joystickRef.current.dy : 0;
 
@@ -1034,19 +1058,19 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       if (isBrushingOrWashing) {
         doorsOpen.bathroom = false;
-        nextX = THREE.MathUtils.damp(pPos.x, -4.3, 8, delta);
-        nextZ = THREE.MathUtils.damp(pPos.z, 1.75, 8, delta);
+        nextX = THREE.MathUtils.damp(pPos.x, -5.9, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, 1.85, 8, delta);
         pPos.yaw = -Math.PI / 2;
       } else if (isKitchenSinkChore) {
         doorsOpen.kitchen = true;
-        nextX = THREE.MathUtils.damp(pPos.x, 2.65, 8, delta);
-        nextZ = THREE.MathUtils.damp(pPos.z, -2.84, 8, delta);
+        nextX = THREE.MathUtils.damp(pPos.x, 3.73, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, -4.08, 8, delta);
         pPos.yaw = Math.PI;
       } else if (isKitchenStoveChore) {
         doorsOpen.kitchen = true;
-        const targetX = liveChoreKindRef.current === 'pack_tiffin' ? 3.45 : 3.88;
+        const targetX = liveChoreKindRef.current === 'pack_tiffin' ? 4.48 : 4.95;
         nextX = THREE.MathUtils.damp(pPos.x, targetX, 8, delta);
-        nextZ = THREE.MathUtils.damp(pPos.z, -2.84, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, -4.08, 8, delta);
         pPos.yaw = Math.PI;
       } else if (isWashClothesChore) {
         doorsOpen.bathroom = false;
@@ -1054,25 +1078,25 @@ export const GameScene: React.FC<GameSceneProps> = ({
         doorsOpen.bedroom = false;
         nextX = THREE.MathUtils.damp(
           pPos.x,
-          liveStepCountRef.current === 1 ? -1.46 : -1.25,
+          liveStepCountRef.current === 1 ? -2.76 : -2.55,
           8,
           delta
         );
-        nextZ = THREE.MathUtils.damp(pPos.z, 2.02, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, 2.75, 8, delta);
         pPos.yaw = 0;
       } else if (isFoldClothesChore) {
         doorsOpen.bathroom = false;
         doorsOpen.kitchen = false;
         doorsOpen.bedroom = false;
-        nextX = THREE.MathUtils.damp(pPos.x, -0.56, 8, delta);
-        nextZ = THREE.MathUtils.damp(pPos.z, 2.02, 8, delta);
-        pPos.yaw = 0.3;
+        nextX = THREE.MathUtils.damp(pPos.x, -1.39, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, 2.75, 8, delta);
+        pPos.yaw = 0.25;
       } else if (isTikTokChore) {
         doorsOpen.bathroom = false;
         doorsOpen.kitchen = false;
         doorsOpen.bedroom = false;
-        nextX = THREE.MathUtils.damp(pPos.x, 1.35, 8, delta);
-        nextZ = THREE.MathUtils.damp(pPos.z, 1.48, 8, delta);
+        nextX = THREE.MathUtils.damp(pPos.x, 2.15, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, 2.45, 8, delta);
         pPos.yaw = 0;
       } else if (isVacuumChore) {
         doorsOpen.bathroom = false;
@@ -1087,22 +1111,22 @@ export const GameScene: React.FC<GameSceneProps> = ({
         doorsOpen.bathroom = false;
         doorsOpen.kitchen = false;
         doorsOpen.bedroom = false;
-        nextX = THREE.MathUtils.damp(pPos.x, 4.46, 8, delta);
-        nextZ = THREE.MathUtils.damp(pPos.z, 1.35, 8, delta);
+        nextX = THREE.MathUtils.damp(pPos.x, 5.8, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, 1.85, 8, delta);
         pPos.yaw = -Math.PI / 2;
       } else if (isWatchTVChore) {
         doorsOpen.bathroom = false;
         doorsOpen.kitchen = false;
         doorsOpen.bedroom = false;
-        nextX = THREE.MathUtils.damp(pPos.x, -0.62, 8, delta);
-        nextZ = THREE.MathUtils.damp(pPos.z, -1.2, 8, delta);
+        nextX = THREE.MathUtils.damp(pPos.x, -0.58, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, -1.95, 8, delta);
         pPos.yaw = Math.PI;
       } else if (isFeedFishChore) {
         doorsOpen.bathroom = false;
         doorsOpen.kitchen = false;
         doorsOpen.bedroom = false;
-        nextX = THREE.MathUtils.damp(pPos.x, -1.45, 8, delta);
-        nextZ = THREE.MathUtils.damp(pPos.z, -2.84, 8, delta);
+        nextX = THREE.MathUtils.damp(pPos.x, -2.35, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, -3.92, 8, delta);
         pPos.yaw = Math.PI;
       } else if (hasManualInput) {
         autoWalkTargetRef.current = null;
@@ -1116,7 +1140,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
         const worldDX = nx * cosY + nz * sinY;
         const worldDZ = -nx * sinY + nz * cosY;
 
-        const walkSpeed = speedMag > 0.75 ? 4.5 : 3.2;
+        const baseWalkSpeed = speedMag > 0.75 ? 4.5 : 3.2;
+        const walkSpeed = baseWalkSpeed * (usingJoystick ? joySens : 1);
         nextX += worldDX * walkSpeed * delta;
         nextZ += worldDZ * walkSpeed * delta;
 
@@ -1191,10 +1216,10 @@ export const GameScene: React.FC<GameSceneProps> = ({
           const targetEnclosedRoom = goal.targetRoom;
           const doorPos =
             targetEnclosedRoom === 'bathroom'
-              ? { x: -1.85, z: 1.65 }
+              ? { x: -2.72, z: 1.8 }
               : targetEnclosedRoom === 'kitchen'
-                ? { x: 3.2, z: -0.05 }
-                : { x: -1.85, z: -2.3 };
+                ? { x: 4.2, z: -0.12 }
+                : { x: -2.72, z: -3.0 };
           const dxD = doorPos.x - pPos.x;
           const dzD = doorPos.z - pPos.z;
           const distD = Math.hypot(dxD, dzD);
@@ -1227,20 +1252,27 @@ export const GameScene: React.FC<GameSceneProps> = ({
         }
       }
 
-      // Apply world bounds, strict door-only room wall collisions, & solid furniture/shop/office AABBs
+      // Apply neighborhood world bounds, door-only room wall collisions, furniture & enterable neighbor house collisions
       const prevPlayerZ = pPos.z;
-      nextX = THREE.MathUtils.clamp(nextX, -21.5, 23.2);
-      nextZ = THREE.MathUtils.clamp(nextZ, -11.5, 15.6);
+      nextX = THREE.MathUtils.clamp(nextX, -38.5, 39.5);
+      nextZ = THREE.MathUtils.clamp(nextZ, -12.5, 28.5);
       if (!isLiveChore) {
         const wallPass1 = applyRoomWallCollisions(pPos.x, pPos.z, nextX, nextZ);
         const furnPass = resolveObstacleCollisions(wallPass1.x, wallPass1.z);
         const wallPass2 = applyRoomWallCollisions(pPos.x, pPos.z, furnPass.x, furnPass.z);
+        const neighPass = applyNeighborHouseCollisions(
+          pPos.x,
+          pPos.z,
+          wallPass2.x,
+          wallPass2.z,
+          worldRefs.neighborHouses
+        );
 
         // If auto-walk is blocked head-on by furniture (e.g. dining table or kitchen island), steer laterally
         if (
           !hasManualInput &&
           autoWalkTargetRef.current &&
-          Math.hypot(wallPass2.x - pPos.x, wallPass2.z - pPos.z) < 0.8 * delta
+          Math.hypot(neighPass.x - pPos.x, neighPass.z - pPos.z) < 0.8 * delta
         ) {
           const g = autoWalkTargetRef.current;
           const dirAng = Math.atan2(g.x - pPos.x, g.z - pPos.z);
@@ -1249,11 +1281,18 @@ export const GameScene: React.FC<GameSceneProps> = ({
           const sw1 = applyRoomWallCollisions(pPos.x, pPos.z, sideX, sideZ);
           const sf = resolveObstacleCollisions(sw1.x, sw1.z);
           const sw2 = applyRoomWallCollisions(pPos.x, pPos.z, sf.x, sf.z);
-          pPos.x = sw2.x;
-          pPos.z = sw2.z;
+          const sn = applyNeighborHouseCollisions(
+            pPos.x,
+            pPos.z,
+            sw2.x,
+            sw2.z,
+            worldRefs.neighborHouses
+          );
+          pPos.x = sn.x;
+          pPos.z = sn.z;
         } else {
-          pPos.x = wallPass2.x;
-          pPos.z = wallPass2.z;
+          pPos.x = neighPass.x;
+          pPos.z = neighPass.z;
         }
       } else {
         pPos.x = nextX;
@@ -1289,7 +1328,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
         roomCallbackRef.current(currentRoom, { ...doorsOpen });
       }
 
-      const baseFloorY = getSurfaceFloorY(pPos.x, pPos.z, worldRefs.bounds);
+      const baseFloorY = getSurfaceFloorY(
+        pPos.x,
+        pPos.z,
+        worldRefs.bounds,
+        worldRefs.neighborHouses
+      );
 
       if (jumpTriggerRef.current && pPos.y <= baseFloorY + 0.02) {
         jumpVel = 5.4;
@@ -1327,30 +1371,30 @@ export const GameScene: React.FC<GameSceneProps> = ({
       if (mins >= 360 && mins < 390) {
         // 6:00 AM - 6:30 AM: Wake up next to bed in bedroom
         setUmeshOutfit(umesh, 'sleepwear');
-        uGoalX = -2.95;
-        uGoalZ = -2.45;
+        uGoalX = -4.1;
+        uGoalZ = -3.55;
         uIdleYaw = Math.PI * 0.45;
         umeshMode = mins >= 375 ? 'getReady' : 'idle';
       } else if (mins >= 390 && mins < 440) {
         // 6:30 AM - 7:20 AM: Change into office outfit & get ready near daraz
         setUmeshOutfit(umesh, mins >= 408 ? 'office' : 'sleepwear');
-        uGoalX = -3.1;
-        uGoalZ = -1.95;
+        uGoalX = -4.2;
+        uGoalZ = -2.1;
         uIdleYaw = Math.PI * 0.5;
         umeshMode = 'getReady';
       } else if (mins >= 440 && mins < 490) {
         // 7:20 AM - 8:10 AM: Sit & eat breakfast at dining table
         setUmeshOutfit(umesh, 'office');
-        uGoalX = 2.45;
-        uGoalZ = 1.35;
+        uGoalX = 3.68;
+        uGoalZ = 1.85;
         uIdleYaw = Math.PI / 2;
         umeshMode = 'eat';
       } else if (mins >= 490 && mins < 535) {
         // 8:10 AM - 8:55 AM: Go to kitchen to take lunchbox (tiffin) & briefcase
         setUmeshOutfit(umesh, 'office');
         if (mins < 514) {
-          uGoalX = 3.1;
-          uGoalZ = -2.5;
+          uGoalX = 4.3;
+          uGoalZ = -3.7;
           uIdleYaw = Math.PI;
           showBriefcase = true;
           showTiffin = mins >= 504;
@@ -1398,12 +1442,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
           }
           showBriefcase = true;
           uGoalX = 18.5;
-          uGoalZ = 3.85;
+          uGoalZ = 3.96;
           uIdleYaw = 0;
           umeshMode = 'idle';
         } else if (mins < 1074) {
           uGoalX = 18.5;
-          uGoalZ = 3.85;
+          uGoalZ = 3.96;
           uIdleYaw = 0;
           umeshMode = 'work';
         } else {
@@ -1448,15 +1492,15 @@ export const GameScene: React.FC<GameSceneProps> = ({
       } else if (mins >= 1140 && mins < 1200) {
         // 7:00 PM - 8:00 PM: Eat evening dinner at dining table
         setUmeshOutfit(umesh, 'office');
-        uGoalX = 2.45;
-        uGoalZ = 1.35;
+        uGoalX = 3.68;
+        uGoalZ = 1.85;
         uIdleYaw = Math.PI / 2;
         umeshMode = 'eat';
       } else if (mins >= 1200 && mins < 1280) {
         // 8:00 PM - 9:20 PM: Change into comfy clothes & watch TV on sofa
         setUmeshOutfit(umesh, 'sleepwear');
-        uGoalX = 0.35;
-        uGoalZ = -1.2;
+        uGoalX = 0.38;
+        uGoalZ = -1.95;
         uIdleYaw = Math.PI;
         umeshMode = 'watchTV';
       } else if (mins >= 1280 && mins < 1320) {
@@ -1465,10 +1509,10 @@ export const GameScene: React.FC<GameSceneProps> = ({
         showCash = !gs.umesh.gaveMoneyToday || mins < 1304;
         const pRoom = detectRoom(pPos.x, pPos.z, worldRefs.bounds);
         if (pRoom === 'bathroom') {
-          uGoalX = -1.55;
-          uGoalZ = 1.65;
+          uGoalX = -2.45;
+          uGoalZ = 1.8;
         } else if (pRoom === 'living' || pRoom === 'outdoor') {
-          uGoalX = THREE.MathUtils.clamp(pPos.x, -2.0, 4.8);
+          uGoalX = THREE.MathUtils.clamp(pPos.x, -2.6, 6.0);
           uGoalZ = pPos.z > 2.4 ? pPos.z - 0.92 : pPos.z + 0.92;
         } else {
           uGoalX = pPos.x;
@@ -1479,8 +1523,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       } else {
         // 10:00 PM - 6:00 AM: Walk into bedroom & sleep in bed
         setUmeshOutfit(umesh, 'sleepwear');
-        uGoalX = -4.35;
-        uGoalZ = -3.02;
+        uGoalX = -5.8;
+        uGoalZ = -4.22;
         uIdleYaw = 0;
         const distBed = Math.hypot(uGoalX - uPos.x, uGoalZ - uPos.z);
         if (distBed < 0.45) {
@@ -1501,11 +1545,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
         carSpeed = 0;
         umeshVisible = true;
         uPos.x = 18.5;
-        uPos.z = 3.85;
+        uPos.z = 3.96;
         uPos.y = 0.14;
         uPos.yaw = 0;
         uGoalX = 18.5;
-        uGoalZ = 3.85;
+        uGoalZ = 3.96;
         uIdleYaw = 0;
         umeshMode = 'work';
         showBriefcase = false;
@@ -1517,14 +1561,14 @@ export const GameScene: React.FC<GameSceneProps> = ({
       if (gs.umesh.location === 'home' && !isOfficeWorkChore) {
         if (isEatChore) {
           umeshVisible = true;
-          uGoalX = 2.45;
-          uGoalZ = 1.35;
+          uGoalX = 3.68;
+          uGoalZ = 1.85;
           uIdleYaw = Math.PI / 2;
           umeshMode = 'eat';
         } else if (isWatchTVChore) {
           umeshVisible = true;
-          uGoalX = 0.34;
-          uGoalZ = -1.2;
+          uGoalX = 0.38;
+          uGoalZ = -1.95;
           uIdleYaw = Math.PI;
           umeshMode = 'watchTV';
         }
@@ -1615,19 +1659,19 @@ export const GameScene: React.FC<GameSceneProps> = ({
       }
 
       // Animate All 4 Hinged Doors (opening for both Purnima AND Umesh!) + Room Roof & Mirror Visibility
-      const uNearBedDoor = umeshVisible && Math.hypot(uPos.x - -2.3, uPos.z - -2.3) < 1.35;
-      const uNearKitchenDoor = umeshVisible && Math.hypot(uPos.x - 3.2, uPos.z - -0.5) < 1.35;
+      const uNearBedDoor = umeshVisible && Math.hypot(uPos.x - -3.2, uPos.z - -3.0) < 1.35;
+      const uNearKitchenDoor = umeshVisible && Math.hypot(uPos.x - 4.2, uPos.z - -0.6) < 1.35;
       const uNearFrontDoor = umeshVisible && Math.hypot(uPos.x - 0, uPos.z - worldRefs.bounds.maxZ) < 1.5;
 
       // Bathroom door automatically closes once Purnima is inside, opening briefly when walking through doorway
       const atBathExit =
         currentRoom === 'bathroom' &&
         !isBrushingOrWashing &&
-        Math.hypot(pPos.x - -2.3, pPos.z - 1.65) < 0.72;
+        Math.hypot(pPos.x - -3.2, pPos.z - 1.8) < 0.72;
       const approachingBathOutside =
         currentRoom === 'living' &&
         doorsOpen.bathroom &&
-        Math.hypot(pPos.x - -2.3, pPos.z - 1.65) < 1.35;
+        Math.hypot(pPos.x - -3.2, pPos.z - 1.8) < 1.35;
 
       doorAngles.bathroom = THREE.MathUtils.damp(
         doorAngles.bathroom,
@@ -1681,7 +1725,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       worldRefs.drivewayGateRightPivot.rotation.y = -doorAngles.drivewayGate;
 
       const nearDaraz =
-        currentRoom === 'bedroom' && Math.hypot(pPos.x - -4.28, pPos.z - -1.42) < 1.05;
+        currentRoom === 'bedroom' && Math.hypot(pPos.x - -5.4, pPos.z - -1.78) < 1.05;
       const shouldOpenDaraz = wardrobeOpenRef.current || nearDaraz;
       doorAngles.wardrobe = THREE.MathUtils.damp(
         doorAngles.wardrobe,
@@ -1692,15 +1736,22 @@ export const GameScene: React.FC<GameSceneProps> = ({
       worldRefs.wardrobeLeftPivot.rotation.y = doorAngles.wardrobe;
       worldRefs.wardrobeRightPivot.rotation.y = -doorAngles.wardrobe;
 
+      // Full realistic house exterior when outside; hidden automatically when inside so all rooms stay clear!
+      const isLiveIndoorChore = isLiveChore && !isOfficeWorkChore;
+      const showFullHouseExterior =
+        currentRoom === 'outdoor' && !isLiveIndoorChore && !wardrobeOpenRef.current;
+      worldRefs.houseExteriorGroup.visible = showFullHouseExterior;
+
       // Closed rooms show roof cover until she opens door / enters room!
-      worldRefs.bathroomRoof.visible = !(doorsOpen.bathroom || currentRoom === 'bathroom' || isBrushingOrWashing);
-      worldRefs.kitchenRoof.visible = !(
-        doorsOpen.kitchen ||
-        currentRoom === 'kitchen' ||
-        isKitchenSinkChore ||
-        isKitchenStoveChore
-      );
-      worldRefs.bedroomRoof.visible = !(doorsOpen.bedroom || currentRoom === 'bedroom' || wardrobeOpenRef.current);
+      worldRefs.bathroomRoof.visible =
+        !showFullHouseExterior &&
+        !(doorsOpen.bathroom || currentRoom === 'bathroom' || isBrushingOrWashing);
+      worldRefs.kitchenRoof.visible =
+        !showFullHouseExterior &&
+        !(doorsOpen.kitchen || currentRoom === 'kitchen' || isKitchenSinkChore || isKitchenStoveChore);
+      worldRefs.bedroomRoof.visible =
+        !showFullHouseExterior &&
+        !(doorsOpen.bedroom || currentRoom === 'bedroom' || wardrobeOpenRef.current);
 
       // Cutaway foreground walls ONLY when viewing inside that specific room so everything inside fits cleanly!
       worldRefs.bathroomCutaway.visible = currentRoom !== 'bathroom' && !isBrushingOrWashing;
@@ -1713,6 +1764,47 @@ export const GameScene: React.FC<GameSceneProps> = ({
       worldRefs.bathroomMirror.visible = currentRoom === 'bathroom' || isBrushingOrWashing;
       worldRefs.bathroomFaucetWater.visible =
         actionRef.current === 'brush' || actionRef.current === 'washFace';
+
+      // Neighbor Houses: hide roof/exterior & interior cutaways when inside, animate doors & neighbor NPCs!
+      const activeNeighbor = detectActiveNeighborHouse(
+        pPos.x,
+        pPos.z,
+        worldRefs.neighborHouses
+      );
+      for (let ni = 0; ni < worldRefs.neighborHouses.length; ni++) {
+        const nRig = worldRefs.neighborHouses[ni];
+        const isHere = activeNeighbor?.rig === nRig;
+        nRig.exteriorGroup.visible = !isHere;
+        nRig.cutawayGroup.visible = !isHere;
+        if (!isHere) {
+          nRig.northWall.visible = true;
+          nRig.westWall.visible = true;
+          nRig.eastWall.visible = true;
+        }
+
+        const distDoor = Math.hypot(
+          pPos.x - nRig.frontDoorWorldX,
+          pPos.z - nRig.frontDoorWorldZ
+        );
+        const nearInsideFront = isHere && distDoor < 2.2;
+        nRig.doorAngle = THREE.MathUtils.damp(
+          nRig.doorAngle,
+          distDoor < 1.95 || nearInsideFront ? -1.45 : 0,
+          7,
+          delta
+        );
+        nRig.doorPivot.rotation.y = nRig.doorAngle;
+
+        const distNpc = Math.hypot(pPos.x - nRig.npcWorldX, pPos.z - nRig.npcWorldZ);
+        nRig.npcHead.rotation.y =
+          distNpc < 4.5
+            ? Math.sin(elapsed * 2.2 + ni) * 0.25
+            : Math.sin(elapsed * 1.1 + ni * 1.7) * 0.14;
+        nRig.npcRightArm.rotation.z =
+          distNpc < 3.6
+            ? -2.35 + Math.sin(elapsed * 6.5 + ni) * 0.28
+            : Math.sin(elapsed * 1.8 + ni) * 0.08 - 0.1;
+      }
 
       // Live Kitchen Sink, Stove Food/Flames/Tiffin, Washing Machine Spin, Vacuum Suction & TikTok VFX
       const step = liveStepCountRef.current;
@@ -1939,12 +2031,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
         );
       }
       if (worldRefs.cat) {
-        const cx = -0.9 + Math.sin(elapsed * 0.55) * 1.1;
-        const cz = -0.2 + Math.cos(elapsed * 0.42) * 0.8;
+        const cx = -1.2 + Math.sin(elapsed * 0.55) * 0.85;
+        const cz = 0.2 + Math.cos(elapsed * 0.42) * 0.7;
         worldRefs.cat.group.position.set(cx, 0.14, cz);
         worldRefs.cat.group.rotation.y = Math.atan2(
-          Math.cos(elapsed * 0.55) * 1.1,
-          -Math.sin(elapsed * 0.42) * 0.8
+          Math.cos(elapsed * 0.55) * 0.85,
+          -Math.sin(elapsed * 0.42) * 0.7
         );
         worldRefs.cat.tail.rotation.z = Math.sin(elapsed * 4) * 0.3;
       }
@@ -1963,9 +2055,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
         z: smoothCarPos.z,
       });
 
-      // 4. Weather & Day/Night Lighting
+      // 4. Weather & Day/Night Lighting + Natural Sky/Clouds/Sun/Moon
       const weather = computeWeatherFromState(mins, gs.weatherMode);
-      updateLightingForTime(mins, weather);
+      updateLightingForTime(mins, weather, elapsed, delta);
 
       rainPoints.visible = weather === 'rainy';
       if (rainPoints.visible) {
@@ -1978,7 +2070,47 @@ export const GameScene: React.FC<GameSceneProps> = ({
         posAttr.needsUpdate = true;
       }
 
-      // 5. Proximity Station Check for Current Room
+      // 4b. Realistic Rainfall + Spatial Vehicle Traffic Sounds (Car, Motorbike & Scooter)
+      let closestCarDist = Infinity;
+      let closestCarSpeed = 0;
+      let closestBikeDist = Infinity;
+      let closestBikeSpeed = 0;
+      for (let vi = 0; vi < worldRefs.outdoor.vehicles.length; vi++) {
+        const v = worldRefs.outdoor.vehicles[vi];
+        const d = Math.hypot(v.x - pPos.x, v.laneZ - pPos.z);
+        if (v.kind === 'car') {
+          if (d < closestCarDist) {
+            closestCarDist = d;
+            closestCarSpeed = v.speed;
+          }
+        } else if (d < closestBikeDist) {
+          closestBikeDist = d;
+          closestBikeSpeed = v.speed;
+        }
+      }
+      if (isDrivingCar) {
+        const dHomeCar = Math.hypot(smoothCarPos.x - pPos.x, smoothCarPos.z - pPos.z);
+        if (dHomeCar < closestCarDist) {
+          closestCarDist = dHomeCar;
+          closestCarSpeed = Math.max(4, carSpeed);
+        }
+      }
+      const carProximity =
+        closestCarDist < 22 ? THREE.MathUtils.clamp(1 - closestCarDist / 22, 0, 1) : 0;
+      const bikeProximity =
+        closestBikeDist < 20 ? THREE.MathUtils.clamp(1 - closestBikeDist / 20, 0, 1) : 0;
+      const inAnyIndoors = currentRoom !== 'outdoor' || Boolean(activeNeighbor);
+      sound.updateAmbient({
+        raining: weather === 'rainy',
+        outdoorFactor: inAnyIndoors ? 0.35 : 1.0,
+        carProximity,
+        carSpeed: closestCarSpeed,
+        bikeProximity,
+        bikeSpeed: closestBikeSpeed,
+        isPaused: Boolean(pausedRef.current),
+      });
+
+      // 5. Proximity Station Check for Current Room + AI Talk Stations (Umesh & Neighbors)
       const stations = getInteractiveStations(
         gs.level,
         gs.ownedItems,
@@ -1986,6 +2118,27 @@ export const GameScene: React.FC<GameSceneProps> = ({
         currentRoom,
         doorsOpen
       );
+      if (umeshVisible && !isDrivingCar) {
+        stations.push({
+          id: 'talk_umesh',
+          label: 'Umesh',
+          actionLabel: 'Talk (AI Voice)',
+          x: uPos.x,
+          z: uPos.z,
+          radius: 2.25,
+        });
+      }
+      for (let ni = 0; ni < worldRefs.neighborHouses.length; ni++) {
+        const nRig = worldRefs.neighborHouses[ni];
+        stations.push({
+          id: `talk_${nRig.spec.id}` as StationId,
+          label: `${nRig.spec.npcName} (${nRig.spec.houseTitle})`,
+          actionLabel: `Talk to ${nRig.spec.npcName}`,
+          x: nRig.npcWorldX,
+          z: nRig.npcWorldZ,
+          radius: 2.35,
+        });
+      }
       let closest: InteractiveStation | null = null;
       let bestDist = Infinity;
       for (const st of stations) {
@@ -2046,53 +2199,53 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       if (isLiveChore) {
         if (isApplyingPaste) {
-          _lookTarget.set(-4.6, 1.06, 1.74);
+          _lookTarget.set(-6.08, 1.06, 1.85);
           _camGoal.set(
             _lookTarget.x + 1.42 * pull,
             _lookTarget.y + 0.36 * pull,
             _lookTarget.z + 0.72 * pull
           );
         } else if (isBrushingOrWashing) {
-          _lookTarget.set(-4.85, 1.14, 1.72);
+          _lookTarget.set(-6.32, 1.14, 1.84);
           _camGoal.set(
             _lookTarget.x + 1.84 * pull,
             _lookTarget.y + 0.34 * pull,
             _lookTarget.z + 0.84 * pull
           );
         } else if (isKitchenSinkChore) {
-          _lookTarget.set(2.55, 1.06, -3.35);
+          _lookTarget.set(3.73, 1.06, -4.78);
           _camGoal.set(
-            2.55 + (isPortrait ? 0.95 * pull : 1.35),
+            3.73 + (isPortrait ? 0.95 * pull : 1.35),
             1.74 + 0.25 * pull,
-            -1.68 + 0.28 * pull
+            -2.95 + 0.28 * pull
           );
         } else if (isKitchenStoveChore) {
-          _lookTarget.set(3.72, 1.1, -3.35);
+          _lookTarget.set(4.82, 1.1, -4.78);
           _camGoal.set(
-            3.72 - (isPortrait ? 0.92 * pull : 1.32),
+            4.82 - (isPortrait ? 0.92 * pull : 1.32),
             1.74 + 0.25 * pull,
-            -1.68 + 0.28 * pull
+            -2.95 + 0.28 * pull
           );
         } else if (isWashClothesChore) {
-          _lookTarget.set(-1.12, 0.74, 2.46);
+          _lookTarget.set(-2.42, 0.74, 3.16);
           _camGoal.set(
-            isPortrait ? -0.58 : -1.15 + 1.18,
+            isPortrait ? -1.88 : -1.27,
             1.56 + 0.28 * pull,
-            isPortrait ? 0.56 - 0.24 * pull : 0.95
+            isPortrait ? 1.26 - 0.24 * pull : 1.65
           );
         } else if (isFoldClothesChore) {
-          _lookTarget.set(-0.34, 0.7, 2.48);
+          _lookTarget.set(-1.39, 0.7, 3.18);
           _camGoal.set(
-            isPortrait ? 0.15 : -0.32 + 1.08,
+            isPortrait ? -0.95 : -0.35,
             1.58 + 0.25 * pull,
-            isPortrait ? 0.58 - 0.22 * pull : 0.98
+            isPortrait ? 1.28 - 0.22 * pull : 1.68
           );
         } else if (isTikTokChore) {
-          _lookTarget.set(1.35, 0.98, 1.56);
+          _lookTarget.set(2.15, 0.98, 2.52);
           _camGoal.set(
-            1.35 + (isPortrait ? 0.42 * pull : 0.88),
+            2.15 + (isPortrait ? 0.42 * pull : 0.88),
             1.46 + 0.26 * pull,
-            Math.min(3.45, 2.84 + 0.42 * pull)
+            Math.min(4.1, 3.72 + 0.42 * pull)
           );
         } else if (isVacuumChore) {
           _lookTarget.set(pPos.x, 0.62, pPos.z + 0.48);
@@ -2102,32 +2255,32 @@ export const GameScene: React.FC<GameSceneProps> = ({
             pPos.z + 1.98 * pull
           );
         } else if (isEatChore) {
-          _lookTarget.set(3.45, 0.88, 1.32);
+          _lookTarget.set(4.75, 0.88, 1.82);
           if (isPortrait) {
-            _camGoal.set(3.45, 2.55 + 0.28 * pull, 4.45 + 0.35 * pull);
+            _camGoal.set(4.75, 2.55 + 0.28 * pull, 4.95 + 0.35 * pull);
           } else {
-            _camGoal.set(3.45 - 0.68, 1.88, 3.12);
+            _camGoal.set(4.05, 1.88, 3.62);
           }
         } else if (isFeedFishChore) {
-          _lookTarget.set(-1.45, 1.06, -3.28);
+          _lookTarget.set(-2.35, 1.06, -4.48);
           if (isPortrait) {
-            _camGoal.set(-0.35 + 0.25 * pull, 1.72 + 0.2 * pull, -1.52 + 0.38 * pull);
+            _camGoal.set(-1.25 + 0.25 * pull, 1.72 + 0.2 * pull, -2.68 + 0.38 * pull);
           } else {
-            _camGoal.set(-0.22, 1.66, -1.78);
+            _camGoal.set(-1.12, 1.66, -2.95);
           }
         } else if (isOfficeWorkChore) {
-          _lookTarget.set(18.45, 1.0, 4.3);
+          _lookTarget.set(18.42, 0.96, 4.18);
           if (isPortrait) {
-            _camGoal.set(16.18, 1.88, 3.05);
+            _camGoal.set(16.32, 1.72, 2.95);
           } else {
-            _camGoal.set(16.25, 1.76, 3.25);
+            _camGoal.set(16.45, 1.6, 3.16);
           }
         } else {
-          _lookTarget.set(-0.2, 1.0, -2.35);
+          _lookTarget.set(-0.15, 1.0, -3.55);
           if (isPortrait) {
-            _camGoal.set(0.32, 2.25 + 0.28 * pull, 1.45 + 0.78 * pull);
+            _camGoal.set(0.35, 2.25 + 0.28 * pull, 0.65 + 0.78 * pull);
           } else {
-            _camGoal.set(1.18, 1.7, 0.05);
+            _camGoal.set(1.25, 1.72, -0.75);
           }
         }
 
@@ -2144,16 +2297,16 @@ export const GameScene: React.FC<GameSceneProps> = ({
           _lookTarget.z + (-ox * sinC + oz * cosC) * choreZoom
         );
       } else if (wardrobeOpenRef.current) {
-        _lookTarget.set(-4.15, 1.02, -0.96);
+        _lookTarget.set(-5.3, 1.02, -1.25);
         _camGoal.set(
-          -2.45 + (isPortrait ? 0.45 * pull : 0),
+          -3.7 + (isPortrait ? 0.45 * pull : 0),
           1.62 + 0.2 * pull,
-          -2.25 - 0.25 * pull
+          -2.55 - 0.25 * pull
         );
       } else if (currentRoom === 'bathroom' || currentRoom === 'kitchen' || currentRoom === 'bedroom') {
-        const roomCenterX = currentRoom === 'kitchen' ? 3.75 : -3.9;
+        const roomCenterX = currentRoom === 'kitchen' ? 4.8 : -5.2;
         const roomCenterZ =
-          currentRoom === 'bathroom' ? 1.65 : currentRoom === 'kitchen' ? -2.35 : -2.25;
+          currentRoom === 'bathroom' ? 1.8 : currentRoom === 'kitchen' ? -3.0 : -3.0;
         const roomBaseYaw = currentRoom === 'kitchen' ? -0.72 : 0.78;
         const focusPlayer = THREE.MathUtils.clamp((0.88 - camZoomSmooth) / 0.48, 0, 1);
 
@@ -2163,10 +2316,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
           THREE.MathUtils.lerp(roomCenterZ, pPos.z, focusPlayer)
         );
 
-        const roomDist =
-          (currentRoom === 'kitchen' ? 4.55 : currentRoom === 'bedroom' ? 4.45 : 4.4) *
-          mobileFit *
-          camZoomSmooth;
+        const roomDist = 4.8 * mobileFit * camZoomSmooth;
         const effectiveYaw = roomBaseYaw + camYaw;
         const effectivePitch = THREE.MathUtils.clamp(camPitch + 0.22 * (1 - focusPlayer), 0.1, 1.24);
         const horiz = roomDist * Math.cos(effectivePitch);
@@ -2197,32 +2347,44 @@ export const GameScene: React.FC<GameSceneProps> = ({
       camera.position.z = THREE.MathUtils.damp(camera.position.z, _camGoal.z, 7.5, delta);
       camera.lookAt(_lookTarget);
 
-      // Dynamic 360-degree camera-aware perimeter wall cutaways (so rotating behind any wall never obscures the view!)
+      // Dynamic 360-degree camera-aware perimeter wall cutaways (kept solid outdoors when showing full house exterior!)
       const bnd = worldRefs.bounds;
-      const camBehindNorth = camera.position.z < bnd.minZ + 0.35 && _lookTarget.z > bnd.minZ;
-      const camOutsideWest = camera.position.x < bnd.minX + 0.35 && _lookTarget.x > bnd.minX;
-      const camOutsideEast = camera.position.x > bnd.maxX - 0.35 && _lookTarget.x < bnd.maxX;
+      const camBehindNorth =
+        !showFullHouseExterior && camera.position.z < bnd.minZ + 0.35 && _lookTarget.z > bnd.minZ;
+      const camOutsideWest =
+        !showFullHouseExterior && camera.position.x < bnd.minX + 0.35 && _lookTarget.x > bnd.minX;
+      const camOutsideEast =
+        !showFullHouseExterior && camera.position.x > bnd.maxX - 0.35 && _lookTarget.x < bnd.maxX;
       worldRefs.northWall.visible = !camBehindNorth;
       worldRefs.westWall.visible = !camOutsideWest;
       worldRefs.eastWall.visible = !camOutsideEast;
 
       if (worldRefs.bathWestWall) {
-        worldRefs.bathWestWall.visible = !(currentRoom === 'bathroom' && camera.position.x < -5.25);
+        worldRefs.bathWestWall.visible = !(currentRoom === 'bathroom' && camera.position.x < -6.95);
       }
       if (worldRefs.bedWestWall) {
-        worldRefs.bedWestWall.visible = !(currentRoom === 'bedroom' && camera.position.x < -5.25);
+        worldRefs.bedWestWall.visible = !(currentRoom === 'bedroom' && camera.position.x < -6.95);
       }
       if (worldRefs.bedNorthWall) {
-        worldRefs.bedNorthWall.visible = !(currentRoom === 'bedroom' && camera.position.z < -4.0);
+        worldRefs.bedNorthWall.visible = !(currentRoom === 'bedroom' && camera.position.z < -5.2);
       }
       if (worldRefs.kitchenEastWall) {
-        worldRefs.kitchenEastWall.visible = !(currentRoom === 'kitchen' && camera.position.x > 5.25);
+        worldRefs.kitchenEastWall.visible = !(currentRoom === 'kitchen' && camera.position.x > 6.55);
       }
       if (worldRefs.kitchenNorthWall) {
-        worldRefs.kitchenNorthWall.visible = !(currentRoom === 'kitchen' && camera.position.z < -4.0);
+        worldRefs.kitchenNorthWall.visible = !(currentRoom === 'kitchen' && camera.position.z < -5.2);
       }
-      if (currentRoom === 'bathroom' && camera.position.z < -0.15) {
+      if (currentRoom === 'bathroom' && camera.position.z < -0.45) {
         worldRefs.bathNorthWall.visible = false;
+      }
+
+      // Smart 360-degree camera-aware wall cutaways inside any entered Neighbor House!
+      if (activeNeighbor) {
+        const nRig = activeNeighbor.rig;
+        const camLoc = worldToNeighborLocal(camera.position.x, camera.position.z, nRig.spec);
+        nRig.northWall.visible = !(camLoc.lz < -3.55);
+        nRig.westWall.visible = !(camLoc.lx < -5.05);
+        nRig.eastWall.visible = !(camLoc.lx > 5.05);
       }
 
       // 7. Throttled Minimap update
@@ -2256,6 +2418,15 @@ export const GameScene: React.FC<GameSceneProps> = ({
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      sound.updateAmbient({
+        raining: false,
+        outdoorFactor: 0,
+        carProximity: 0,
+        carSpeed: 0,
+        bikeProximity: 0,
+        bikeSpeed: 0,
+        isPaused: true,
+      });
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       canvasEl.removeEventListener('pointerdown', onPointerDown);
@@ -2266,6 +2437,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       window.removeEventListener('resize', onResize);
       resizeObserver?.disconnect();
       worldRefs.dispose();
+      skyAtmosphere.dispose();
       mats.dispose();
       shadowDiscMat.dispose();
       beaconGeo.dispose();

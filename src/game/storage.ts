@@ -40,7 +40,12 @@ export function loadGameState(): GameState {
         dog: { ...base.pets.dog, ...(parsed.pets?.dog ?? {}) },
       },
       cookedMeals: { ...base.cookedMeals, ...(parsed.cookedMeals ?? {}) },
-      umesh: { ...base.umesh, ...(parsed.umesh ?? {}) },
+      umesh: {
+        ...base.umesh,
+        ...(parsed.umesh ?? {}),
+        officeLevel: Math.max(1, Math.floor(Number(parsed.umesh?.officeLevel ?? base.umesh.officeLevel))),
+        officeXp: Math.max(0, Math.floor(Number(parsed.umesh?.officeXp ?? base.umesh.officeXp))),
+      },
       finances: { ...base.finances, ...(parsed.finances ?? {}) },
       settings: { ...base.settings, ...(parsed.settings ?? {}) },
       ownedItems: Array.isArray(parsed.ownedItems) ? parsed.ownedItems : base.ownedItems,

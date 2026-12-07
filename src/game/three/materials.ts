@@ -50,7 +50,8 @@ export function createMaterialLibrary(
   maxAnisotropy: number,
   isSoftwareGl: boolean
 ): ProceduralMaterialLibrary {
-  const aniso = Math.min(maxAnisotropy || 4, 8);
+  const aniso = Math.min(maxAnisotropy || 8, 16);
+  const texRes = isSoftwareGl ? 256 : 512;
   const textures: THREE.Texture[] = [];
   const materials: THREE.Material[] = [];
 
@@ -63,23 +64,39 @@ export function createMaterialLibrary(
     return m;
   };
 
-  // 1. Wood Plank Floor
+  // 1. Rich HD Warm Oak & Teak Wood Plank Floor
   const woodTex = trackTex(
     makeCanvasTexture(
-      256,
-      256,
+      texRes,
+      texRes,
       (ctx, w, h) => {
-        ctx.fillStyle = '#c98a55';
+        ctx.fillStyle = '#a86434';
         ctx.fillRect(0, 0, w, h);
-        const plankH = 32;
-        for (let y = 0; y < h; y += plankH) {
-          const shade = (y / plankH) % 2 === 0 ? '#be7e4a' : '#d2945e';
-          ctx.fillStyle = shade;
-          ctx.fillRect(0, y, w, plankH - 2);
-          ctx.fillStyle = '#8b5730';
-          ctx.fillRect(0, y + plankH - 2, w, 2);
-          const jointX = ((y * 3) % w);
-          ctx.fillRect(jointX, y, 2, plankH);
+        const plankH = h / 8;
+        for (let i = 0; i < 8; i++) {
+          const y = i * plankH;
+          const grad = ctx.createLinearGradient(0, y, w, y + plankH);
+          grad.addColorStop(0, i % 2 === 0 ? '#9c592b' : '#b56e39');
+          grad.addColorStop(0.5, i % 2 === 0 ? '#b16935' : '#c47b44');
+          grad.addColorStop(1, i % 2 === 0 ? '#945226' : '#a86230');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, y, w, plankH - 3);
+
+          // Fine wood grain streaks
+          ctx.strokeStyle = 'rgba(72, 34, 12, 0.22)';
+          ctx.lineWidth = 1.4;
+          for (let g = 0; g < 4; g++) {
+            const gy = y + 6 + g * (plankH / 4.5);
+            ctx.beginPath();
+            ctx.moveTo(0, gy);
+            ctx.bezierCurveTo(w * 0.35, gy + 3, w * 0.65, gy - 3, w, gy + 1);
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = '#5c3114';
+          ctx.fillRect(0, y + plankH - 3, w, 3);
+          const jointX = ((i * 173 + 64) % w);
+          ctx.fillRect(jointX, y, 3, plankH);
         }
       },
       4,
@@ -88,20 +105,31 @@ export function createMaterialLibrary(
     )
   );
 
-  // 2. Tile Floor (Bathroom / Kitchen)
+  // 2. Crisp HD Ceramic Tile Floor (Bathroom / Kitchen)
   const tileTex = trackTex(
     makeCanvasTexture(
-      256,
-      256,
+      texRes,
+      texRes,
       (ctx, w, h) => {
-        ctx.fillStyle = '#e2e8f0';
+        ctx.fillStyle = '#cbd5e1';
         ctx.fillRect(0, 0, w, h);
-        const step = 64;
+        const step = w / 4;
         for (let y = 0; y < h; y += step) {
           for (let x = 0; x < w; x += step) {
             const alt = ((x + y) / step) % 2 === 0;
-            ctx.fillStyle = alt ? '#f8fafc' : '#dbeafe';
-            ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
+            const grad = ctx.createLinearGradient(x, y, x + step, y + step);
+            if (alt) {
+              grad.addColorStop(0, '#ffffff');
+              grad.addColorStop(1, '#f1f5f9');
+            } else {
+              grad.addColorStop(0, '#dbeafe');
+              grad.addColorStop(1, '#bfdbfe');
+            }
+            ctx.fillStyle = grad;
+            ctx.fillRect(x + 3, y + 3, step - 6, step - 6);
+            ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(x + 5, y + 5, step - 10, step - 10);
           }
         }
       },
@@ -111,23 +139,36 @@ export function createMaterialLibrary(
     )
   );
 
-  // 3. Luxury Marble Floor
+  // 3. HD Polished Cream & Gold-Veined Marble Floor
   const marbleTex = trackTex(
     makeCanvasTexture(
-      256,
-      256,
+      texRes,
+      texRes,
       (ctx, w, h) => {
-        ctx.fillStyle = '#faf8f5';
+        ctx.fillStyle = '#f8f4ed';
         ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = 'rgba(180, 165, 145, 0.38)';
-        ctx.lineWidth = 2;
+        const slab = w / 2;
+        for (let sy = 0; sy < 2; sy++) {
+          for (let sx = 0; sx < 2; sx++) {
+            const x0 = sx * slab;
+            const y0 = sy * slab;
+            const grad = ctx.createLinearGradient(x0, y0, x0 + slab, y0 + slab);
+            grad.addColorStop(0, '#fcfaf5');
+            grad.addColorStop(1, '#efe7da');
+            ctx.fillStyle = grad;
+            ctx.fillRect(x0 + 2, y0 + 2, slab - 4, slab - 4);
+          }
+        }
+        ctx.strokeStyle = 'rgba(161, 138, 106, 0.48)';
+        ctx.lineWidth = 2.4;
         for (let i = 0; i < 8; i++) {
           ctx.beginPath();
-          ctx.moveTo(0, i * 34);
-          ctx.bezierCurveTo(90, i * 34 + 18, 170, i * 34 - 16, w, i * 34 + 8);
+          ctx.moveTo(0, (i * h) / 7.5);
+          ctx.bezierCurveTo(w * 0.35, (i * h) / 7.5 + 24, w * 0.65, (i * h) / 7.5 - 22, w, (i * h) / 7.5 + 10);
           ctx.stroke();
         }
-        ctx.strokeStyle = '#e5ded4';
+        ctx.strokeStyle = '#d6cbb9';
+        ctx.lineWidth = 3;
         ctx.strokeRect(1, 1, w - 2, h - 2);
       },
       5,
@@ -136,114 +177,116 @@ export function createMaterialLibrary(
     )
   );
 
-  // 4. Grass Lawn
+  // 4. Rich Emerald Lawn Grass Texture
   const grassTex = trackTex(
     makeCanvasTexture(
-      256,
-      256,
+      texRes,
+      texRes,
       (ctx, w, h) => {
-        ctx.fillStyle = '#5bb349';
+        ctx.fillStyle = '#389831';
         ctx.fillRect(0, 0, w, h);
-        for (let i = 0; i < 180; i++) {
-          ctx.fillStyle = i % 3 === 0 ? '#6ac456' : '#4fa13d';
-          const gx = (i * 53) % w;
-          const gy = (i * 97) % h;
-          ctx.fillRect(gx, gy, 5, 5);
+        for (let i = 0; i < 420; i++) {
+          ctx.fillStyle =
+            i % 4 === 0 ? '#4cb843' : i % 4 === 1 ? '#2e8227' : i % 4 === 2 ? '#59c74c' : '#358c2c';
+          const gx = (i * 73) % w;
+          const gy = (i * 137) % h;
+          ctx.fillRect(gx, gy, 4, 8);
         }
       },
-      14,
-      14,
+      22,
+      22,
       aniso
     )
   );
 
-  // 5. Asphalt Road
+  // 5. Crisp Dark Asphalt Road Texture
   const roadTex = trackTex(
     makeCanvasTexture(
-      256,
-      256,
+      texRes,
+      texRes,
       (ctx, w, h) => {
-        ctx.fillStyle = '#334155';
+        ctx.fillStyle = '#1f2937';
         ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = '#475569';
-        for (let i = 0; i < 90; i++) {
-          ctx.fillRect((i * 37) % w, (i * 71) % h, 3, 3);
+        for (let i = 0; i < 240; i++) {
+          ctx.fillStyle = i % 2 === 0 ? '#334155' : '#111827';
+          ctx.fillRect((i * 59) % w, (i * 101) % h, 3, 3);
         }
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillRect(24, h / 2 - 4, 84, 8);
-        ctx.fillRect(148, h / 2 - 4, 84, 8);
+        // Edge lane shoulder lines
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+        ctx.fillRect(0, 8, w, 6);
+        ctx.fillRect(0, h - 14, w, 6);
       },
-      6,
+      10,
       1,
       aniso
     )
   );
 
   const woodFloor = trackMat(
-    new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.72, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.62, metalness: 0.06 })
   );
   const marbleFloor = trackMat(
-    new THREE.MeshStandardMaterial({ map: marbleTex, roughness: 0.25, metalness: 0.08 })
+    new THREE.MeshStandardMaterial({ map: marbleTex, roughness: 0.22, metalness: 0.1 })
   );
   const tileFloor = trackMat(
-    new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.35, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.3, metalness: 0.06 })
   );
   const grassGround = trackMat(
-    new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.92, metalness: 0.0 })
+    new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.9, metalness: 0.0 })
   );
   const roadAsphalt = trackMat(
-    new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.85, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.84, metalness: 0.04 })
   );
   const wallCream = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xfff4e6, roughness: 0.82, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: 0xfef3dc, roughness: 0.78, metalness: 0.02 })
   );
   const wallWarm = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xfde6c4, roughness: 0.8, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: 0xfcdcb4, roughness: 0.76, metalness: 0.02 })
   );
   const wallMint = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xdff5ee, roughness: 0.78, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: 0xcceee0, roughness: 0.75, metalness: 0.02 })
   );
   const roofTile = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xd95d39, roughness: 0.68, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.62, metalness: 0.06 })
   );
   const woodDark = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x6b4226, roughness: 0.65, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ color: 0x5c3419, roughness: 0.58, metalness: 0.06 })
   );
   const woodLight = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xb67b48, roughness: 0.62, metalness: 0.04 })
+    new THREE.MeshStandardMaterial({ color: 0xa66934, roughness: 0.56, metalness: 0.05 })
   );
   const chrome = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.18, metalness: 0.92 })
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.15, metalness: 0.92 })
   );
   const ceramicWhite = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.28, metalness: 0.06 })
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.24, metalness: 0.08 })
   );
   const fabricCoral = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.88, metalness: 0.0 })
+    new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.85, metalness: 0.0 })
   );
   const fabricTeal = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.86, metalness: 0.0 })
+    new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.84, metalness: 0.0 })
   );
   const glass = trackMat(
     new THREE.MeshPhysicalMaterial({
-      color: 0xbbe8ff,
+      color: 0xbae6fd,
       roughness: 0.08,
       metalness: 0.0,
-      transmission: isSoftwareGl ? 0 : 0.75,
+      transmission: isSoftwareGl ? 0 : 0.76,
       transparent: true,
-      opacity: isSoftwareGl ? 0.35 : 0.85,
+      opacity: isSoftwareGl ? 0.36 : 0.86,
       depthWrite: false,
     })
   );
   const waterPool = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x22d3ee,
-      emissive: 0x0891b2,
-      emissiveIntensity: 0.25,
-      roughness: 0.12,
-      metalness: 0.15,
+      color: 0x06b6d4,
+      emissive: 0x0e7490,
+      emissiveIntensity: 0.28,
+      roughness: 0.1,
+      metalness: 0.16,
       transparent: true,
-      opacity: 0.86,
+      opacity: 0.88,
     })
   );
 

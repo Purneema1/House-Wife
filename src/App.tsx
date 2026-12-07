@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Briefcase,
+  Check,
   ChevronDown,
   ChevronUp,
   CloudRain,
@@ -9,8 +10,10 @@ import {
   Heart,
   Home,
   ListChecks,
+  Lock,
   LogOut,
   Menu,
+  MessageCircle,
   Moon,
   Pause,
   RotateCcw,
@@ -18,12 +21,14 @@ import {
   Sparkles,
   Sun,
   Sunrise,
+  Users,
   Volume2,
   VolumeX,
   WifiOff,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { AiChatModal, ChatTarget } from './components/AiChatModal';
 import { GameModals } from './components/GameModals';
 import {
   GameScene,
@@ -37,7 +42,8 @@ import { MiniGamesModal } from './components/MiniGamesModal';
 import { Minimap } from './components/Minimap';
 import { TitleScreen } from './components/TitleScreen';
 import { VirtualJoystick } from './components/VirtualJoystick';
-import { DAILY_TASKS, HOUSE_LEVELS, createInitialGameState } from './game/catalog';
+import { NEIGHBOR_SPECS } from './game/three/neighbors';
+import { DAILY_TASKS, HOUSE_LEVELS, createInitialGameState, getUmeshCareerInfo } from './game/catalog';
 import { sound } from './game/sound';
 import {
   formatGameClock,
@@ -82,12 +88,48 @@ const TUTORIAL_STEPS = [
   },
 ];
 
+const UMESH_CHAT_TARGET: ChatTarget = {
+  id: 'umesh',
+  speakerName: 'Umesh',
+  shortLabel: 'Umesh (Husband)',
+  speakerRole:
+    "Purnima's loving husband who works at Skyline Office, drives home every evening, and supports the family",
+  voiceName: 'Puck',
+  voiceStyle: 'Warm, caring, cheerful young husband conversational voice',
+  starterPrompts: [
+    'Namaste Umesh! Office kasto bhayo?',
+    'Aaja khana ma k pakau?',
+    'Thakai lagyo hola hai?',
+    'How was work today?',
+  ],
+};
+
+const ALL_CHAT_TARGETS: ChatTarget[] = [
+  UMESH_CHAT_TARGET,
+  ...NEIGHBOR_SPECS.map((nSpec) => ({
+    id: nSpec.id,
+    speakerName: nSpec.npcName,
+    shortLabel: nSpec.npcName,
+    speakerRole: nSpec.npcRole,
+    houseTitle: nSpec.houseTitle,
+    voiceName: nSpec.voiceName,
+    voiceStyle: 'Warm, lively, friendly neighbor chatting over tea',
+    starterPrompts: [
+      'Namaste! Ghar kasto ramro cha!',
+      'Aaja tapai k pakaundai hunuhunchha?',
+      'Tapai ko kitchen ra hall dherai ramro chha!',
+      'How is everything at home today?',
+    ],
+  })),
+];
+
 export default function App() {
   const [gameState, setGameState] = useState<GameState>(() => loadGameState());
   const [hasSave, setHasSave] = useState<boolean>(() => hasSavedGame());
   const [showTitleScreen, setShowTitleScreen] = useState<boolean>(true);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [activeMiniGame, setActiveMiniGame] = useState<MiniGameId | null>(null);
+  const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
   const [stationChooser, setStationChooser] = useState<InteractiveStation | null>(null);
   const [nearStation, setNearStation] = useState<InteractiveStation | null>(null);
   const [highlightStationId, setHighlightStationId] = useState<StationId | null>(null);
@@ -235,7 +277,13 @@ export default function App() {
 
   // Day/Night Clock & Umesh Automatic Office Salary Loop
   useEffect(() => {
-    if (!gameState.started || showTitleScreen || activeModal !== null || activeMiniGame !== null) {
+    if (
+      !gameState.started ||
+      showTitleScreen ||
+      activeModal !== null ||
+      activeMiniGame !== null ||
+      chatTarget !== null
+    ) {
       return;
     }
 
@@ -256,8 +304,9 @@ export default function App() {
         // Umesh full automatic 24-hour routine & salary accumulation + evening handover
         const carBonus = prev.ownedItems.includes('car') ? 20 : 0;
         const tiffinBonus = umesh.packedTiffin ? 15 : 0;
+        const careerBonus = getUmeshCareerInfo(umesh.officeLevel ?? 1).dailySalaryBonus;
         const levelRate = HOUSE_LEVELS[prev.level - 1].dailySalaryBase;
-        const targetDaily = levelRate + carBonus + tiffinBonus;
+        const targetDaily = levelRate + carBonus + tiffinBonus + careerBonus;
         finances.dailySalaryRate = targetDaily;
 
         if (nextMins >= 360 && nextMins < 390) {
@@ -405,7 +454,7 @@ export default function App() {
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [gameState.started, showTitleScreen, activeModal, activeMiniGame]);
+  }, [gameState.started, showTitleScreen, activeModal, activeMiniGame, chatTarget]);
 
   // Available daily tasks filtered by owned pets
   const visibleTasks = useMemo(() => {
@@ -417,12 +466,13 @@ export default function App() {
     });
   }, [gameState.ownedItems]);
 
-  const nextRecommendedTask = useMemo(() => {
-    return (
-      visibleTasks.find((t) => !gameState.completedTasksToday.includes(t.id)) ??
-      visibleTasks[visibleTasks.length - 1]
-    );
+  const activeSequentialTask = useMemo(() => {
+    return visibleTasks.find((t) => !gameState.completedTasksToday.includes(t.id)) ?? null;
   }, [visibleTasks, gameState.completedTasksToday]);
+
+  const nextRecommendedTask = useMemo(() => {
+    return activeSequentialTask ?? visibleTasks[visibleTasks.length - 1];
+  }, [activeSequentialTask, visibleTasks]);
 
   const getRoomForStation = useCallback((stationId: StationId): RoomId => {
     if (stationId === 'bathroom_sink' || stationId === 'bathroom_exit') return 'bathroom';
@@ -513,26 +563,37 @@ export default function App() {
         setActiveMiniGame('umesh_office');
         return;
       }
+      if (station.id === 'talk_umesh') {
+        sound.unlockAudio();
+        setChatTarget(UMESH_CHAT_TARGET);
+        return;
+      }
+      if (station.id.startsWith('talk_')) {
+        const nid = station.id.replace('talk_', '');
+        const found = ALL_CHAT_TARGETS.find((t) => t.id === nid);
+        if (found) {
+          sound.unlockAudio();
+          setChatTarget(found);
+          return;
+        }
+      }
 
       const matchingTasks = visibleTasks.filter((t) => t.stationId === station.id);
       if (matchingTasks.length === 0) return;
 
-      if (matchingTasks.length === 1) {
-        setActiveMiniGame(matchingTasks[0].id);
+      if (!activeSequentialTask) {
+        showToast('All daily tasks completed for today!');
         return;
       }
 
-      // If only one incomplete task exists at this station, launch it directly; otherwise show quick chooser
-      const incomplete = matchingTasks.filter(
-        (t) => !gameState.completedTasksToday.includes(t.id)
-      );
-      if (incomplete.length === 1) {
-        setActiveMiniGame(incomplete[0].id);
-      } else {
-        setStationChooser(station);
+      if (activeSequentialTask.stationId === station.id) {
+        setActiveMiniGame(activeSequentialTask.id);
+        return;
       }
+
+      showToast(`Complete "${activeSequentialTask.title}" first!`);
     },
-    [visibleTasks, gameState.completedTasksToday, doorsOpen.garden, showToast]
+    [visibleTasks, activeSequentialTask, doorsOpen.garden, showToast]
   );
 
   const handleInteractPress = useCallback(() => {
@@ -591,24 +652,55 @@ export default function App() {
 
       setGameState((prev) => {
         if (id === 'umesh_office') {
-          const pay = 35 + bonusCoins;
+          const curLvl = Math.max(1, prev.umesh.officeLevel ?? 1);
+          const curTier = getUmeshCareerInfo(curLvl);
+          const pay = curTier.sessionBasePay + bonusCoins;
+          const xpGainOffice = 32 + Math.min(36, Math.round(bonusCoins * 0.55));
+          let nextOfficeXp = Math.max(0, prev.umesh.officeXp ?? 0) + xpGainOffice;
+          let nextOfficeLvl = curLvl;
+          while (nextOfficeXp >= getUmeshCareerInfo(nextOfficeLvl).xpForNextLevel) {
+            nextOfficeXp -= getUmeshCareerInfo(nextOfficeLvl).xpForNextLevel;
+            nextOfficeLvl += 1;
+          }
+          const promoted = nextOfficeLvl > curLvl;
+          const nextTier = getUmeshCareerInfo(nextOfficeLvl);
+          const carBonus = prev.ownedItems.includes('car') ? 20 : 0;
+          const tiffinBonus = prev.umesh.packedTiffin ? 15 : 0;
+          const updatedDailyRate =
+            HOUSE_LEVELS[prev.level - 1].dailySalaryBase +
+            carBonus +
+            tiffinBonus +
+            nextTier.dailySalaryBonus;
+
           const nextMoney = prev.money + pay;
           const nextChallenges = prev.weeklyChallenges.map((c) =>
             c.id === 'wc_office_3' ? { ...c, progress: c.progress + 1 } : c
           );
-          sound.playCoin();
-          showToast(`Umesh earned +$${pay} from Office Work!`);
+          if (promoted) {
+            sound.playLevelUp();
+            showToast(
+              `PROMOTION! Umesh Lv.${nextOfficeLvl} (${nextTier.title})! Daily Salary $${updatedDailyRate}/day · +$${pay}`
+            );
+          } else {
+            sound.playCoin();
+            showToast(
+              `Umesh (Lv.${curLvl}) earned +$${pay} & +${xpGainOffice} Office XP!`
+            );
+          }
           return {
             ...prev,
             money: nextMoney,
-            xp: prev.xp + 30,
+            xp: prev.xp + 30 + (promoted ? 25 : 0),
             umesh: {
               ...prev.umesh,
+              officeLevel: nextOfficeLvl,
+              officeXp: nextOfficeXp,
               tasksCompletedToday: prev.umesh.tasksCompletedToday + 1,
               salaryToday: prev.umesh.salaryToday + pay,
             },
             finances: {
               ...prev.finances,
+              dailySalaryRate: updatedDailyRate,
               salaryEarned: prev.finances.salaryEarned + pay,
               totalEarned: prev.finances.totalEarned + pay,
               savings: nextMoney,
@@ -683,7 +775,8 @@ export default function App() {
 
           const carBonus = prev.ownedItems.includes('car') ? 20 : 0;
           const tiffinBonus = umesh.packedTiffin ? 15 : 0;
-          const baseRate = HOUSE_LEVELS[prev.level - 1].dailySalaryBase + carBonus + tiffinBonus;
+          const careerBonus = getUmeshCareerInfo(umesh.officeLevel ?? 1).dailySalaryBonus;
+          const baseRate = HOUSE_LEVELS[prev.level - 1].dailySalaryBase + carBonus + tiffinBonus + careerBonus;
           if (!umesh.gaveMoneyToday) {
             const uncreditedWork = Math.max(0, baseRate - umesh.salaryToday);
             sleepSalaryBonus = umesh.pendingSalary + uncreditedWork;
@@ -887,7 +980,11 @@ export default function App() {
           happiness: 100,
           finances: {
             ...prev.finances,
-            dailySalaryRate: lvlDef.dailySalaryBase,
+            dailySalaryRate:
+              lvlDef.dailySalaryBase +
+              (prev.ownedItems.includes('car') ? 20 : 0) +
+              (prev.umesh.packedTiffin ? 15 : 0) +
+              getUmeshCareerInfo(prev.umesh.officeLevel ?? 1).dailySalaryBonus,
             upgradeCosts: prev.finances.upgradeCosts + lvlDef.upgradeCost,
             savings: nextMoney,
           },
@@ -964,6 +1061,16 @@ export default function App() {
   const handleGuideToTask = (taskId: TaskId) => {
     const task = DAILY_TASKS.find((t) => t.id === taskId);
     if (!task) return;
+    if (gameState.completedTasksToday.includes(taskId)) {
+      sound.playTap();
+      showToast(`"${task.title}" is already completed today!`);
+      return;
+    }
+    if (activeSequentialTask && taskId !== activeSequentialTask.id) {
+      sound.playTap();
+      showToast(`Locked! Complete "${activeSequentialTask.title}" first.`);
+      return;
+    }
     const targetRoom = getRoomForStation(task.stationId);
     const stations = getInteractiveStations(
       gameState.level,
@@ -994,6 +1101,14 @@ export default function App() {
     gameState.weatherMode
   );
   const currentLevelDef = HOUSE_LEVELS[gameState.level - 1];
+  const joystickSide = gameState.settings.joystickSide ?? 'left';
+  const joystickScale = gameState.settings.joystickScale ?? 1;
+  const joystickOffsetY = gameState.settings.joystickOffsetY ?? 0;
+  const nearStationLocked = Boolean(
+    nearStation?.taskId &&
+      activeSequentialTask &&
+      activeSequentialTask.stationId !== nearStation.id
+  );
 
   return (
     <div className="relative w-full h-[100dvh] overflow-hidden bg-slate-950 select-none">
@@ -1012,7 +1127,12 @@ export default function App() {
         activeAction={activeAction}
         highlightStationId={highlightStationId}
         wardrobeOpen={activeModal === 'wardrobe'}
-        isPaused={showTitleScreen || activeModal !== null || activeMiniGame !== null}
+        isPaused={
+          showTitleScreen ||
+          activeModal !== null ||
+          activeMiniGame !== null ||
+          chatTarget !== null
+        }
         onNearStationChange={setNearStation}
         onRoomChange={handleRoomChange}
         onInteractKey={handleInteractPress}
@@ -1109,15 +1229,31 @@ export default function App() {
                 {gameState.settings.daySpeed}x
               </button>
             </div>
-            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10 text-[10px] sm:text-[11px] min-w-0">
+            <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/10 text-[10px] sm:text-[11px] min-w-0">
               <span className="text-sky-300 truncate">
-                Umesh: <span className="text-slate-100">{gameState.umesh.currentActivity}</span>
+                Umesh Lv.{gameState.umesh.officeLevel ?? 1}:{' '}
+                <span className="text-slate-100">{gameState.umesh.currentActivity}</span>
               </span>
-              {gameState.umesh.pendingSalary > 0 && (
-                <span className="font-mono-num font-bold text-emerald-300 shrink-0">
-                  +${gameState.umesh.pendingSalary}
-                </span>
-              )}
+              <div className="flex items-center gap-1 shrink-0">
+                {gameState.umesh.pendingSalary > 0 && (
+                  <span className="font-mono-num font-bold text-emerald-300">
+                    +${gameState.umesh.pendingSalary}
+                  </span>
+                )}
+                <button
+                  onClick={() => {
+                    sound.unlockAudio();
+                    sound.playTap();
+                    setChatTarget(UMESH_CHAT_TARGET);
+                  }}
+                  aria-label="Talk with Husband Umesh"
+                  title="Talk with Husband Umesh (AI Voice)"
+                  className="px-1.5 py-0.5 rounded-md bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/40 text-sky-200 font-bold inline-flex items-center gap-1 active:scale-95 transition"
+                >
+                  <MessageCircle className="w-3 h-3" />
+                  <span>Talk</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1162,17 +1298,28 @@ export default function App() {
               <div className="max-h-40 sm:max-h-52 overflow-y-auto game-scroll border-t border-white/10 divide-y divide-white/10">
                 {visibleTasks.map((task) => {
                   const done = gameState.completedTasksToday.includes(task.id);
+                  const isActive = !done && activeSequentialTask?.id === task.id;
+                  const isLocked = !done && !isActive;
                   return (
                     <button
                       key={task.id}
                       onClick={() => handleGuideToTask(task.id)}
-                      className={`w-full px-2 sm:px-3 py-1.5 sm:py-2 text-left text-[10px] sm:text-[11px] flex items-center justify-between gap-2 hover:bg-white/10 ${
-                        done ? 'opacity-55 line-through' : ''
+                      className={`w-full px-2 sm:px-3 py-1.5 sm:py-2 text-left text-[10px] sm:text-[11px] flex items-center justify-between gap-2 ${
+                        done
+                          ? 'opacity-55 line-through'
+                          : isActive
+                            ? 'bg-amber-500/20 hover:bg-amber-500/30'
+                            : 'opacity-50 hover:bg-white/5'
                       }`}
                     >
-                      <span className="truncate">
-                        <strong className="text-amber-300">{task.timeLabel}</strong> ·{' '}
-                        {task.title}
+                      <span className="truncate flex items-center gap-1 min-w-0">
+                        {done && <Check className="w-3 h-3 text-emerald-400 shrink-0" />}
+                        {isLocked && <Lock className="w-3 h-3 text-slate-400 shrink-0" />}
+                        {isActive && <Compass className="w-3 h-3 text-amber-300 shrink-0" />}
+                        <span className="truncate">
+                          <strong className="text-amber-300">{task.timeLabel}</strong> ·{' '}
+                          {task.title}
+                        </span>
                       </span>
                       <span className="font-mono-num text-emerald-300 shrink-0">
                         +${task.rewardCoins}
@@ -1316,12 +1463,20 @@ export default function App() {
         </div>
       )}
 
-      {/* BOTTOM CONTROLS: Left Joystick, Center Quick Bar, Right Interact + Jump */}
+      {/* BOTTOM CONTROLS: Customizable Joystick, Center Quick Bar, Interact + Jump */}
       {!showTitleScreen && (
-      <div className="pointer-events-none fixed bottom-0 inset-x-0 z-20 p-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:p-5 flex items-end justify-between gap-2">
-        {/* Bottom-Left Joystick */}
+      <div
+        className={`pointer-events-none fixed bottom-0 inset-x-0 z-20 p-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:p-5 flex items-end justify-between gap-2 ${
+          joystickSide === 'right' ? 'flex-row-reverse' : 'flex-row'
+        }`}
+      >
+        {/* Customizable Virtual Joystick */}
         <div className="pointer-events-auto">
-          <VirtualJoystick joystickRef={joystickRef} />
+          <VirtualJoystick
+            joystickRef={joystickRef}
+            scale={joystickScale}
+            offsetY={joystickOffsetY}
+          />
         </div>
 
         {/* Bottom-Center Quick Action Bar (Mall, House, Office, Menu) */}
@@ -1355,6 +1510,28 @@ export default function App() {
           </button>
           <button
             onClick={() => {
+              sound.unlockAudio();
+              sound.playTap();
+              setChatTarget(UMESH_CHAT_TARGET);
+            }}
+            className="px-3 py-2 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/35 text-sky-100 text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+          >
+            <MessageCircle className="w-4 h-4 text-sky-300" />
+            <span>AI Talk</span>
+          </button>
+          <button
+            onClick={() => {
+              sound.playTap();
+              autoWalkTargetRef.current = { x: 0.0, z: 21.8, targetRoom: 'outdoor' };
+              showToast("Walking across the road to Anu & Bikram's House...");
+            }}
+            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+          >
+            <Users className="w-4 h-4 text-emerald-400" />
+            <span>Neighbors</span>
+          </button>
+          <button
+            onClick={() => {
               sound.playTap();
               setActiveModal('main_menu');
             }}
@@ -1365,8 +1542,12 @@ export default function App() {
           </button>
         </div>
 
-        {/* Bottom-Right Interaction + Jump + Mobile Shortcuts */}
-        <div className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2">
+        {/* Bottom Interaction + Jump + Mobile Shortcuts */}
+        <div
+          className={`pointer-events-auto flex flex-col gap-1.5 sm:gap-2 ${
+            joystickSide === 'right' ? 'items-start' : 'items-end'
+          }`}
+        >
           <div className="flex sm:hidden items-center gap-1.5">
             <button
               onClick={handleRequestShop}
@@ -1387,6 +1568,28 @@ export default function App() {
             </button>
             <button
               onClick={() => {
+                sound.unlockAudio();
+                sound.playTap();
+                setChatTarget(UMESH_CHAT_TARGET);
+              }}
+              aria-label="Talk with Husband and Neighbors (AI Voice)"
+              className="w-10 h-10 rounded-xl bg-sky-600/90 border border-sky-300/60 text-white flex items-center justify-center shadow-lg"
+            >
+              <MessageCircle className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => {
+                sound.playTap();
+                autoWalkTargetRef.current = { x: 0.0, z: 21.8, targetRoom: 'outdoor' };
+                showToast("Walking to Anu's House...");
+              }}
+              aria-label="Visit Neighbors"
+              className="w-10 h-10 rounded-xl bg-slate-900/85 border border-white/20 text-emerald-400 flex items-center justify-center shadow-lg"
+            >
+              <Users className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => {
                 sound.playTap();
                 setActiveMiniGame('umesh_office');
               }}
@@ -1397,7 +1600,11 @@ export default function App() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          <div
+            className={`flex items-center gap-2 sm:gap-2.5 ${
+              joystickSide === 'right' ? 'flex-row-reverse' : 'flex-row'
+            }`}
+          >
             <button
               onClick={() => {
                 sound.playJump();
@@ -1411,15 +1618,27 @@ export default function App() {
             <button
               onClick={handleInteractPress}
               className={`min-w-[78px] sm:min-w-[84px] h-14 sm:h-16 px-3 sm:px-4 rounded-2xl font-display font-bold text-xs sm:text-sm shadow-xl border-2 active:scale-95 transition flex flex-col items-center justify-center ${
-                nearStation
-                  ? 'bg-orange-500 border-amber-200 text-white'
-                  : 'bg-slate-800/90 border-white/25 text-slate-100'
+                nearStationLocked
+                  ? 'bg-slate-800/95 border-slate-500 text-slate-300'
+                  : nearStation
+                    ? 'bg-orange-500 border-amber-200 text-white'
+                    : 'bg-slate-800/90 border-white/25 text-slate-100'
               }`}
             >
-              <span className="truncate max-w-[100px] sm:max-w-[110px]">
-                {nearStation ? nearStation.actionLabel : 'Go Next'}
+              <span className="truncate max-w-[100px] sm:max-w-[110px] inline-flex items-center gap-1">
+                {nearStationLocked && <Lock className="w-3 h-3 shrink-0" />}
+                {nearStation?.id.startsWith('talk_') && (
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {nearStationLocked
+                    ? 'Locked'
+                    : nearStation
+                      ? nearStation.actionLabel
+                      : 'Go Next'}
+                </span>
               </span>
-              <span className="text-[9px] sm:text-[10px] font-normal opacity-80">
+              <span className="text-[9px] sm:text-[10px] font-normal opacity-80 truncate max-w-[105px]">
                 {nearStation ? nearStation.label : 'Auto-Guide'}
               </span>
             </button>
@@ -1435,20 +1654,32 @@ export default function App() {
             <h3 className="font-display text-lg font-bold text-slate-900">
               {stationChooser.label}
             </h3>
-            <p className="text-xs text-slate-500">Choose an activity to do here:</p>
+            <p className="text-xs text-slate-500">Complete tasks in sequential order:</p>
             <div className="space-y-2">
               {visibleTasks
                 .filter((t) => t.stationId === stationChooser.id)
                 .map((t) => {
                   const done = gameState.completedTasksToday.includes(t.id);
+                  const isActive = !done && activeSequentialTask?.id === t.id;
+                  const isLocked = !done && !isActive;
                   return (
                     <button
                       key={t.id}
                       onClick={() => {
+                        if (!isActive) {
+                          if (activeSequentialTask) {
+                            showToast(`Complete "${activeSequentialTask.title}" first!`);
+                          }
+                          return;
+                        }
                         setStationChooser(null);
                         setActiveMiniGame(t.id);
                       }}
-                      className="w-full py-3 px-4 rounded-2xl bg-slate-100 hover:bg-orange-50 border border-slate-200 flex items-center justify-between text-left"
+                      className={`w-full py-3 px-4 rounded-2xl border flex items-center justify-between text-left ${
+                        isActive
+                          ? 'bg-orange-50 hover:bg-orange-100 border-orange-300'
+                          : 'bg-slate-100 border-slate-200 opacity-60'
+                      }`}
                     >
                       <div>
                         <div className="font-bold text-sm text-slate-900">{t.title}</div>
@@ -1456,7 +1687,9 @@ export default function App() {
                           {t.timeLabel} · {done ? 'Completed today' : `+$${t.rewardCoins}`}
                         </div>
                       </div>
-                      <span className="text-xs font-bold text-orange-600">Play</span>
+                      <span className="text-xs font-bold text-orange-600 inline-flex items-center gap-1">
+                        {done ? 'Done' : isLocked ? <Lock className="w-3.5 h-3.5 text-slate-400" /> : 'Play'}
+                      </span>
                     </button>
                   );
                 })}
@@ -1488,6 +1721,18 @@ export default function App() {
           }}
           onComplete={handleCompleteMiniGame}
           onClose={() => setActiveMiniGame(null)}
+        />
+      )}
+
+      {/* Gemini AI Voice Conversation Modal */}
+      {chatTarget && (
+        <AiChatModal
+          target={chatTarget}
+          allTargets={ALL_CHAT_TARGETS}
+          onSelectTarget={setChatTarget}
+          soundEnabled={gameState.settings.soundEnabled}
+          worldContext={`Day ${gameState.day}, ${formatGameClock(gameState.timeMinutes)}, weather is ${currentWeather}, Umesh is ${gameState.umesh.currentActivity}, Purnima has $${gameState.money} and Lv.${gameState.level} ${currentLevelDef.name}`}
+          onClose={() => setChatTarget(null)}
         />
       )}
 

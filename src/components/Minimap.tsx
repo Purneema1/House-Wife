@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
-import { getHouseBounds } from '../game/three/house';
+import { HOUSE_ROOMS, getHouseBounds } from '../game/three/house';
 import { HouseLevel } from '../game/types';
 import { MinimapSnapshot } from './GameScene';
 
@@ -17,10 +17,10 @@ export const Minimap: React.FC<MinimapProps> = ({ level, snapshot }) => {
   const W = 104;
   const H = 82;
 
-  const worldMinX = indoorZoom ? bounds.minX - 0.9 : Math.min(-19.5, bounds.minX - 2.0);
-  const worldMaxX = indoorZoom ? bounds.maxX + 0.9 : Math.max(22.8, bounds.maxX + 4.0);
-  const worldMinZ = indoorZoom ? bounds.minZ - 0.8 : Math.min(-6.5, bounds.minZ - 1.2);
-  const worldMaxZ = indoorZoom ? bounds.maxZ + 1.0 : Math.max(15.2, bounds.maxZ + 8.5);
+  const worldMinX = indoorZoom ? bounds.minX - 0.9 : Math.min(-35.5, bounds.minX - 2.0);
+  const worldMaxX = indoorZoom ? bounds.maxX + 0.9 : Math.max(36.8, bounds.maxX + 4.0);
+  const worldMinZ = indoorZoom ? bounds.minZ - 0.8 : Math.min(-7.5, bounds.minZ - 1.2);
+  const worldMaxZ = indoorZoom ? bounds.maxZ + 1.0 : Math.max(28.0, bounds.maxZ + 12.0);
 
   const spanX = worldMaxX - worldMinX;
   const spanZ = worldMaxZ - worldMinZ;
@@ -46,20 +46,21 @@ export const Minimap: React.FC<MinimapProps> = ({ level, snapshot }) => {
   const offW = toMapX(21.7) - offX;
   const offH = toMapY(6.8) - offY;
 
-  const bathX = toMapX(-5.5);
-  const bathY = toMapY(-0.3);
-  const bathW = toMapX(-2.3) - bathX;
-  const bathH = toMapY(3.6) - bathY;
+  const { bathroom, bedroom, kitchen } = HOUSE_ROOMS;
+  const bathX = toMapX(bathroom.minX);
+  const bathY = toMapY(bathroom.minZ);
+  const bathW = toMapX(bathroom.maxX) - bathX;
+  const bathH = toMapY(bathroom.maxZ) - bathY;
 
-  const bedX = toMapX(-5.5);
-  const bedY = toMapY(-4.2);
-  const bedW = toMapX(-2.3) - bedX;
-  const bedH = toMapY(-0.3) - bedY;
+  const bedX = toMapX(bedroom.minX);
+  const bedY = toMapY(bedroom.minZ);
+  const bedW = toMapX(bedroom.maxX) - bedX;
+  const bedH = toMapY(bedroom.maxZ) - bedY;
 
-  const kitX = toMapX(2.0);
-  const kitY = toMapY(-4.2);
-  const kitW = toMapX(5.5) - kitX;
-  const kitH = toMapY(-0.5) - kitY;
+  const kitX = toMapX(kitchen.minX);
+  const kitY = toMapY(kitchen.minZ);
+  const kitW = toMapX(kitchen.maxX) - kitX;
+  const kitH = toMapY(kitchen.maxZ) - kitY;
 
   const px = Math.max(4, Math.min(W - 4, toMapX(snapshot.purnimaX)));
   const py = Math.max(4, Math.min(H - 4, toMapY(snapshot.purnimaZ)));
@@ -177,6 +178,44 @@ export const Minimap: React.FC<MinimapProps> = ({ level, snapshot }) => {
             >
               OFFICE
             </text>
+            {/* Neighbor Houses around street */}
+            {[
+              { name: 'ANU', cx: 0, cz: 22.8, col: '#fb7185' },
+              { name: 'SITA', cx: -16.0, cz: 22.8, col: '#60a5fa' },
+              { name: 'MAYA', cx: 16.0, cz: 22.8, col: '#34d399' },
+              { name: 'PRIYA', cx: -28.6, cz: 3.4, col: '#c084fc' },
+              { name: 'RINA', cx: 30.2, cz: 3.4, col: '#fbbf24' },
+            ].map((nh) => {
+              const nx = toMapX(nh.cx - 5.4);
+              const ny = toMapY(nh.cz - 3.9);
+              const nw = Math.max(3, toMapX(nh.cx + 5.4) - nx);
+              const nht = Math.max(3, toMapY(nh.cz + 3.9) - ny);
+              return (
+                <g key={nh.name}>
+                  <rect
+                    x={nx}
+                    y={ny}
+                    width={nw}
+                    height={nht}
+                    rx="1.2"
+                    fill={nh.col}
+                    fillOpacity="0.28"
+                    stroke={nh.col}
+                    strokeWidth="0.7"
+                  />
+                  <text
+                    x={nx + nw / 2}
+                    y={ny + nht / 2 + 1.3}
+                    fontSize="3.4"
+                    fontWeight="bold"
+                    textAnchor="middle"
+                    fill="#f8fafc"
+                  >
+                    {nh.name}
+                  </text>
+                </g>
+              );
+            })}
           </>
         )}
 
@@ -229,26 +268,26 @@ export const Minimap: React.FC<MinimapProps> = ({ level, snapshot }) => {
 
         {/* Room Doorway Markers */}
         <line
-          x1={toMapX(-2.3)}
-          y1={toMapY(-2.7)}
-          x2={toMapX(-2.3)}
-          y2={toMapY(-1.9)}
+          x1={toMapX(bedroom.maxX)}
+          y1={toMapY(bedroom.doorZ - bedroom.doorHalf)}
+          x2={toMapX(bedroom.maxX)}
+          y2={toMapY(bedroom.doorZ + bedroom.doorHalf)}
           stroke="#4ade80"
           strokeWidth="1.8"
         />
         <line
-          x1={toMapX(-2.3)}
-          y1={toMapY(1.2)}
-          x2={toMapX(-2.3)}
-          y2={toMapY(2.1)}
+          x1={toMapX(bathroom.maxX)}
+          y1={toMapY(bathroom.doorZ - bathroom.doorHalf)}
+          x2={toMapX(bathroom.maxX)}
+          y2={toMapY(bathroom.doorZ + bathroom.doorHalf)}
           stroke="#4ade80"
           strokeWidth="1.8"
         />
         <line
-          x1={toMapX(2.7)}
-          y1={toMapY(-0.5)}
-          x2={toMapX(3.7)}
-          y2={toMapY(-0.5)}
+          x1={toMapX(kitchen.doorX - kitchen.doorHalf)}
+          y1={toMapY(kitchen.maxZ)}
+          x2={toMapX(kitchen.doorX + kitchen.doorHalf)}
+          y2={toMapY(kitchen.maxZ)}
           stroke="#4ade80"
           strokeWidth="1.8"
         />
