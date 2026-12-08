@@ -18,9 +18,9 @@ export const Minimap: React.FC<MinimapProps> = ({ level, snapshot }) => {
   const H = 82;
 
   const worldMinX = indoorZoom ? bounds.minX - 0.9 : Math.min(-35.5, bounds.minX - 2.0);
-  const worldMaxX = indoorZoom ? bounds.maxX + 0.9 : Math.max(36.8, bounds.maxX + 4.0);
+  const worldMaxX = indoorZoom ? bounds.maxX + 0.9 : Math.max(49.5, bounds.maxX + 4.0);
   const worldMinZ = indoorZoom ? bounds.minZ - 0.8 : Math.min(-7.5, bounds.minZ - 1.2);
-  const worldMaxZ = indoorZoom ? bounds.maxZ + 1.0 : Math.max(28.0, bounds.maxZ + 12.0);
+  const worldMaxZ = indoorZoom ? bounds.maxZ + 1.0 : Math.max(28.5, bounds.maxZ + 12.0);
 
   const spanX = worldMaxX - worldMinX;
   const spanZ = worldMaxZ - worldMinZ;
@@ -216,6 +216,54 @@ export const Minimap: React.FC<MinimapProps> = ({ level, snapshot }) => {
                 </g>
               );
             })}
+            {/* Flowing Khola Mountain River + Bridges */}
+            <path
+              d={`M ${toMapX(43.2)} ${0} Q ${toMapX(41.2)} ${toMapY(10)} ${toMapX(42.8)} ${toMapY(20)} T ${toMapX(42.2)} ${H}`}
+              fill="none"
+              stroke="#0ea5e9"
+              strokeWidth={Math.max(4, toMapX(45.5) - toMapX(40.2))}
+              strokeOpacity="0.82"
+            />
+            <rect
+              x={toMapX(36.5)}
+              y={toMapY(11.2)}
+              width={Math.max(4, toMapX(48.5) - toMapX(36.5))}
+              height={Math.max(4, toMapY(16.2) - toMapY(11.2))}
+              fill="#64748b"
+              stroke="#cbd5e1"
+              strokeWidth="0.6"
+            />
+            <rect
+              x={toMapX(36.0)}
+              y={toMapY(21.7)}
+              width={Math.max(4, toMapX(48.4) - toMapX(36.0))}
+              height={Math.max(2.4, toMapY(23.3) - toMapY(21.7))}
+              fill="#38bdf8"
+              stroke="#facc15"
+              strokeWidth="0.6"
+            />
+            {/* Pashupati Mandir */}
+            <rect
+              x={toMapX(24.5)}
+              y={toMapY(18.2)}
+              width={Math.max(5, toMapX(32.8) - toMapX(24.5))}
+              height={Math.max(5, toMapY(27.2) - toMapY(18.2))}
+              rx="1.5"
+              fill="#dc2626"
+              fillOpacity="0.45"
+              stroke="#facc15"
+              strokeWidth="0.9"
+            />
+            <text
+              x={toMapX(28.65)}
+              y={toMapY(22.9) + 1.2}
+              fontSize="3.4"
+              fontWeight="bold"
+              textAnchor="middle"
+              fill="#fef08a"
+            >
+              MANDIR
+            </text>
           </>
         )}
 

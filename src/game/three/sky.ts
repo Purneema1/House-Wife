@@ -185,7 +185,7 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
     `,
   });
 
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(125, 32, 20), skyDomeMat);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(210, 32, 20), skyDomeMat);
   skyDome.renderOrder = -10;
   group.add(skyDome);
 
@@ -195,7 +195,7 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
   for (let i = 0; i < starCount; i++) {
     const theta = Math.random() * Math.PI * 2;
     const phi = Math.acos(0.14 + Math.random() * 0.86);
-    const r = 112;
+    const r = 192;
     starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
     starPos[i * 3 + 1] = r * Math.cos(phi);
     starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
@@ -366,10 +366,10 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
     // Solar arc: rises at 5:30 (+X), zenith at 12:30 (+Y), sets at 19:30 (-X)
     const sunProg = (hour - 5.5) / 14.0; // 0 at sunrise, 0.5 at noon, 1 at sunset
     const sunTheta = sunProg * Math.PI;
-    const sunDist = 92;
+    const sunDist = 148;
     const sunX = Math.cos(sunTheta) * sunDist;
-    const sunY = Math.sin(sunTheta) * 68;
-    const sunZ = -34;
+    const sunY = Math.sin(sunTheta) * 96;
+    const sunZ = -112;
     sunGroup.position.set(sunX, sunY, sunZ);
     const sunAbove = sunY > -6 && !isRain;
     sunGroup.visible = sunAbove;
@@ -377,9 +377,9 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
     // Lunar arc: opposite side of sky, rises around evening & peaks around midnight
     const moonProg = ((hour + 12) % 24 - 5.5) / 14.0;
     const moonTheta = moonProg * Math.PI;
-    const moonX = Math.cos(moonTheta) * 90;
-    const moonY = Math.sin(moonTheta) * 64;
-    const moonZ = -38;
+    const moonX = Math.cos(moonTheta) * 144;
+    const moonY = Math.sin(moonTheta) * 92;
+    const moonZ = -116;
     moonGroup.position.set(moonX, moonY, moonZ);
     moonGroup.lookAt(0, 2, 8);
     moonGroup.visible = moonY > -4 && !isRain;

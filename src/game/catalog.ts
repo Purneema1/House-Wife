@@ -901,6 +901,16 @@ export const DAILY_TASKS: TaskDef[] = [
     rewardHappiness: 7,
   },
   {
+    id: 'water_garden',
+    title: 'Water the Garden Flowers',
+    timeLabel: '12:30 PM',
+    recommendedMinutes: 750,
+    stationId: 'garden_bed',
+    rewardCoins: 28,
+    rewardXp: 25,
+    rewardHappiness: 8,
+  },
+  {
     id: 'feed_fish',
     title: 'Feed & Clean Fish Tank',
     timeLabel: '1:00 PM',

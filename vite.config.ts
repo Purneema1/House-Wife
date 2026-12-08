@@ -19,7 +19,7 @@ export default defineConfig(() => {
           short_name: 'DreamLife',
           description:
             'A colorful 3D cartoon life simulation game where Purnima and Umesh grow from a modest cottage to a millionaire dream mansion.',
-          theme_color: '#f97316',
+          theme_color: '#0f172a',
           background_color: '#0f172a',
           display: 'standalone',
           orientation: 'any',

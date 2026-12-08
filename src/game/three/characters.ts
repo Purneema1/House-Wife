@@ -40,6 +40,8 @@ export interface CharacterRig {
   tiffinProp?: THREE.Group;
   briefcaseProp?: THREE.Group;
   cashProp?: THREE.Group;
+  wateringCanProp?: THREE.Group;
+  waterStreamGroup?: THREE.Group;
   eyelids?: THREE.Mesh[];
 }
 
@@ -1315,6 +1317,52 @@ export function createPurnimaRig(): CharacterRig {
   drinkCupProp.visible = false;
   leftPropGroup.add(drinkCupProp);
 
+  // Garden Watering Can Prop + Animated Water Droplets Stream (right hand during waterGarden!)
+  const wateringCanProp = new THREE.Group();
+  const canMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.38, metalness: 0.14 });
+  const canTrimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.32, metalness: 0.35 });
+  const canBody = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.095, 0.17, 14), canMat);
+  canBody.position.set(0, -0.04, 0.08);
+  canBody.castShadow = true;
+  wateringCanProp.add(canBody);
+
+  const canHandle = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.012, 8, 16, Math.PI * 1.15), canTrimMat);
+  canHandle.rotation.y = Math.PI / 2;
+  canHandle.position.set(0, 0.03, 0.03);
+  wateringCanProp.add(canHandle);
+
+  const canSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.022, 0.19, 10), canMat);
+  canSpout.rotation.x = 0.78;
+  canSpout.position.set(0, 0.015, 0.2);
+  wateringCanProp.add(canSpout);
+
+  const canRose = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.013, 0.032, 10), canTrimMat);
+  canRose.rotation.x = 0.78;
+  canRose.position.set(0, 0.075, 0.265);
+  wateringCanProp.add(canRose);
+
+  const waterStreamGroup = new THREE.Group();
+  waterStreamGroup.position.set(0, 0.068, 0.278);
+  const dropletMat = new THREE.MeshStandardMaterial({
+    color: 0x7dd3fc,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.35,
+    transparent: true,
+    opacity: 0.88,
+    roughness: 0.15,
+  });
+  for (let di = 0; di < 9; di++) {
+    const row = Math.floor(di / 3);
+    const col = (di % 3) - 1;
+    const drop = new THREE.Mesh(new THREE.SphereGeometry(0.012, 7, 7), dropletMat);
+    drop.scale.set(0.8, 1.5, 0.8);
+    drop.position.set(col * 0.024, -0.05 - row * 0.11, 0.03 + row * 0.055);
+    waterStreamGroup.add(drop);
+  }
+  wateringCanProp.add(waterStreamGroup);
+  wateringCanProp.visible = false;
+  propGroup.add(wateringCanProp);
+
   // Slender Bare Legs + Cute Bare Feet with 5 Tiny Toes Each (flush with y = 0!)
   const leftLeg = new THREE.Group();
   leftLeg.position.set(-0.072, -0.22, 0);
@@ -1368,6 +1416,8 @@ export function createPurnimaRig(): CharacterRig {
     spoonProp,
     remoteProp,
     drinkCupProp,
+    wateringCanProp,
+    waterStreamGroup,
     eyelids,
   };
 }
@@ -1469,6 +1519,20 @@ export function animatePurnima(
     rig.drinkCupProp.visible =
       (action === 'watchTV' && choreStep >= 1) ||
       (action === 'eat' && choreStep >= 2);
+  }
+  if (rig.wateringCanProp) {
+    rig.wateringCanProp.visible = action === 'waterGarden';
+  }
+  if (rig.waterStreamGroup) {
+    rig.waterStreamGroup.visible = action === 'waterGarden';
+    if (rig.waterStreamGroup.visible) {
+      const children = rig.waterStreamGroup.children;
+      for (let i = 0; i < children.length; i++) {
+        const dropPhase = ((elapsed * 2.8 + i * 0.14) % 1.0);
+        children[i].position.y = -0.03 - dropPhase * 0.42;
+        children[i].position.z = 0.02 + dropPhase * 0.16;
+      }
+    }
   }
   if (rig.toothpasteTubeProp) {
     rig.toothpasteTubeProp.visible = action === 'applyToothpaste';
@@ -1667,6 +1731,23 @@ export function animatePurnima(
     rig.leftArm.rotation.x = -0.4;
     rig.rightArm.rotation.x = -0.8 + Math.sin(elapsed * 7) * 0.3;
     rig.bodyGroup.rotation.x = 0.2;
+  } else if (action === 'waterGarden') {
+    // Tilts watering can smoothly side-to-side over bright garden flower beds!
+    rig.leftLeg.rotation.x = 0;
+    rig.rightLeg.rotation.x = 0;
+    const sweep = Math.sin(elapsed * (tapBurst > 0 ? 7.5 : 3.2));
+    rig.bodyGroup.rotation.x = 0.14;
+    rig.bodyGroup.rotation.y = sweep * 0.18;
+    rig.leftArm.rotation.x = -0.32;
+    rig.leftArm.rotation.z = 0.16;
+    rig.rightArm.rotation.x = -1.08 - tapBurst * 0.14;
+    rig.rightArm.rotation.z = -0.22 + sweep * 0.18;
+    rig.rightArm.rotation.y = -0.14;
+    if (rig.wateringCanProp) {
+      rig.wateringCanProp.rotation.x = 0.38 + tapBurst * 0.16;
+    }
+    rig.head.rotation.x = 0.22;
+    rig.head.rotation.y = sweep * 0.14;
   } else if (action === 'feedFish') {
     rig.leftLeg.rotation.x = 0;
     rig.rightLeg.rotation.x = 0;

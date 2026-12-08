@@ -7,6 +7,7 @@ export interface AmbientAudioState {
   carSpeed: number;
   bikeProximity: number; // 0..1
   bikeSpeed: number;
+  riverProximity?: number; // 0..1
   isPaused: boolean;
 }
 
@@ -28,6 +29,7 @@ class SoundEngine {
   private carTireGain: GainNode | null = null;
   private bikeOsc: OscillatorNode | null = null;
   private bikeGain: GainNode | null = null;
+  private riverGain: GainNode | null = null;
   private nextRainDropAt = 0;
   private nextThunderAt = 0;
 
@@ -193,6 +195,23 @@ class SoundEngine {
 
     this.bikeOsc = bikeOsc;
     this.bikeGain = bikeGain;
+
+    // 4. Mountain River (Khola) Gentle Rushing Water
+    const riverSrc = ctx.createBufferSource();
+    riverSrc.buffer = pinkBuf;
+    riverSrc.loop = true;
+    const riverFilter = ctx.createBiquadFilter();
+    riverFilter.type = 'bandpass';
+    riverFilter.frequency.value = 620;
+    riverFilter.Q.value = 0.72;
+    const riverGain = ctx.createGain();
+    riverGain.gain.value = 0;
+    riverSrc.connect(riverFilter);
+    riverFilter.connect(riverGain);
+    riverGain.connect(ctx.destination);
+    riverSrc.start();
+    this.riverGain = riverGain;
+
     this.nextRainDropAt = ctx.currentTime + 0.5;
     this.nextThunderAt = ctx.currentTime + 8;
   }
@@ -206,6 +225,7 @@ class SoundEngine {
         this.carEngineGain?.gain.setTargetAtTime(0, now, 0.05);
         this.carTireGain?.gain.setTargetAtTime(0, now, 0.05);
         this.bikeGain?.gain.setTargetAtTime(0, now, 0.05);
+        this.riverGain?.gain.setTargetAtTime(0, now, 0.05);
       }
       return;
     }
@@ -265,6 +285,10 @@ class SoundEngine {
     const bikeRpmFactor = 0.85 + Math.min(1.2, state.bikeSpeed / 8.0);
     this.bikeOsc?.frequency.setTargetAtTime(92 * bikeRpmFactor, now, 0.08);
     this.bikeGain?.gain.setTargetAtTime(bikeLevel * 0.075, now, 0.08);
+
+    // Himalayan river flow ambience
+    const riverLevel = (state.riverProximity ?? 0) * state.outdoorFactor * master;
+    this.riverGain?.gain.setTargetAtTime(riverLevel * 0.145, now, 0.14);
   }
 
   public unlockAudio() {
@@ -579,6 +603,32 @@ class SoundEngine {
   playBark() {
     this.playTone(280, 140, 0.1, 'sawtooth', 0.11, 0);
     this.playTone(310, 130, 0.11, 'sawtooth', 0.11, 0.13);
+  }
+
+  playWaterPour() {
+    this.playNoise({
+      filterType: 'bandpass',
+      startFreq: 1350,
+      endFreq: 2400,
+      q: 1.5,
+      duration: 0.34,
+      volume: 0.14,
+    });
+    this.playTone(620, 940, 0.12, 'sine', 0.06, 0.03);
+    this.playTone(980, 1280, 0.09, 'sine', 0.05, 0.14);
+  }
+
+  playTempleBell() {
+    const partials: [number, number, number][] = [
+      [330, 1.45, 0.16],
+      [661.5, 1.1, 0.12],
+      [992.8, 0.85, 0.08],
+      [1326, 0.55, 0.055],
+      [1985, 0.35, 0.035],
+    ];
+    partials.forEach(([freq, dur, vol]) => {
+      this.playTone(freq, freq * 0.996, dur, 'sine', vol, 0);
+    });
   }
 
   playCameraClick() {

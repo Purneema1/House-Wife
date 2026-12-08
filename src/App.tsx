@@ -248,6 +248,9 @@ export default function App() {
     } else if (activeMiniGame === 'feed_fish') {
       autoWalkTargetRef.current = null;
       setActiveAction('feedFish');
+    } else if (activeMiniGame === 'water_garden') {
+      autoWalkTargetRef.current = null;
+      setActiveAction('waterGarden');
     } else if (
       activeAction === 'applyToothpaste' ||
       activeAction === 'brush' ||
@@ -260,7 +263,8 @@ export default function App() {
       activeAction === 'clean' ||
       activeAction === 'eat' ||
       activeAction === 'watchTV' ||
-      activeAction === 'feedFish'
+      activeAction === 'feedFish' ||
+      activeAction === 'waterGarden'
     ) {
       setActiveAction('idle');
     }
@@ -489,6 +493,7 @@ export default function App() {
     if (
       stationId === 'shop_gate' ||
       stationId === 'garden_gate' ||
+      stationId === 'garden_bed' ||
       stationId === 'dog_spot' ||
       stationId === 'office_portal'
     ) {
@@ -557,6 +562,17 @@ export default function App() {
       }
       if (station.id === 'shop_gate') {
         setActiveModal('shop');
+        return;
+      }
+      if (station.id === 'mandir_bell') {
+        roomCommandRef.current = { type: 'ring_mandir_bell' };
+        sound.playTempleBell();
+        setGameState((prev) => ({
+          ...prev,
+          happiness: Math.min(100, prev.happiness + 4),
+          xp: prev.xp + 10,
+        }));
+        showToast('Om Namah Shivaya! Mandir Ghanta Bajyo (+4 Happiness)');
         return;
       }
       if (station.id === 'office_portal') {

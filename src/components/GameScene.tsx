@@ -23,6 +23,7 @@ import {
   detectActiveNeighborHouse,
   worldToNeighborLocal,
 } from '../game/three/neighbors';
+import { getNepalRiverCenterX, getNepalSurfaceFloorY } from '../game/three/nepalWorld';
 import { updateOutdoorWorld } from '../game/three/outdoor';
 import { animateAquarium, animateCarWheels } from '../game/three/pets';
 import { createSkyAtmosphere } from '../game/three/sky';
@@ -69,6 +70,9 @@ export type RoomCommand =
     }
   | {
       type: 'toggle_garden_gate';
+    }
+  | {
+      type: 'ring_mandir_bell';
     };
 
 interface GameSceneProps {
@@ -185,6 +189,8 @@ function getSurfaceFloorY(
   if (detectRoom(x, z, bounds) !== 'outdoor') return 0.14;
   if (isInsideOffice(x, z) || isInsideShop(x, z)) return 0.14;
   if (neighborHouses && detectActiveNeighborHouse(x, z, neighborHouses)) return 0.14;
+  const nepalY = getNepalSurfaceFloorY(x, z);
+  if (nepalY > 0) return nepalY;
   return 0.0;
 }
 
@@ -399,7 +405,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x5bc0f8);
-    scene.fog = new THREE.Fog(0x5bc0f8, 58, 155);
+    scene.fog = new THREE.Fog(0x5bc0f8, 82, 245);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -416,7 +422,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       computeFovForAspect(initAspect, Boolean(stateRef.current.settings.wideFov)),
       initAspect,
       0.1,
-      260
+      360
     );
 
     const hemiLight = new THREE.HemisphereLight(0xbbe8ff, 0x4f7736, 0.78);
@@ -617,6 +623,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       renderer.setSize(w, h);
     };
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
     resizeObserver?.observe(container);
@@ -971,6 +979,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
           doorsOpen.garden = !doorsOpen.garden;
           gateWasCrossed = false;
           roomCallbackRef.current(currentRoom, { ...doorsOpen });
+        } else if (cmd.type === 'ring_mandir_bell') {
+          worldRefs.nepalWorld.triggerBellRing();
         } else if (cmd.type === 'open_and_enter') {
           if (cmd.room === 'bathroom') {
             // Auto-close bathroom door right behind Purnima after entering!
@@ -1026,6 +1036,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       const isEatChore = actionRef.current === 'eat';
       const isWatchTVChore = actionRef.current === 'watchTV';
       const isFeedFishChore = actionRef.current === 'feedFish';
+      const isGardenChore = actionRef.current === 'waterGarden';
       const isOfficeWorkChore = liveChoreKindRef.current === 'umesh_office';
       const isLiveChore =
         isBrushingOrWashing ||
@@ -1038,6 +1049,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         isEatChore ||
         isWatchTVChore ||
         isFeedFishChore ||
+        isGardenChore ||
         isOfficeWorkChore;
 
       // 1. Movement Input
@@ -1127,6 +1139,13 @@ export const GameScene: React.FC<GameSceneProps> = ({
         doorsOpen.bedroom = false;
         nextX = THREE.MathUtils.damp(pPos.x, -2.35, 8, delta);
         nextZ = THREE.MathUtils.damp(pPos.z, -3.92, 8, delta);
+        pPos.yaw = Math.PI;
+      } else if (isGardenChore) {
+        doorsOpen.bathroom = false;
+        doorsOpen.kitchen = false;
+        doorsOpen.bedroom = false;
+        nextX = THREE.MathUtils.damp(pPos.x, 3.2, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, 7.38, 8, delta);
         pPos.yaw = Math.PI;
       } else if (hasManualInput) {
         autoWalkTargetRef.current = null;
@@ -1254,8 +1273,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       // Apply neighborhood world bounds, door-only room wall collisions, furniture & enterable neighbor house collisions
       const prevPlayerZ = pPos.z;
-      nextX = THREE.MathUtils.clamp(nextX, -38.5, 39.5);
-      nextZ = THREE.MathUtils.clamp(nextZ, -12.5, 28.5);
+      nextX = THREE.MathUtils.clamp(nextX, -38.5, 49.2);
+      nextZ = THREE.MathUtils.clamp(nextZ, -15.5, 29.2);
       if (!isLiveChore) {
         const wallPass1 = applyRoomWallCollisions(pPos.x, pPos.z, nextX, nextZ);
         const furnPass = resolveObstacleCollisions(wallPass1.x, wallPass1.z);
@@ -1737,7 +1756,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       worldRefs.wardrobeRightPivot.rotation.y = -doorAngles.wardrobe;
 
       // Full realistic house exterior when outside; hidden automatically when inside so all rooms stay clear!
-      const isLiveIndoorChore = isLiveChore && !isOfficeWorkChore;
+      const isLiveIndoorChore = isLiveChore && !isOfficeWorkChore && !isGardenChore;
       const showFullHouseExterior =
         currentRoom === 'outdoor' && !isLiveIndoorChore && !wardrobeOpenRef.current;
       worldRefs.houseExteriorGroup.visible = showFullHouseExterior;
@@ -2048,12 +2067,14 @@ export const GameScene: React.FC<GameSceneProps> = ({
         worldRefs.dog.tail.rotation.z = Math.sin(elapsed * 10) * 0.45;
       }
 
-      // 3b. Animate Outdoor Road Traffic (Collision-free Cars, Motorbikes, Scooters, Pedestrians) & Realistic Butterflies
-      updateOutdoorWorld(worldRefs.outdoor, elapsed, delta, mins >= 1050 || mins < 390, {
+      // 3b. Animate Outdoor Road Traffic, Nepal Khola River, Prayer Flags, Diyo Flames & Temple Bell
+      const isDuskOrNight = mins >= 1050 || mins < 390;
+      updateOutdoorWorld(worldRefs.outdoor, elapsed, delta, isDuskOrNight, {
         active: isDrivingCar,
         x: smoothCarPos.x,
         z: smoothCarPos.z,
       });
+      worldRefs.nepalWorld.update(elapsed, delta, isDuskOrNight);
 
       // 4. Weather & Day/Night Lighting + Natural Sky/Clouds/Sun/Moon
       const weather = computeWeatherFromState(mins, gs.weatherMode);
@@ -2099,6 +2120,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
         closestCarDist < 22 ? THREE.MathUtils.clamp(1 - closestCarDist / 22, 0, 1) : 0;
       const bikeProximity =
         closestBikeDist < 20 ? THREE.MathUtils.clamp(1 - closestBikeDist / 20, 0, 1) : 0;
+      const riverDist = Math.abs(pPos.x - getNepalRiverCenterX(pPos.z));
+      const riverProximity =
+        riverDist < 22 ? THREE.MathUtils.clamp(1 - riverDist / 22, 0, 1) : 0;
       const inAnyIndoors = currentRoom !== 'outdoor' || Boolean(activeNeighbor);
       sound.updateAmbient({
         raining: weather === 'rainy',
@@ -2107,6 +2131,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         carSpeed: closestCarSpeed,
         bikeProximity,
         bikeSpeed: closestBikeSpeed,
+        riverProximity,
         isPaused: Boolean(pausedRef.current),
       });
 
@@ -2268,6 +2293,13 @@ export const GameScene: React.FC<GameSceneProps> = ({
           } else {
             _camGoal.set(-1.12, 1.66, -2.95);
           }
+        } else if (isGardenChore) {
+          _lookTarget.set(3.2, 0.72, 6.45);
+          if (isPortrait) {
+            _camGoal.set(4.55 + 0.35 * pull, 1.92 + 0.25 * pull, 9.45 + 0.45 * pull);
+          } else {
+            _camGoal.set(4.85, 1.78, 8.95);
+          }
         } else if (isOfficeWorkChore) {
           _lookTarget.set(18.42, 0.96, 4.18);
           if (isPortrait) {
@@ -2425,6 +2457,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         carSpeed: 0,
         bikeProximity: 0,
         bikeSpeed: 0,
+        riverProximity: 0,
         isPaused: true,
       });
       window.removeEventListener('keydown', onKeyDown);
@@ -2435,6 +2468,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
       resizeObserver?.disconnect();
       worldRefs.dispose();
       skyAtmosphere.dispose();

@@ -6,6 +6,7 @@ import {
   createCuteChibiVehicleRider,
 } from './characters';
 import { ObstacleBox } from './house';
+import { getNepalSurfaceFloorY } from './nepalWorld';
 import { CarRig, animateCarWheels, createCarModel } from './pets';
 
 export interface StreetVehicleRig {
@@ -883,7 +884,7 @@ export function buildGardenAndStreetWorld(
     { x: -24.0, z: 20.4, s: 1.18, style: 'fruit', col: 0x15803d },
     { x: 24.0, z: 20.4, s: 1.18, style: 'blossom', col: 0x22c55e },
     { x: -37.2, z: 4.0, s: 1.25, style: 'shade', col: 0x16a34a },
-    { x: 38.4, z: 4.0, s: 1.25, style: 'fruit', col: 0x22c55e },
+    { x: 36.8, z: 4.0, s: 1.22, style: 'fruit', col: 0x22c55e },
     { x: -20, z: -14, s: 1.38, style: 'shade', col: 0x16a34a },
     { x: 20, z: -14, s: 1.34, style: 'shade', col: 0x22c55e },
   ];
@@ -1067,8 +1068,9 @@ export function buildGardenAndStreetWorld(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  for (let dx = -34; dx <= 34; dx += 3.6) {
+  for (let dx = -54; dx <= 54; dx += 3.6) {
     if (Math.abs(dx) < 2.2) continue;
+    if (dx > 35.2 && dx < 49.6) continue;
     const dash = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.14), stripeMat);
     dash.rotation.x = -Math.PI / 2;
     dash.position.set(dx, 0.025, 13.8);
@@ -1081,12 +1083,12 @@ export function buildGardenAndStreetWorld(
     root.add(zebra);
   }
 
-  // Far-side paved sidewalk along opposite edge of road (z = 17.2)
+  // Far-side paved sidewalk along opposite edge of road (z = 17.2, cleanly stopping at river bridge)
   const farSidewalk = new THREE.Mesh(
-    new THREE.BoxGeometry(94, 0.032, 1.3),
+    new THREE.BoxGeometry(84, 0.032, 1.3),
     new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.75 })
   );
-  farSidewalk.position.set(0, 0.016, 17.2);
+  farSidewalk.position.set(-5.5, 0.016, 17.2);
   farSidewalk.receiveShadow = true;
   root.add(farSidewalk);
 
@@ -1271,8 +1273,9 @@ export function updateOutdoorWorld(
   isNightOrDusk: boolean,
   umeshCar?: { active: boolean; x: number; z: number }
 ) {
-  const streetBound = 36;
+  const streetBound = 58;
   const loopLen = streetBound * 2;
+  const pedBound = 35;
 
   // 1. Animate Cars, Motorbikes & Scooters with collision-free following distance & cross-traffic yield!
   for (let i = 0; i < rig.vehicles.length; i++) {
@@ -1329,6 +1332,7 @@ export function updateOutdoorWorld(
     if (v.dir === 1 && v.x > streetBound) v.x -= loopLen;
     if (v.dir === -1 && v.x < -streetBound) v.x += loopLen;
     v.group.position.x = v.x;
+    v.group.position.y = getNepalSurfaceFloorY(v.x, v.laneZ);
 
     if (v.carRig) {
       animateCarWheels(v.carRig, v.speed, delta, isNightOrDusk);
@@ -1348,12 +1352,12 @@ export function updateOutdoorWorld(
     }
   }
 
-  // 2. Animate Walking 3D Pedestrians along sidewalks
+  // 2. Animate Walking 3D Pedestrians along sidewalks (bounded safely west of the Khola river)
   for (let i = 0; i < rig.pedestrians.length; i++) {
     const p = rig.pedestrians[i];
     p.x += p.dir * p.speed * delta;
-    if (p.dir === 1 && p.x > streetBound) p.x = -streetBound;
-    if (p.dir === -1 && p.x < -streetBound) p.x = streetBound;
+    if (p.dir === 1 && p.x > pedBound) p.x = -pedBound;
+    if (p.dir === -1 && p.x < -pedBound) p.x = pedBound;
     p.root.position.x = p.x;
 
     const stride = elapsed * p.speed * 4.2 + p.phaseOffset;

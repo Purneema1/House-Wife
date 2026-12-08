@@ -63,6 +63,7 @@ export type TaskId =
   | 'wash_clothes'
   | 'fold_clothes'
   | 'vacuum_clean'
+  | 'water_garden'
   | 'feed_fish'
   | 'feed_cat'
   | 'feed_dog'
@@ -93,6 +94,7 @@ export type PurnimaAction =
   | 'tiktok'
   | 'eat'
   | 'watchTV'
+  | 'waterGarden'
   | 'jump';
 
 export type UmeshLocation = 'home' | 'driving_to_office' | 'office' | 'driving_home';
@@ -186,6 +188,8 @@ export type StationId =
   | 'bedroom_wardrobe'
   | 'shop_gate'
   | 'garden_gate'
+  | 'garden_bed'
+  | 'mandir_bell'
   | 'office_portal'
   | 'talk_umesh'
   | 'talk_anu'

@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
-import { RotateCcw, Settings } from 'lucide-react';
-import titleSceneLandscapeImg from '../assets/images/title_scene_landscape_1796631415474.jpg';
-import titleScenePortraitImg from '../assets/images/title_scene_portrait_1796631414956.jpg';
+import React, { useEffect, useState } from 'react';
+import { Download, RotateCcw, Settings } from 'lucide-react';
+import titleSceneLandscapeImg from '../assets/images/title_scene_landscape.webp';
+import titleScenePortraitImg from '../assets/images/title_scene_portrait.webp';
 import { HOUSE_LEVELS } from '../game/catalog';
 import { sound } from '../game/sound';
 import { GameState } from '../game/types';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface TitleScreenProps {
   gameState: GameState;
@@ -21,31 +22,40 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onNewGame,
   onOpenSettings,
 }) => {
-  const [portraitFailed, setPortraitFailed] = useState(false);
-  const [landscapeFailed, setLandscapeFailed] = useState(false);
+  const [isPortraitView, setIsPortraitView] = useState(() =>
+    typeof window !== 'undefined' ? window.innerHeight >= window.innerWidth : true
+  );
+  const [imageFailed, setImageFailed] = useState(false);
+  const { isInstallable, isInstalled, install } = usePWAInstall();
 
+  useEffect(() => {
+    const syncOrientation = () => {
+      setIsPortraitView(window.innerHeight >= window.innerWidth);
+    };
+    window.addEventListener('resize', syncOrientation);
+    window.addEventListener('orientationchange', syncOrientation);
+    return () => {
+      window.removeEventListener('resize', syncOrientation);
+      window.removeEventListener('orientationchange', syncOrientation);
+    };
+  }, []);
+
+  const activeTitleSrc = isPortraitView ? titleScenePortraitImg : titleSceneLandscapeImg;
   const levelDef = HOUSE_LEVELS[gameState.level - 1];
   const hasProgress = hasSave && gameState.started;
 
   return (
-    <div className="fixed inset-0 z-40 overflow-hidden select-none bg-gradient-to-b from-sky-400 via-amber-200 to-emerald-600">
-      {/* Full-bleed animated illustrated scene featuring the House, Purnima & Umesh */}
-      {!portraitFailed && (
+    <div className="fixed inset-0 w-full h-[100dvh] z-40 overflow-hidden select-none bg-gradient-to-b from-sky-400 via-amber-200 to-emerald-600">
+      {/* Fast WebP full-bleed animated illustrated scene featuring the House, Purnima & Umesh */}
+      {!imageFailed && (
         <img
-          src={titleScenePortraitImg}
+          src={activeTitleSrc}
           alt="House Wife cozy home with Purnima and Umesh in the sunny garden"
+          fetchPriority="high"
+          decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => setPortraitFailed(true)}
-          className="portrait:block landscape:hidden absolute inset-0 w-full h-full object-cover object-center title-bg-pan"
-        />
-      )}
-      {!landscapeFailed && (
-        <img
-          src={titleSceneLandscapeImg}
-          alt="House Wife cozy home with Purnima and Umesh in the sunny garden"
-          referrerPolicy="no-referrer"
-          onError={() => setLandscapeFailed(true)}
-          className="hidden landscape:block absolute inset-0 w-full h-full object-cover object-center title-bg-pan"
+          onError={() => setImageFailed(true)}
+          className="absolute inset-0 w-full h-full object-cover object-center title-bg-pan"
         />
       )}
 
@@ -60,7 +70,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-emerald-950/55 via-emerald-950/20 to-transparent" />
 
       {/* Title Logo (top sky) + Center Scene Window + Play/Settings Controls (bottom grass) */}
-      <div className="relative z-10 w-full h-full flex flex-col items-center justify-between px-4 pt-3 pb-4 sm:pt-4 sm:pb-5 landscape:pt-2 landscape:pb-3 pointer-events-none">
+      <div className="relative z-10 w-full h-full flex flex-col items-center justify-between pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] landscape:pt-[max(0.5rem,env(safe-area-inset-top))] landscape:pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-events-none">
         {/* Arched 3D Cartoon Golden "HOUSE WIFE" Logo (spring entrance + lively float) */}
         <div className="w-full max-w-[330px] sm:max-w-[400px] landscape:max-w-[270px] lg:landscape:max-w-[360px] mt-1 sm:mt-2 landscape:mt-0 title-logo-enter">
           <div className="title-logo-float">
@@ -261,6 +271,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             )}
           </div>
+
+          {isInstallable && !isInstalled && (
+            <button
+              type="button"
+              onClick={() => {
+                sound.playTap();
+                void install();
+              }}
+              className="title-btn-enter-3 w-full h-10 rounded-xl bg-emerald-500 hover:bg-emerald-600 border-2 border-emerald-900 shadow-[0_3px_0_#064e3b,0_6px_14px_rgba(15,23,42,0.35)] px-4 flex items-center justify-center gap-2 text-white font-display font-bold text-xs tracking-wide active:translate-y-0.5 transition whitespace-nowrap"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              <span>INSTALL APP</span>
+            </button>
+          )}
 
           {hasProgress && (
             <div className="title-meta-fade text-xs font-bold text-white/95 tracking-wide drop-shadow-[0_2px_4px_rgba(15,23,42,0.9)] text-center tabular-nums">

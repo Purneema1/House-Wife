@@ -5,6 +5,7 @@ import { DRESS_CATALOG } from '../catalog';
 import { HouseLevel, InteractiveStation, RoomId, ShopItemId } from '../types';
 import { ProceduralMaterialLibrary } from './materials';
 import { NeighborHouseRig, buildNeighborHouses } from './neighbors';
+import { NepalSurroundingsRig, createNepalSurroundings } from './nepalWorld';
 import {
   AquariumRig,
   CarRig,
@@ -104,6 +105,7 @@ export interface HouseWorldRefs {
   updateDigitalClock: (now: Date) => void;
   outdoor: OutdoorWorldRig;
   neighborHouses: NeighborHouseRig[];
+  nepalWorld: NepalSurroundingsRig;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   dispose: () => void;
 }
@@ -310,12 +312,29 @@ export function getInteractiveStations(
       radius: 2.05,
     },
     {
+      id: 'garden_bed',
+      label: 'Garden Flower Bed',
+      actionLabel: 'Water Garden Flowers',
+      x: 3.2,
+      z: 7.45,
+      radius: 1.75,
+      taskId: 'water_garden',
+    },
+    {
       id: 'shop_gate',
       label: 'Dream Mart Shop',
       actionLabel: 'Enter Shop',
       x: -15.6,
       z: 8.4,
       radius: 2.5,
+    },
+    {
+      id: 'mandir_bell',
+      label: 'Pashupati Mandir',
+      actionLabel: 'Ring Temple Bell & Pray',
+      x: 28.6,
+      z: 19.35,
+      radius: 2.2,
     }
   );
 
@@ -525,17 +544,23 @@ export function buildHouseWorld(
     metalness: 0.04,
   });
 
-  // 1. Expansive Ground Lawn + Road + Walkway + Driveway
-  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), mats.grassGround);
+  // 1. Expansive Ground Lawn + Road (Split around Khola River Bridge) + Walkway + Driveway
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), mats.grassGround);
   lawn.rotation.x = -Math.PI / 2;
   lawn.receiveShadow = true;
   root.add(lawn);
 
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(140, 5.6), mats.roadAsphalt);
-  road.rotation.x = -Math.PI / 2;
-  road.position.set(0, 0.012, 13.8);
-  road.receiveShadow = true;
-  root.add(road);
+  const roadWest = new THREE.Mesh(new THREE.PlaneGeometry(156.5, 5.6), mats.roadAsphalt);
+  roadWest.rotation.x = -Math.PI / 2;
+  roadWest.position.set(-41.75, 0.012, 13.8);
+  roadWest.receiveShadow = true;
+  root.add(roadWest);
+
+  const roadEast = new THREE.Mesh(new THREE.PlaneGeometry(80, 5.6), mats.roadAsphalt);
+  roadEast.rotation.x = -Math.PI / 2;
+  roadEast.position.set(88.5, 0.012, 13.8);
+  roadEast.receiveShadow = true;
+  root.add(roadEast);
 
   const walkwayMat = new THREE.MeshStandardMaterial({
     color: level >= 4 ? 0xf1f5f9 : 0xcbd5e1,
@@ -3803,9 +3828,11 @@ export function buildHouseWorld(
   }
   root.add(dirtGroup);
 
-  // Lush 3D Garden (Flowering Trees, Raised Flower Beds, Bench, Butterflies) + Moving 3D Street Traffic & Pedestrians
+  // Lush 3D Garden, Neighbor Houses & Full 3D Nepal Surroundings (Himalayas, Pagoda Mandir, Flowing Khola & Bridges)
   const outdoor = buildGardenAndStreetWorld(level, has('dog'), root, obstacles, indoorLights);
   const neighborHouses = buildNeighborHouses(root, mats, indoorLights);
+  const nepalWorld = createNepalSurroundings(obstacles, indoorLights, isSoftwareGl);
+  root.add(nepalWorld.group);
 
   // Enclosed Garden Compound Perimeter Fence + Ornate Double Walk-In Garden Gate + Driveway Car Gate
   const fenceCreamMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.72 });
@@ -4467,11 +4494,13 @@ export function buildHouseWorld(
     updateDigitalClock,
     outdoor,
     neighborHouses,
+    nepalWorld,
     bounds,
     dispose: () => {
       isDisposed = true;
       outdoor.dispose();
       neighborHouses.forEach((n) => n.dispose());
+      nepalWorld.dispose();
       bathroomMirror.dispose();
       raisedTileMat.dispose();
       tvTexture.dispose();
