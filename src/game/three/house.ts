@@ -1884,21 +1884,11 @@ export function buildHouseWorld(
     }
   });
 
-  // Indoor Ceiling Lights + Rotating Ceiling Fan
-  const homeLight = new THREE.PointLight(0xffedd5, 1.45, 22, 1.5);
-  homeLight.position.set(0, 2.75, -0.6);
+  // Indoor Ceiling Lights + Rotating Ceiling Fan (kept to essential lights for fast 60fps mobile shading)
+  const homeLight = new THREE.PointLight(0xffedd5, 1.65, 28, 1.35);
+  homeLight.position.set(0, 2.75, -0.4);
   root.add(homeLight);
   indoorLights.push(homeLight);
-
-  const bathLight = new THREE.PointLight(0xfef9c3, 1.1, 8, 1.5);
-  bathLight.position.set(-5.2, 2.45, 1.8);
-  root.add(bathLight);
-  indoorLights.push(bathLight);
-
-  const kitchenLight = new THREE.PointLight(0xfffbeb, 1.1, 8, 1.5);
-  kitchenLight.position.set(4.8, 2.45, -3.0);
-  root.add(kitchenLight);
-  indoorLights.push(kitchenLight);
 
   const ceilingFan = new THREE.Group();
   ceilingFan.position.set(-0.15, 2.85, -1.95);
@@ -2254,24 +2244,37 @@ export function buildHouseWorld(
   const tvTexture = new THREE.CanvasTexture(tvCanvas);
   tvTexture.colorSpace = THREE.SRGBColorSpace;
   let lastTvDrawTime = -1;
+  let lastTvWasOn: boolean | null = null;
+  let lastTvChannel = -1;
 
   const updateTvScreen = (channel: number, elapsed: number, isOn: boolean) => {
     if (!tvCtx) return;
-    if (elapsed - lastTvDrawTime < 0.08 && lastTvDrawTime >= 0) return;
-    lastTvDrawTime = elapsed;
-
-    const w = tvCanvas.width;
-    const h = tvCanvas.height;
     if (!isOn) {
+      if (lastTvWasOn === false) return;
+      lastTvWasOn = false;
       tvCtx.fillStyle = '#0f172a';
-      tvCtx.fillRect(0, 0, w, h);
+      tvCtx.fillRect(0, 0, tvCanvas.width, tvCanvas.height);
       tvCtx.fillStyle = 'rgba(56, 189, 248, 0.22)';
       tvCtx.beginPath();
-      tvCtx.arc(w / 2, h / 2, 18, 0, Math.PI * 2);
+      tvCtx.arc(tvCanvas.width / 2, tvCanvas.height / 2, 18, 0, Math.PI * 2);
       tvCtx.fill();
       tvTexture.needsUpdate = true;
       return;
     }
+    if (
+      lastTvWasOn === true &&
+      lastTvChannel === channel &&
+      elapsed - lastTvDrawTime < 0.14 &&
+      lastTvDrawTime >= 0
+    ) {
+      return;
+    }
+    lastTvWasOn = true;
+    lastTvChannel = channel;
+    lastTvDrawTime = elapsed;
+
+    const w = tvCanvas.width;
+    const h = tvCanvas.height;
 
     const ch = Math.max(0, channel % 3);
     if (ch === 0) {
@@ -3279,11 +3282,6 @@ export function buildHouseWorld(
   posMonitor.position.set(1.72, 1.26, 0.35);
   shopGroup.add(posMonitor);
 
-  const shopLight = new THREE.PointLight(0xffedd5, 1.8, 14, 1.4);
-  shopLight.position.set(-15.6, 2.75, 4.8);
-  root.add(shopLight);
-  indoorLights.push(shopLight);
-
   // Solid perimeter walls & counters inside Dream Mart Shop (front entrance at x: -16.65..-14.55 remains walk-in!)
   obstacles.push(
     { minX: -18.45, maxX: -12.75, minZ: 1.9, maxZ: 3.15 },
@@ -3466,7 +3464,17 @@ export function buildHouseWorld(
   const mCtx = monitorCanvas.getContext('2d');
   const monitorTex = new THREE.CanvasTexture(monitorCanvas);
 
+  let lastLaptopDrawTime = -1;
+  let lastLaptopWorking: boolean | null = null;
+
   const updateOfficeLaptop = (t: number, isWorking: boolean) => {
+    if (lastLaptopWorking === isWorking) {
+      if (!isWorking) return;
+      if (t - lastLaptopDrawTime < 0.22 && lastLaptopDrawTime >= 0) return;
+    }
+    lastLaptopWorking = isWorking;
+    lastLaptopDrawTime = t;
+
     if (lCtx) {
       lCtx.fillStyle = isWorking ? '#0b1120' : '#1e293b';
       lCtx.fillRect(0, 0, 256, 160);
@@ -3769,14 +3777,13 @@ export function buildHouseWorld(
   offPlantLeaf.position.set(-2.4, 0.76, 1.82);
   officeGroup.add(offPlantLeaf);
 
-  const officeLight = new THREE.PointLight(0xe0f2fe, 1.9, 15, 1.4);
+  const officeLight = new THREE.PointLight(0xe0f2fe, 1.9, 16, 1.4);
   officeLight.position.set(18.5, 2.8, 4.4);
   root.add(officeLight);
   indoorLights.push(officeLight);
 
+  // Kept unattached to scene to avoid extra fragment-shader PointLight passes while preserving interface
   const officeLaptopLight = new THREE.PointLight(0x38bdf8, 0.9, 3.2, 1.8);
-  officeLaptopLight.position.set(18.5, 1.25, 4.4);
-  root.add(officeLaptopLight);
 
   // Office walls, desk & parking stop obstacles (front open glass doorway x: 17.45..19.55 remains walkable!)
   obstacles.push(
@@ -3931,11 +3938,6 @@ export function buildHouseWorld(
     const lanternRoof = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.12, 8), wroughtIronMat);
     lanternRoof.position.set(gx, 2.0, 9.92);
     root.add(lanternRoof);
-
-    const gateLight = new THREE.PointLight(0xfde68a, 0.85, 6.5, 1.8);
-    gateLight.position.set(gx, 2.0, 10.15);
-    root.add(gateLight);
-    indoorLights.push(gateLight);
   });
 
   // Paved Threshold Stepping Pad connecting Yard Stepping Stones to Front Sidewalk

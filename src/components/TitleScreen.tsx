@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, RotateCcw, Settings } from 'lucide-react';
+import { Download, Maximize2, Minimize2, RotateCcw, Settings } from 'lucide-react';
 import titleSceneLandscapeImg from '../assets/images/title_scene_landscape.webp';
 import titleScenePortraitImg from '../assets/images/title_scene_portrait.webp';
 import { HOUSE_LEVELS } from '../game/catalog';
@@ -10,6 +10,9 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 interface TitleScreenProps {
   gameState: GameState;
   hasSave: boolean;
+  isFullscreen?: boolean;
+  onEnterFullscreen?: () => void;
+  onToggleFullscreen?: () => void;
   onPlay: () => void;
   onNewGame: () => void;
   onOpenSettings: () => void;
@@ -18,6 +21,9 @@ interface TitleScreenProps {
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   gameState,
   hasSave,
+  isFullscreen = false,
+  onEnterFullscreen,
+  onToggleFullscreen,
   onPlay,
   onNewGame,
   onOpenSettings,
@@ -45,7 +51,34 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const hasProgress = hasSave && gameState.started;
 
   return (
-    <div className="fixed inset-0 w-full h-[100dvh] z-40 overflow-hidden select-none bg-gradient-to-b from-sky-400 via-amber-200 to-emerald-600">
+    <div
+      onClick={() => {
+        if (!isFullscreen) onEnterFullscreen?.();
+      }}
+      className="fixed inset-0 w-full h-[100dvh] z-40 overflow-hidden select-none bg-gradient-to-b from-sky-400 via-amber-200 to-emerald-600"
+    >
+      {/* Top-right Fullscreen Toggle so status bar & navigation bar hide cleanly */}
+      {onToggleFullscreen && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            sound.unlockAudio();
+            sound.playTap();
+            onToggleFullscreen();
+          }}
+          aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+          title={isFullscreen ? 'Exit Fullscreen' : 'Full Screen (Hide Status Bar)'}
+          className="fixed top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 w-11 h-11 rounded-2xl bg-slate-900/60 hover:bg-slate-900/80 border border-white/25 text-white shadow-lg backdrop-blur-sm flex items-center justify-center active:scale-90 transition"
+        >
+          {isFullscreen ? (
+            <Minimize2 className="w-5 h-5 text-amber-300" />
+          ) : (
+            <Maximize2 className="w-5 h-5 text-white" />
+          )}
+        </button>
+      )}
+
       {/* Fast WebP full-bleed animated illustrated scene featuring the House, Purnima & Umesh */}
       {!imageFailed && (
         <img
@@ -205,7 +238,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <button
               type="button"
               onClick={() => {
+                sound.unlockAudio();
                 sound.playTap();
+                onEnterFullscreen?.();
                 onPlay();
               }}
               className="title-play-pulse relative overflow-hidden w-full h-14 sm:h-16 rounded-2xl bg-gradient-to-b from-fuchsia-400 via-purple-500 to-purple-700 border-2 border-purple-950 shadow-[0_6px_0_#3b0764,0_12px_24px_rgba(15,23,42,0.45)] flex items-center justify-center hover:brightness-110 active:translate-y-1 active:shadow-[0_2px_0_#3b0764] transition duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300 whitespace-nowrap"
@@ -225,7 +260,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      sound.unlockAudio();
                       sound.playTap();
+                      onEnterFullscreen?.();
                       onNewGame();
                     }}
                     className="group title-btn-float-a relative overflow-hidden w-full h-12 rounded-2xl bg-gradient-to-b from-sky-300 via-sky-500 to-blue-700 border-2 border-blue-950 shadow-[0_4px_0_#1e3a8a,0_8px_16px_rgba(15,23,42,0.4)] px-4 flex items-center justify-center gap-2 text-white font-display font-extrabold text-sm tracking-wide hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_#1e3a8a] transition duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300 whitespace-nowrap shrink-0"
@@ -240,7 +277,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      sound.unlockAudio();
                       sound.playTap();
+                      onEnterFullscreen?.();
                       onOpenSettings();
                     }}
                     aria-label="Settings"
@@ -258,7 +297,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    sound.unlockAudio();
                     sound.playTap();
+                    onEnterFullscreen?.();
                     onOpenSettings();
                   }}
                   className="group title-btn-float-a relative overflow-hidden w-full h-12 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 border-2 border-amber-950 shadow-[0_4px_0_#78350f,0_8px_16px_rgba(15,23,42,0.4)] px-5 flex items-center justify-center gap-2 text-amber-950 font-display font-black text-base tracking-wide hover:brightness-105 active:translate-y-0.5 active:shadow-[0_2px_0_#78350f] transition duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white whitespace-nowrap"

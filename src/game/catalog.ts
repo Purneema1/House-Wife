@@ -1158,8 +1158,12 @@ export function createInitialGameState(): GameState {
       wideFov: false,
       joystickScale: 1,
       joystickSide: 'left',
-      joystickOffsetY: 0,
+      joystickOffsetY: 56,
+      joystickOffsetX: 12,
       joystickSensitivity: 1,
+      joystickOpacity: 0.9,
+      joystickColor: 'amber',
+      joystickCustomized: false,
     },
     lastSavedAt: Date.now(),
   };

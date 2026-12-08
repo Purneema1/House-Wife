@@ -660,11 +660,10 @@ export function createNepalSurroundings(
   stupaGroup.add(plinth1);
 
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(1.55, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    new THREE.SphereGeometry(1.55, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
     whitewashMat
   );
   dome.position.y = 1.25;
-  dome.castShadow = true;
   stupaGroup.add(dome);
 
   const harmikaMat = track(new THREE.MeshStandardMaterial({ map: stupaEyesTex, roughness: 0.35 }));
@@ -680,10 +679,8 @@ export function createNepalSurroundings(
   stupaTop.position.y = 4.6;
   stupaGroup.add(stupaTop);
 
+  // Kept unattached so WebGL fragment shaders stay lean on mobile GPUs
   const stupaLight = new THREE.PointLight(0xfde68a, 0.0, 14, 1.8);
-  stupaLight.position.set(-24.5, 4.2, -16.5);
-  indoorLights.push(stupaLight);
-  himalGroup.add(stupaLight);
 
   // Prayer flag lines radiating from Stupa spire out to 4 wooden poles!
   [
@@ -1085,9 +1082,6 @@ export function createNepalSurroundings(
   });
 
   const ghatLight = new THREE.PointLight(0xfbbf24, 0.0, 11, 1.8);
-  ghatLight.position.set(36.6, 1.6, 22.5);
-  indoorLights.push(ghatLight);
-  ghatGroup.add(ghatLight);
 
   // Wooden Nepali Khola Dunga Boat moored near the Ghat steps
   const dungaBoat = new THREE.Group();
@@ -1132,19 +1126,16 @@ export function createNepalSurroundings(
   // 4B. 3-Step Carved Plinth ("Pedi") + Entrance Stairs
   const pedi1 = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.18, 4.8), redBrickMat);
   pedi1.position.y = 0.13;
-  pedi1.castShadow = true;
   pedi1.receiveShadow = true;
   mandirRoot.add(pedi1);
 
   const pedi2 = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.18, 4.1), stoneDarkMat);
   pedi2.position.y = 0.31;
-  pedi2.castShadow = true;
   pedi2.receiveShadow = true;
   mandirRoot.add(pedi2);
 
   const pedi3 = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.18, 3.5), redBrickMat);
   pedi3.position.y = 0.49;
-  pedi3.castShadow = true;
   pedi3.receiveShadow = true;
   mandirRoot.add(pedi3);
 
@@ -1152,7 +1143,6 @@ export function createNepalSurroundings(
   [0, 1, 2].forEach((s) => {
     const stair = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.16, 0.44), stoneGreyMat);
     stair.position.set(0, 0.12 + s * 0.16, 2.55 - s * 0.38);
-    stair.castShadow = true;
     stair.receiveShadow = true;
     mandirRoot.add(stair);
   });
@@ -1213,7 +1203,6 @@ export function createNepalSurroundings(
   // Back, West, and East brick walls (Front +Z left open as sacred entrance!)
   const backWall = new THREE.Mesh(new THREE.BoxGeometry(sanctumW, sanctumH, 0.24), redBrickMat);
   backWall.position.set(0, pillarBaseY + sanctumH / 2, -sanctumW / 2 + 0.12);
-  backWall.castShadow = true;
   mandirRoot.add(backWall);
 
   [-1, 1].forEach((side) => {
@@ -1222,7 +1211,6 @@ export function createNepalSurroundings(
       redBrickMat
     );
     sideWall.position.set(side * (sanctumW / 2 - 0.12), pillarBaseY + sanctumH / 2, -0.1);
-    sideWall.castShadow = true;
     mandirRoot.add(sideWall);
   });
 
@@ -1246,7 +1234,6 @@ export function createNepalSurroundings(
     [-1.55, 1.55].forEach((pz) => {
       const col = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.92, 0.14), newariWoodMat);
       col.position.set(px, pillarBaseY + 0.96, pz);
-      col.castShadow = true;
       mandirRoot.add(col);
       const cap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.28), newariWoodMat);
       cap.position.set(px, pillarBaseY + 1.88, pz);
@@ -1313,7 +1300,6 @@ export function createNepalSurroundings(
   bellPivot.add(bellCrown);
   const bellBody = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 0.26, 14, 1, false), goldMat);
   bellBody.position.y = -0.44;
-  bellBody.castShadow = true;
   bellPivot.add(bellBody);
   const bellRim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.032, 8, 16), copperTrimMat);
   bellRim.rotation.x = Math.PI / 2;
@@ -1333,7 +1319,6 @@ export function createNepalSurroundings(
   const roof1 = new THREE.Mesh(new THREE.ConeGeometry(3.45, 1.25, 4), pagodaRoofMat);
   roof1.rotation.y = Math.PI / 4;
   roof1.position.y = pillarBaseY + sanctumH + 0.58;
-  roof1.castShadow = true;
   mandirRoot.add(roof1);
 
   const roof1Trim = new THREE.Mesh(new THREE.BoxGeometry(4.92, 0.1, 4.92), copperTrimMat);
@@ -1358,13 +1343,11 @@ export function createNepalSurroundings(
   // Tier 2 Upper Pavilion
   const tier2Box = new THREE.Mesh(new THREE.BoxGeometry(2.15, 1.15, 2.15), redBrickMat);
   tier2Box.position.y = pillarBaseY + sanctumH + 1.38;
-  tier2Box.castShadow = true;
   mandirRoot.add(tier2Box);
 
   const roof2 = new THREE.Mesh(new THREE.ConeGeometry(2.38, 1.1, 4), pagodaRoofMat);
   roof2.rotation.y = Math.PI / 4;
   roof2.position.y = pillarBaseY + sanctumH + 2.38;
-  roof2.castShadow = true;
   mandirRoot.add(roof2);
 
   const roof2Trim = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.09, 3.4), copperTrimMat);
@@ -1394,7 +1377,6 @@ export function createNepalSurroundings(
   tulsiGroup.position.set(-2.95, 0.07, 2.85);
   const tulsiBase = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.65, 0.85), redBrickMat);
   tulsiBase.position.y = 0.325;
-  tulsiBase.castShadow = true;
   tulsiGroup.add(tulsiBase);
   const tulsiCap = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.1, 0.95), whitewashMat);
   tulsiCap.position.y = 0.7;
@@ -1435,14 +1417,12 @@ export function createNepalSurroundings(
   chautara.position.set(2.95, 0.07, -2.95);
   const chBase = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.42, 1.75), stoneGreyMat);
   chBase.position.y = 0.21;
-  chBase.castShadow = true;
   chautara.add(chBase);
   const pTrunk = new THREE.Mesh(
     new THREE.CylinderGeometry(0.18, 0.28, 2.1, 8),
     track(new THREE.MeshStandardMaterial({ color: 0x6b3e26, roughness: 0.9 }))
   );
   pTrunk.position.y = 1.4;
-  pTrunk.castShadow = true;
   chautara.add(pTrunk);
   const pCrownMat = track(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 }));
   [
@@ -1453,7 +1433,6 @@ export function createNepalSurroundings(
   ].forEach(([cx, cy, cz, r]) => {
     const cMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), pCrownMat);
     cMesh.position.set(cx, cy, cz);
-    cMesh.castShadow = true;
     chautara.add(cMesh);
   });
   mandirRoot.add(chautara);

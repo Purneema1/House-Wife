@@ -14,11 +14,14 @@ import {
   ListChecks,
   Lock,
   LogOut,
+  Maximize2,
   Menu,
   MessageCircle,
+  Minimize2,
   Moon,
   Pause,
   RotateCcw,
+  Settings,
   ShoppingBag,
   Sparkles,
   Sun,
@@ -71,6 +74,7 @@ import {
   StationId,
   TaskId,
 } from './game/types';
+import { useFullscreen } from './hooks/useFullscreen';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 
 const TUTORIAL_STEPS = [
@@ -158,6 +162,7 @@ export default function App() {
   });
 
   const isOnline = useOnlineStatus();
+  const { isFullscreen, enterFullscreen, toggleFullscreen } = useFullscreen();
   const joystickRef = useRef<JoystickInput>({ dx: 0, dy: 0, active: false });
   const jumpTriggerRef = useRef<boolean>(false);
   const autoWalkTargetRef = useRef<{
@@ -1139,7 +1144,10 @@ export default function App() {
   const currentLevelDef = HOUSE_LEVELS[gameState.level - 1];
   const joystickSide = gameState.settings.joystickSide ?? 'left';
   const joystickScale = gameState.settings.joystickScale ?? 1;
-  const joystickOffsetY = gameState.settings.joystickOffsetY ?? 0;
+  const joystickOffsetY = gameState.settings.joystickOffsetY ?? 56;
+  const joystickOffsetX = gameState.settings.joystickOffsetX ?? 12;
+  const joystickOpacity = gameState.settings.joystickOpacity ?? 0.9;
+  const joystickColor = gameState.settings.joystickColor ?? 'amber';
   const nearStationLocked = Boolean(
     nearStation?.taskId &&
       activeSequentialTask &&
@@ -1431,6 +1439,32 @@ export default function App() {
               >
                 <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
               </button>
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  setActiveModal('settings');
+                }}
+                aria-label="Open Settings and Joystick Customization"
+                title="Settings & Joystick"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+              >
+                <Settings className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-200" />
+              </button>
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  void toggleFullscreen();
+                }}
+                aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                title={isFullscreen ? 'Exit Fullscreen' : 'Full Screen (Hide Status Bar)'}
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
+                ) : (
+                  <Maximize2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-300" />
+                )}
+              </button>
             </div>
             {(currentRoom === 'bathroom' ||
               currentRoom === 'kitchen' ||
@@ -1489,7 +1523,7 @@ export default function App() {
 
       {/* Reward / Activity Toast */}
       {toastMessage && (
-        <div className="pointer-events-none fixed bottom-28 sm:bottom-36 left-1/2 -translate-x-1/2 z-30 max-w-[90vw] truncate px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-slate-900/90 border border-amber-400/50 text-white text-xs sm:text-sm font-semibold shadow-xl">
+        <div className="pointer-events-none fixed bottom-36 sm:bottom-40 left-1/2 -translate-x-1/2 z-30 max-w-[90vw] truncate px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-slate-900/90 border border-amber-400/50 text-white text-xs sm:text-sm font-semibold shadow-xl">
           {toastMessage}
         </div>
       )}
@@ -1513,8 +1547,12 @@ export default function App() {
         <div className="pointer-events-auto">
           <VirtualJoystick
             joystickRef={joystickRef}
+            side={joystickSide}
             scale={joystickScale}
             offsetY={joystickOffsetY}
+            offsetX={joystickOffsetX}
+            opacity={joystickOpacity}
+            color={joystickColor}
           />
         </div>
 
@@ -1824,6 +1862,23 @@ export default function App() {
           allTargets={ALL_CHAT_TARGETS}
           onSelectTarget={setChatTarget}
           soundEnabled={gameState.settings.soundEnabled}
+          onEnableSound={() => {
+            sound.enabled = true;
+            setGameState((p) => ({
+              ...p,
+              settings: { ...p.settings, soundEnabled: true },
+            }));
+          }}
+          onToggleSound={() => {
+            setGameState((p) => {
+              const nextSound = !p.settings.soundEnabled;
+              sound.enabled = nextSound;
+              return {
+                ...p,
+                settings: { ...p.settings, soundEnabled: nextSound },
+              };
+            });
+          }}
           worldContext={`Day ${gameState.day}, ${formatGameClock(gameState.timeMinutes)}, weather is ${currentWeather}, Umesh is ${gameState.umesh.currentActivity}, Purnima has $${gameState.money} and Lv.${gameState.level} ${currentLevelDef.name}`}
           onClose={() => setChatTarget(null)}
         />
@@ -1834,18 +1889,30 @@ export default function App() {
         <TitleScreen
           gameState={gameState}
           hasSave={hasSave}
+          isFullscreen={isFullscreen}
+          onEnterFullscreen={() => {
+            void enterFullscreen();
+          }}
+          onToggleFullscreen={() => {
+            void toggleFullscreen();
+          }}
           onPlay={() => {
+            void enterFullscreen();
             setGameState((p) => ({ ...p, started: true }));
             setShowTitleScreen(false);
           }}
           onNewGame={() => {
+            void enterFullscreen();
             const fresh = resetSavedGame();
             setHasSave(false);
             setGameState({ ...fresh, started: true });
             setShowTitleScreen(false);
             showToast('Fresh life started on Day 1!');
           }}
-          onOpenSettings={() => setActiveModal('settings')}
+          onOpenSettings={() => {
+            void enterFullscreen();
+            setActiveModal('settings');
+          }}
         />
       )}
 

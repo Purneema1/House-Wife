@@ -30,6 +30,11 @@ export function loadGameState(): GameState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<GameState>;
+    const mergedSettings = { ...base.settings, ...(parsed.settings ?? {}) };
+    if (!parsed.settings?.joystickCustomized && (parsed.settings?.joystickOffsetY ?? 0) === 0) {
+      mergedSettings.joystickOffsetY = base.settings.joystickOffsetY;
+      mergedSettings.joystickOffsetX = base.settings.joystickOffsetX;
+    }
     return {
       ...base,
       ...parsed,
@@ -47,7 +52,7 @@ export function loadGameState(): GameState {
         officeXp: Math.max(0, Math.floor(Number(parsed.umesh?.officeXp ?? base.umesh.officeXp))),
       },
       finances: { ...base.finances, ...(parsed.finances ?? {}) },
-      settings: { ...base.settings, ...(parsed.settings ?? {}) },
+      settings: mergedSettings,
       ownedItems: Array.isArray(parsed.ownedItems) ? parsed.ownedItems : base.ownedItems,
       completedTasksToday: Array.isArray(parsed.completedTasksToday)
         ? parsed.completedTasksToday

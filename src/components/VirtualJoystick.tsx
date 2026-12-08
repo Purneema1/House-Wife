@@ -1,35 +1,47 @@
 import React, { useRef, useState } from 'react';
+import { JoystickColorTheme } from '../game/types';
 import { JoystickInput } from './GameScene';
 
 interface VirtualJoystickProps {
   joystickRef: React.MutableRefObject<JoystickInput>;
+  side?: 'left' | 'right';
   scale?: number;
   offsetY?: number;
+  offsetX?: number;
+  opacity?: number;
+  color?: JoystickColorTheme;
 }
 
 function getBaseSizeClasses(scale: number): { outer: string; knob: string; dot: string } {
-  if (scale <= 0.85) {
+  if (scale <= 0.78) {
     return {
       outer: 'w-20 h-20 sm:w-24 sm:h-24',
       knob: 'w-8 h-8 sm:w-10 sm:h-10',
       dot: 'w-2.5 h-2.5 sm:w-3 sm:h-3',
     };
   }
-  if (scale <= 0.95) {
+  if (scale <= 0.9) {
     return {
       outer: 'w-22 h-22 sm:w-28 sm:h-28',
       knob: 'w-9 h-9 sm:w-12 sm:h-12',
       dot: 'w-3 h-3 sm:w-3.5 sm:h-3.5',
     };
   }
-  if (scale >= 1.25) {
+  if (scale >= 1.32) {
+    return {
+      outer: 'w-36 h-36 sm:w-44 sm:h-44',
+      knob: 'w-15 h-15 sm:w-18 sm:h-18',
+      dot: 'w-4.5 h-4.5 sm:w-5 sm:h-5',
+    };
+  }
+  if (scale >= 1.2) {
     return {
       outer: 'w-32 h-32 sm:w-40 sm:h-40',
       knob: 'w-14 h-14 sm:w-16 sm:h-16',
       dot: 'w-4 h-4 sm:w-5 sm:h-5',
     };
   }
-  if (scale >= 1.1) {
+  if (scale >= 1.08) {
     return {
       outer: 'w-28 h-28 sm:w-36 sm:h-36',
       knob: 'w-12 h-12 sm:w-15 sm:h-15',
@@ -43,24 +55,107 @@ function getBaseSizeClasses(scale: number): { outer: string; knob: string; dot: 
   };
 }
 
+const BOTTOM_OFFSET_CLASSES = [
+  'mb-0',
+  'mb-2',
+  'mb-4',
+  'mb-6',
+  'mb-8',
+  'mb-10',
+  'mb-12',
+  'mb-14',
+  'mb-16',
+  'mb-18',
+  'mb-20',
+  'mb-22',
+  'mb-24',
+  'mb-26',
+  'mb-28',
+  'mb-30',
+  'mb-32',
+  'mb-34',
+] as const;
+
+const LEFT_INSET_CLASSES = [
+  'ml-0',
+  'ml-2',
+  'ml-4',
+  'ml-6',
+  'ml-8',
+  'ml-10',
+  'ml-12',
+  'ml-14',
+  'ml-16',
+] as const;
+
+const RIGHT_INSET_CLASSES = [
+  'mr-0',
+  'mr-2',
+  'mr-4',
+  'mr-6',
+  'mr-8',
+  'mr-10',
+  'mr-12',
+  'mr-14',
+  'mr-16',
+] as const;
+
 function getBottomOffsetClass(offsetY: number): string {
-  if (offsetY >= 42) return 'mb-12';
-  if (offsetY >= 30) return 'mb-9';
-  if (offsetY >= 18) return 'mb-6';
-  if (offsetY >= 6) return 'mb-3';
-  return 'mb-0';
+  const idx = Math.max(0, Math.min(BOTTOM_OFFSET_CLASSES.length - 1, Math.round(offsetY / 8)));
+  return BOTTOM_OFFSET_CLASSES[idx];
 }
+
+function getHorizontalOffsetClass(offsetX: number, side: 'left' | 'right'): string {
+  const idx = Math.max(0, Math.min(LEFT_INSET_CLASSES.length - 1, Math.round(offsetX / 8)));
+  return side === 'right' ? RIGHT_INSET_CLASSES[idx] : LEFT_INSET_CLASSES[idx];
+}
+
+function getOpacityClass(opacity: number): string {
+  if (opacity <= 0.48) return 'opacity-45';
+  if (opacity <= 0.58) return 'opacity-55';
+  if (opacity <= 0.68) return 'opacity-65';
+  if (opacity <= 0.78) return 'opacity-75';
+  if (opacity <= 0.87) return 'opacity-85';
+  if (opacity <= 0.94) return 'opacity-90';
+  return 'opacity-100';
+}
+
+const COLOR_STYLES: Record<JoystickColorTheme, { ring: string; knob: string }> = {
+  amber: {
+    ring: 'bg-slate-900/60 border-amber-300/45',
+    knob: 'bg-amber-400 border-white',
+  },
+  sky: {
+    ring: 'bg-slate-900/60 border-sky-300/45',
+    knob: 'bg-sky-400 border-white',
+  },
+  emerald: {
+    ring: 'bg-slate-900/60 border-emerald-300/45',
+    knob: 'bg-emerald-400 border-white',
+  },
+  rose: {
+    ring: 'bg-slate-900/60 border-rose-300/45',
+    knob: 'bg-rose-400 border-white',
+  },
+};
 
 export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
   joystickRef,
+  side = 'left',
   scale = 1,
-  offsetY = 0,
+  offsetY = 56,
+  offsetX = 12,
+  opacity = 0.9,
+  color = 'amber',
 }) => {
   const baseRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
   const sizeCls = getBaseSizeClasses(scale);
-  const offsetCls = getBottomOffsetClass(offsetY);
+  const offsetYCls = getBottomOffsetClass(offsetY);
+  const offsetXCls = getHorizontalOffsetClass(offsetX, side);
+  const opacityCls = getOpacityClass(opacity);
+  const theme = COLOR_STYLES[color] ?? COLOR_STYLES.amber;
 
   const updateStick = (clientX: number, clientY: number) => {
     const el = baseRef.current;
@@ -116,17 +211,17 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
         if (e.pointerId !== pointerIdRef.current) return;
         resetStick();
       }}
-      className={`relative ${sizeCls.outer} ${offsetCls} rounded-full bg-slate-900/55 border-2 border-white/30 flex items-center justify-center touch-none select-none shadow-xl transition-[width,height,margin] duration-150`}
+      className={`relative ${sizeCls.outer} ${offsetYCls} ${offsetXCls} ${opacityCls} ${theme.ring} rounded-full border-2 flex items-center justify-center touch-none select-none shadow-xl transition-[width,height,margin,opacity] duration-150`}
     >
       {/* Crosshair guide */}
       <div className="absolute inset-2.5 sm:inset-3 rounded-full border border-white/15 pointer-events-none" />
       <div
-        className={`${sizeCls.knob} rounded-full bg-amber-400 border-2 border-white shadow-lg flex items-center justify-center pointer-events-none transition-transform duration-75`}
+        className={`${sizeCls.knob} ${theme.knob} rounded-full border-2 shadow-lg flex items-center justify-center pointer-events-none transition-transform duration-75`}
         style={{
           transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
         }}
       >
-        <div className={`${sizeCls.dot} rounded-full bg-white/70`} />
+        <div className={`${sizeCls.dot} rounded-full bg-white/75`} />
       </div>
     </div>
   );

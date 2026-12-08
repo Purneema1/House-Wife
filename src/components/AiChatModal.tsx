@@ -6,7 +6,9 @@ import {
   Mic,
   MicOff,
   Send,
+  Square,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { sound } from '../game/sound';
@@ -37,6 +39,8 @@ interface AiChatModalProps {
   onSelectTarget: (target: ChatTarget) => void;
   worldContext: string;
   soundEnabled: boolean;
+  onEnableSound?: () => void;
+  onToggleSound?: () => void;
   onClose: () => void;
 }
 
@@ -45,10 +49,38 @@ interface SpeechRecLike {
   interimResults: boolean;
   maxAlternatives: number;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((e?: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+}
+
+function pickRecorderMimeType(): string {
+  if (typeof MediaRecorder === 'undefined') return 'audio/webm';
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+  ];
+  for (const mt of candidates) {
+    if (MediaRecorder.isTypeSupported(mt)) return mt;
+  }
+  return '';
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = typeof reader.result === 'string' ? reader.result : '';
+      const idx = res.indexOf(',');
+      if (idx >= 0) resolve(res.slice(idx + 1));
+      else reject(new Error('Failed to encode audio recording.'));
+    };
+    reader.onerror = () => reject(new Error('Failed to read audio recording.'));
+    reader.readAsDataURL(blob);
+  });
 }
 
 export const AiChatModal: React.FC<AiChatModalProps> = ({
@@ -57,11 +89,14 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
   onSelectTarget,
   worldContext,
   soundEnabled,
+  onEnableSound,
+  onToggleSound,
   onClose,
 }) => {
   const [historyByTarget, setHistoryByTarget] = useState<Record<string, ChatMessage[]>>({});
   const [inputText, setInputText] = useState('');
   const [sending, setSending] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [replayingId, setReplayingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -70,9 +105,17 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<SpeechRecLike | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recordStopTimerRef = useRef<number | null>(null);
   const sendLatestRef = useRef<(rawText: string) => Promise<void>>(async () => {});
 
   const messages = historyByTarget[target.id] ?? [];
+
+  const canMediaRecord =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof MediaRecorder !== 'undefined';
 
   const speechRecCtor =
     typeof window !== 'undefined'
@@ -85,14 +128,36 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
         }).webkitSpeechRecognition)
       : undefined;
 
-  useEffect(() => {
-    return () => {
-      sound.stopVoiceAudio();
+  const hasMicSupport = canMediaRecord || Boolean(speechRecCtor);
+
+  const stopMicHardware = () => {
+    if (recordStopTimerRef.current) {
+      window.clearTimeout(recordStopTimerRef.current);
+      recordStopTimerRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       try {
-        recognitionRef.current?.stop();
+        mediaRecorderRef.current.stop();
       } catch {
         // ignore
       }
+    }
+    mediaRecorderRef.current = null;
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      mediaStreamRef.current = null;
+    }
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      sound.stopVoiceAudio();
+      stopMicHardware();
     };
   }, []);
 
@@ -101,13 +166,24 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
       top: scrollRef.current.scrollHeight,
       behavior: 'smooth',
     });
-  }, [messages.length, sending, target.id]);
+  }, [messages.length, sending, transcribing, target.id]);
 
-  const playAndTrackVoice = async (msgId: string, base64: string, mimeType = 'audio/wav') => {
-    if (!soundEnabled || !base64) return;
+  const playAndTrackVoice = async (
+    msgId: string,
+    base64: string,
+    mimeType = 'audio/wav',
+    forcePlay = false
+  ) => {
+    if ((!soundEnabled && !forcePlay) || !base64) return;
     setSpeakingId(msgId);
     try {
-      await sound.playVoiceBase64(base64, mimeType);
+      await sound.playVoiceBase64(base64, mimeType, forcePlay);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Audio blocked by browser — tap "Play AI Voice" to listen.'
+      );
     } finally {
       setSpeakingId((prev) => (prev === msgId ? null : prev));
     }
@@ -120,7 +196,7 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
     const currentTarget = target;
     const prevMessages = historyByTarget[currentTarget.id] ?? [];
 
-    sound.unlockAudio();
+    sound.unlockAudio(true);
     sound.playTap();
     setErrorMsg(null);
     const userMsg: ChatMessage = {
@@ -177,7 +253,7 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
       }));
 
       if (soundEnabled && data.audioBase64) {
-        await playAndTrackVoice(modelMsg.id, data.audioBase64, data.mimeType || 'audio/wav');
+        await playAndTrackVoice(modelMsg.id, data.audioBase64, data.mimeType || 'audio/wav', true);
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to reach AI conversation server.');
@@ -189,14 +265,14 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
   sendLatestRef.current = sendMessage;
 
   const handleReplayVoice = async (msg: ChatMessage) => {
-    sound.unlockAudio();
+    sound.unlockAudio(true);
     if (!soundEnabled) {
-      setErrorMsg('Sound is muted. Turn on sound in the top bar or settings to hear AI voice.');
-      return;
+      sound.enabled = true;
+      onEnableSound?.();
     }
     setErrorMsg(null);
     if (msg.audioBase64) {
-      await playAndTrackVoice(msg.id, msg.audioBase64, msg.mimeType || 'audio/wav');
+      await playAndTrackVoice(msg.id, msg.audioBase64, msg.mimeType || 'audio/wav', true);
       return;
     }
     setReplayingId(msg.id);
@@ -221,10 +297,12 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
       setHistoryByTarget((prev) => ({
         ...prev,
         [target.id]: (prev[target.id] ?? []).map((m) =>
-          m.id === msg.id ? { ...m, audioBase64: data.audioBase64, mimeType: data.mimeType } : m
+          m.id === msg.id
+            ? { ...m, audioBase64: data.audioBase64, mimeType: data.mimeType, ttsError: null }
+            : m
         ),
       }));
-      await playAndTrackVoice(msg.id, data.audioBase64, data.mimeType || 'audio/wav');
+      await playAndTrackVoice(msg.id, data.audioBase64, data.mimeType || 'audio/wav', true);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Voice playback failed.');
     } finally {
@@ -232,19 +310,11 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
     }
   };
 
-  const toggleMic = () => {
-    if (!speechRecCtor) return;
-    sound.unlockAudio();
-    if (listening) {
-      try {
-        recognitionRef.current?.stop();
-      } catch {
-        // ignore
-      }
-      setListening(false);
+  const startWebSpeechFallback = () => {
+    if (!speechRecCtor) {
+      setErrorMsg('Microphone speech input is not available on this browser.');
       return;
     }
-
     try {
       sound.stopVoiceAudio();
       const rec = new speechRecCtor();
@@ -257,21 +327,146 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
           void sendLatestRef.current(spoken);
         }
       };
-      rec.onerror = () => setListening(false);
+      rec.onerror = (ev) => {
+        setListening(false);
+        if (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed') {
+          setErrorMsg('Microphone permission denied. Allow mic access in browser settings.');
+        } else {
+          setErrorMsg('Voice input could not capture speech. Please type or try again.');
+        }
+      };
       rec.onend = () => setListening(false);
       recognitionRef.current = rec;
       rec.start();
       setListening(true);
     } catch {
       setListening(false);
+      setErrorMsg('Microphone could not start. Please type your message.');
     }
+  };
+
+  const toggleMic = async () => {
+    if (!hasMicSupport || transcribing || sending) return;
+    sound.unlockAudio(true);
+    setErrorMsg(null);
+
+    if (listening) {
+      setListening(false);
+      if (recordStopTimerRef.current) {
+        window.clearTimeout(recordStopTimerRef.current);
+        recordStopTimerRef.current = null;
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+        return;
+      }
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
+    if (canMediaRecord) {
+      try {
+        sound.stopVoiceAudio();
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStreamRef.current = stream;
+
+        const preferredMime = pickRecorderMimeType();
+        const recorder = preferredMime
+          ? new MediaRecorder(stream, { mimeType: preferredMime })
+          : new MediaRecorder(stream);
+        const chunks: BlobPart[] = [];
+
+        recorder.ondataavailable = (evt) => {
+          if (evt.data && evt.data.size > 0) chunks.push(evt.data);
+        };
+
+        recorder.onstop = async () => {
+          if (recordStopTimerRef.current) {
+            window.clearTimeout(recordStopTimerRef.current);
+            recordStopTimerRef.current = null;
+          }
+          setListening(false);
+          stream.getTracks().forEach((tr) => tr.stop());
+          if (mediaStreamRef.current === stream) mediaStreamRef.current = null;
+          if (mediaRecorderRef.current === recorder) mediaRecorderRef.current = null;
+
+          const rawType = (recorder.mimeType || preferredMime || 'audio/webm').split(';')[0];
+          const blob = new Blob(chunks, { type: rawType });
+          if (blob.size < 450) {
+            setErrorMsg('No voice detected. Tap Speak, talk clearly, then tap Stop.');
+            return;
+          }
+
+          setTranscribing(true);
+          try {
+            const audioBase64 = await blobToBase64(blob);
+            const resp = await fetch('/api/transcribe-voice', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                audioBase64,
+                mimeType: rawType,
+                languageHint: speechLang === 'ne-NP' ? 'Nepali' : 'English',
+              }),
+            });
+            const data = (await resp.json()) as { transcript?: string; error?: string };
+            if (!resp.ok) {
+              throw new Error(data.error || `Transcription error (${resp.status})`);
+            }
+            const spoken = data.transcript?.trim() ?? '';
+            if (!spoken) {
+              setErrorMsg('Could not hear clear words. Please speak again or type.');
+            } else {
+              void sendLatestRef.current(spoken);
+            }
+          } catch (err) {
+            setErrorMsg(
+              err instanceof Error ? err.message : 'Unable to transcribe voice recording.'
+            );
+          } finally {
+            setTranscribing(false);
+          }
+        };
+
+        mediaRecorderRef.current = recorder;
+        recorder.start();
+        setListening(true);
+        recordStopTimerRef.current = window.setTimeout(() => {
+          if (recorder.state !== 'inactive') {
+            recorder.stop();
+          }
+        }, 9000);
+        return;
+      } catch (err) {
+        if (mediaStreamRef.current) {
+          mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
+          mediaStreamRef.current = null;
+        }
+        if (
+          err instanceof DOMException &&
+          (err.name === 'NotAllowedError' || err.name === 'SecurityError')
+        ) {
+          setErrorMsg('Microphone permission denied. Please allow mic access in browser settings.');
+          return;
+        }
+        // Try Web SpeechRecognition fallback if MediaRecorder fails for another reason
+        startWebSpeechFallback();
+        return;
+      }
+    }
+
+    startWebSpeechFallback();
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/70 backdrop-blur-sm p-2 sm:p-4">
       <div className="w-full max-w-lg rounded-3xl bg-slate-900 border border-white/15 text-white shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
         {/* Header */}
-        <div className="px-4 py-3 bg-gradient-to-r from-indigo-600/90 via-sky-600/90 to-emerald-600/80 border-b border-white/15 flex items-center justify-between gap-3">
+        <div className="px-4 py-3 bg-gradient-to-r from-indigo-600/90 via-sky-600/90 to-emerald-600/80 border-b border-white/15 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
               <MessageCircle className="w-5 h-5 text-white" />
@@ -287,18 +482,61 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
               </div>
             </div>
           </div>
-          <button
-            onClick={() => {
-              sound.stopVoiceAudio();
-              sound.playTap();
-              onClose();
-            }}
-            aria-label="Close AI Voice Chat"
-            className="w-9 h-9 rounded-xl bg-black/25 hover:bg-black/40 flex items-center justify-center text-white transition active:scale-95 shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                sound.unlockAudio(true);
+                if (!soundEnabled) {
+                  sound.enabled = true;
+                  onEnableSound?.();
+                  sound.playTap();
+                } else {
+                  sound.stopVoiceAudio();
+                  onToggleSound?.();
+                }
+              }}
+              aria-label={soundEnabled ? 'Mute AI Voice' : 'Unmute AI Voice'}
+              className={`h-9 px-2.5 rounded-xl flex items-center gap-1.5 text-xs font-bold transition active:scale-95 border ${
+                soundEnabled
+                  ? 'bg-emerald-500/25 border-emerald-300/50 text-emerald-100'
+                  : 'bg-rose-500/80 border-rose-200 text-white animate-pulse'
+              }`}
+            >
+              {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+              <span className="hidden xs:inline">{soundEnabled ? 'Voice On' : 'Muted'}</span>
+            </button>
+            <button
+              onClick={() => {
+                sound.stopVoiceAudio();
+                stopMicHardware();
+                sound.playTap();
+                onClose();
+              }}
+              aria-label="Close AI Voice Chat"
+              className="w-9 h-9 rounded-xl bg-black/25 hover:bg-black/40 flex items-center justify-center text-white transition active:scale-95 shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
+
+        {/* Unmute notice if game sound was muted */}
+        {!soundEnabled && (
+          <button
+            type="button"
+            onClick={() => {
+              sound.enabled = true;
+              sound.unlockAudio(true);
+              sound.playTap();
+              onEnableSound?.();
+            }}
+            className="px-3.5 py-2 bg-amber-500/25 hover:bg-amber-500/35 border-b border-amber-400/35 text-amber-100 text-xs font-semibold flex items-center justify-center gap-2 transition"
+          >
+            <VolumeX className="w-4 h-4 text-amber-300 shrink-0" />
+            <span>Game sound is muted — tap here to unmute &amp; hear AI voice</span>
+          </button>
+        )}
 
         {/* Character Switcher: Talk with Husband Umesh & Neighbors anytime */}
         <div className="px-3 py-2 bg-slate-950/80 border-b border-white/10 flex items-center gap-1.5 overflow-x-auto game-scroll">
@@ -348,8 +586,8 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
                 Talk with {target.speakerName} (AI Voice)
               </div>
               <p className="text-slate-300/90 leading-relaxed">
-                {speechRecCtor
-                  ? 'Tap the Mic button to speak directly, or tap a starter prompt / type below.'
+                {hasMicSupport
+                  ? 'Tap Speak to talk with your voice, or tap a starter prompt / type below.'
                   : 'Tap a starter prompt or type in Nepali or English below.'}{' '}
                 {target.speakerName} replies aloud with real AI voice!
               </p>
@@ -398,8 +636,11 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
                         </span>
                       </button>
                       {msg.ttsError && (
-                        <span className="text-[10px] text-amber-300 truncate max-w-[160px]">
-                          Voice unavailable
+                        <span
+                          title={msg.ttsError}
+                          className="text-[10px] text-amber-300 truncate max-w-[170px]"
+                        >
+                          {msg.ttsError}
                         </span>
                       )}
                     </div>
@@ -408,6 +649,13 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
               </div>
             );
           })}
+
+          {transcribing && (
+            <div className="flex items-center gap-2 text-xs text-amber-300 px-1 py-1">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Listening &amp; transcribing your voice...</span>
+            </div>
+          )}
 
           {sending && (
             <div className="flex items-center gap-2 text-xs text-sky-300 px-1 py-1">
@@ -433,30 +681,40 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
           }}
           className="p-3 bg-slate-950/75 border-t border-white/15 flex items-center gap-1.5 sm:gap-2"
         >
-          {speechRecCtor && (
+          {hasMicSupport && (
             <>
               <button
                 type="button"
                 onClick={() => setSpeechLang((l) => (l === 'ne-NP' ? 'en-US' : 'ne-NP'))}
-                title="Switch voice recognition language (Nepali / English)"
+                title="Switch voice language (Nepali / English)"
                 className="h-10 px-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-bold text-amber-300 shrink-0"
               >
                 {speechLang === 'ne-NP' ? 'NE' : 'EN'}
               </button>
               <button
                 type="button"
-                onClick={toggleMic}
-                disabled={sending}
-                aria-label={listening ? 'Stop voice input' : 'Speak directly to AI'}
-                title={listening ? 'Listening... speak now' : 'Tap & Speak'}
+                onClick={() => {
+                  void toggleMic();
+                }}
+                disabled={sending || transcribing}
+                aria-label={listening ? 'Stop and send voice' : 'Speak directly to AI'}
+                title={listening ? 'Recording... tap to stop & send' : 'Tap to Speak'}
                 className={`h-10 px-3 rounded-xl flex items-center gap-1.5 border font-bold text-xs transition shrink-0 ${
                   listening
                     ? 'bg-rose-500 border-rose-300 text-white animate-pulse'
                     : 'bg-sky-500/25 hover:bg-sky-500/35 border-sky-400/40 text-sky-200'
                 }`}
               >
-                {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                <span className="hidden sm:inline">{listening ? 'Listening' : 'Speak'}</span>
+                {listening ? (
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                ) : transcribing ? (
+                  <MicOff className="w-4 h-4" />
+                ) : (
+                  <Mic className="w-4 h-4" />
+                )}
+                <span className="hidden sm:inline">
+                  {listening ? 'Stop' : transcribing ? '...' : 'Speak'}
+                </span>
               </button>
             </>
           )}

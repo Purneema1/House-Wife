@@ -418,17 +418,28 @@ export const GameScene: React.FC<GameSceneProps> = ({
       return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
     })();
 
+    const isTouchDevice =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)').matches ||
+        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
+    const maxTargetDpr = isSoftwareGl ? 1 : isTouchDevice ? 1.25 : 1.5;
+
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: !isSoftwareGl && !isTouchDevice,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.75));
+    const initDpr =
+      stateRef.current.settings.displayQuality === 'high'
+        ? Math.min(window.devicePixelRatio || 1, maxTargetDpr)
+        : 1;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : initDpr);
     renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled =
+      !isSoftwareGl && stateRef.current.settings.displayQuality === 'high';
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -438,10 +449,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
     scene.background = new THREE.Color(0x5bc0f8);
     scene.fog = new THREE.Fog(0x5bc0f8, 82, 245);
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.48;
-    pmremGenerator.dispose();
+    if (!isSoftwareGl && !isTouchDevice) {
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environmentIntensity = 0.42;
+      pmremGenerator.dispose();
+    }
 
     const initAspect = container.clientWidth / Math.max(1, container.clientHeight);
     const computeFovForAspect = (asp: number, wide = false) => {
@@ -453,24 +466,25 @@ export const GameScene: React.FC<GameSceneProps> = ({
       computeFovForAspect(initAspect, Boolean(stateRef.current.settings.wideFov)),
       initAspect,
       0.1,
-      360
+      340
     );
 
-    const hemiLight = new THREE.HemisphereLight(0xbbe8ff, 0x4f7736, 0.78);
+    const hemiLight = new THREE.HemisphereLight(0xbbe8ff, 0x4f7736, 0.84);
     scene.add(hemiLight);
 
     const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.65);
     sunLight.position.set(18, 26, 16);
-    sunLight.castShadow = !isSoftwareGl;
-    sunLight.shadow.mapSize.set(isSoftwareGl ? 512 : 1536, isSoftwareGl ? 512 : 1536);
+    sunLight.castShadow = !isSoftwareGl && stateRef.current.settings.displayQuality === 'high';
+    const shadowRes = isSoftwareGl ? 512 : 1024;
+    sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = 92;
-    sunLight.shadow.camera.left = -28;
-    sunLight.shadow.camera.right = 28;
-    sunLight.shadow.camera.top = 28;
-    sunLight.shadow.camera.bottom = -28;
-    sunLight.shadow.bias = -0.0004;
-    sunLight.shadow.normalBias = 0.02;
+    sunLight.shadow.camera.far = 85;
+    sunLight.shadow.camera.left = -22;
+    sunLight.shadow.camera.right = 22;
+    sunLight.shadow.camera.top = 22;
+    sunLight.shadow.camera.bottom = -22;
+    sunLight.shadow.bias = -0.0014;
+    sunLight.shadow.normalBias = 0.055;
     scene.add(sunLight);
 
     const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.4);
@@ -972,7 +986,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
         lastQuality = gs.settings.displayQuality;
         if (!isSoftwareGl) {
           renderer.setPixelRatio(
-            lastQuality === 'high' ? Math.min(window.devicePixelRatio, 1.75) : 1
+            lastQuality === 'high'
+              ? Math.min(window.devicePixelRatio || 1, maxTargetDpr)
+              : 1
           );
           renderer.shadowMap.enabled = lastQuality === 'high';
           sunLight.castShadow = lastQuality === 'high';

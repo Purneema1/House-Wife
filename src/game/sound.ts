@@ -18,6 +18,9 @@ class SoundEngine {
   private activeVoiceAudio: HTMLAudioElement | null = null;
   private activeVoiceSource: AudioBufferSourceNode | null = null;
 
+  private activeVoiceUrl: string | null = null;
+  private audioPrimed = false;
+
   // Continuous ambient node graphs (lazily created on first user-unlocked AudioContext)
   private ambientReady = false;
   private rainLowGain: GainNode | null = null;
@@ -36,8 +39,8 @@ class SoundEngine {
   public enabled = true;
   public volume = 0.9;
 
-  private getCtx(createIfMissing = true): AudioContext | null {
-    if (!this.enabled || typeof window === 'undefined') return null;
+  private getCtx(createIfMissing = true, forceEnable = false): AudioContext | null {
+    if ((!this.enabled && !forceEnable) || typeof window === 'undefined') return null;
     if (!this.ctx && createIfMissing) {
       const AudioCtx =
         window.AudioContext ||
@@ -291,8 +294,26 @@ class SoundEngine {
     this.riverGain?.gain.setTargetAtTime(riverLevel * 0.145, now, 0.14);
   }
 
-  public unlockAudio() {
-    this.getCtx(true);
+  public unlockAudio(force = false) {
+    const ctx = this.getCtx(true, force);
+    if (ctx) {
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      // Play 1-sample silent tick synchronously inside user gesture so mobile WebKit/Chrome unlocks async voice playback
+      if (!this.audioPrimed || ctx.state !== 'running') {
+        try {
+          const silentBuf = ctx.createBuffer(1, 1, 22050);
+          const src = ctx.createBufferSource();
+          src.buffer = silentBuf;
+          src.connect(ctx.destination);
+          src.start(0);
+          this.audioPrimed = true;
+        } catch {
+          // ignore
+        }
+      }
+    }
   }
 
   public stopVoiceAudio() {
@@ -314,53 +335,98 @@ class SoundEngine {
       }
       this.activeVoiceAudio = null;
     }
+    if (this.activeVoiceUrl) {
+      try {
+        URL.revokeObjectURL(this.activeVoiceUrl);
+      } catch {
+        // ignore
+      }
+      this.activeVoiceUrl = null;
+    }
   }
 
-  public async playVoiceBase64(base64Wav: string, mimeType = 'audio/wav'): Promise<void> {
-    if (!this.enabled || !base64Wav) return;
+  public async playVoiceBase64(
+    base64Wav: string,
+    mimeType = 'audio/wav',
+    forcePlay = false
+  ): Promise<void> {
+    if ((!this.enabled && !forcePlay) || !base64Wav) return;
     this.stopVoiceAudio();
 
-    const ctx = this.getCtx(true);
+    const bin = window.atob(base64Wav);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+
+    const ctx = this.getCtx(true, forcePlay);
     if (ctx) {
       try {
         if (ctx.state === 'suspended') {
           await ctx.resume();
         }
-        const bin = window.atob(base64Wav);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) {
-          bytes[i] = bin.charCodeAt(i);
-        }
         const audioBuf = await ctx.decodeAudioData(bytes.buffer.slice(0));
-        const src = ctx.createBufferSource();
-        src.buffer = audioBuf;
-        const gain = ctx.createGain();
-        gain.gain.value = Math.min(1.2, Math.max(0.15, this.volume));
-        src.connect(gain);
-        gain.connect(ctx.destination);
-        this.activeVoiceSource = src;
-        await new Promise<void>((resolve) => {
-          src.onended = () => {
-            if (this.activeVoiceSource === src) {
-              this.activeVoiceSource = null;
-            }
-            resolve();
-          };
-          src.start(0);
-        });
-        return;
+        if (ctx.state === 'running') {
+          const src = ctx.createBufferSource();
+          src.buffer = audioBuf;
+          const gain = ctx.createGain();
+          gain.gain.value = Math.min(1.25, Math.max(0.25, this.volume));
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          this.activeVoiceSource = src;
+          await new Promise<void>((resolve) => {
+            src.onended = () => {
+              if (this.activeVoiceSource === src) {
+                this.activeVoiceSource = null;
+              }
+              resolve();
+            };
+            src.start(0);
+          });
+          return;
+        }
       } catch {
-        // Fall through to HTMLAudioElement if decodeAudioData fails
+        // Fall through to HTMLAudioElement Blob playback
       }
     }
 
-    const audio = new Audio(`data:${mimeType};base64,${base64Wav}`);
-    audio.volume = Math.min(1, Math.max(0.1, this.volume));
+    const blob = new Blob([bytes], { type: mimeType });
+    const blobUrl = URL.createObjectURL(blob);
+    this.activeVoiceUrl = blobUrl;
+    const audio = new Audio(blobUrl);
+    audio.volume = Math.min(1, Math.max(0.25, this.volume));
     this.activeVoiceAudio = audio;
-    await new Promise<void>((resolve) => {
-      audio.onended = () => resolve();
-      audio.onerror = () => resolve();
-      audio.play().catch(() => resolve());
+
+    await new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        if (this.activeVoiceUrl === blobUrl) {
+          try {
+            URL.revokeObjectURL(blobUrl);
+          } catch {
+            // ignore
+          }
+          this.activeVoiceUrl = null;
+        }
+        if (this.activeVoiceAudio === audio) {
+          this.activeVoiceAudio = null;
+        }
+      };
+      audio.onended = () => {
+        cleanup();
+        resolve();
+      };
+      audio.onerror = () => {
+        cleanup();
+        reject(new Error('Audio playback failed on this device.'));
+      };
+      audio.play().catch((err) => {
+        cleanup();
+        reject(
+          err instanceof Error
+            ? err
+            : new Error('Tap "Play AI Voice" to listen.')
+        );
+      });
     });
   }
 

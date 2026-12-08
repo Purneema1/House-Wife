@@ -40,6 +40,95 @@ function getClients() {
   return cachedClients;
 }
 
+function isTransientError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return (
+    msg.includes('503') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('overloaded') ||
+    msg.includes('ECONNRESET') ||
+    msg.includes('ETIMEDOUT')
+  );
+}
+
+async function generateDialogueText(
+  ai: GoogleGenAI,
+  contents: string,
+  systemInstruction: string
+): Promise<string> {
+  const attempts: Array<{ model: string; thinking?: boolean }> = [
+    { model: 'gemini-4-hydrogen', thinking: true },
+    { model: 'gemini-4-hydrogen', thinking: true },
+    { model: 'gemini-3.1-flash-lite', thinking: false },
+  ];
+  let lastErr: unknown;
+  for (let i = 0; i < attempts.length; i++) {
+    const attempt = attempts[i];
+    try {
+      const resp = await ai.models.generateContent({
+        model: attempt.model,
+        contents,
+        config: attempt.thinking
+          ? { systemInstruction, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+          : { systemInstruction },
+      });
+      const text = (resp.text ?? '').trim();
+      if (text) return text;
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientError(err) && i === 0) {
+        throw err;
+      }
+      if (i < attempts.length - 1) {
+        await new Promise((r) => setTimeout(r, 350 * (i + 1)));
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Failed to generate AI conversation reply');
+}
+
+async function synthesizeSpeechWav(
+  ttsAi: GoogleGenAI,
+  text: string,
+  voiceName: string,
+  voiceStyle: string
+): Promise<string> {
+  let lastErr: unknown;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const ttsResp = await ttsAi.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text,
+                speechMetadata: { style: voiceStyle },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+          },
+        },
+      });
+      const parts = ttsResp.candidates?.[0]?.content?.parts ?? [];
+      const audioBase64 = parts.find((p) => Boolean(p.inlineData?.data))?.inlineData?.data ?? '';
+      if (audioBase64) return audioBase64;
+      lastErr = new Error('Speech audio was empty from Gemini TTS.');
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientError(err)) throw err;
+    }
+    if (i === 0) await new Promise((r) => setTimeout(r, 300));
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Speech synthesis failed');
+}
+
 interface ChatTurn {
   role: 'user' | 'model';
   text: string;
@@ -47,7 +136,7 @@ interface ChatTurn {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '6mb' }));
 
   app.post('/api/chat-voice', async (req, res) => {
     const clients = getClients();
@@ -103,54 +192,21 @@ async function startServer() {
 
     const systemInstruction = `You are ${speakerName} (${speakerRole}) inside a cozy neighborhood life game with Purnima and Umesh. ${
       worldContext ? `Current context: ${worldContext}. ` : ''
-    }Speak directly to Purnima in 1 to 2 natural, warm, friendly sentences suitable for spoken dialogue (plain text only, no markdown, no emojis, no asterisks). If Purnima writes in Nepali or Romanized Nepali, reply naturally in friendly Romanized Nepali or Nepali matching her language; if she writes in English, reply in warm natural English.`;
+    }Speak directly to Purnima in 1 to 2 short, warm, friendly spoken sentences (under 28 words total, plain text only, no markdown, no emojis, no asterisks). If Purnima writes in Nepali or Romanized Nepali, reply naturally in friendly Romanized Nepali or Nepali matching her language; if she writes in English, reply in warm natural English.`;
 
     try {
-      const textResp = await clients.ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: promptText,
-        config: {
-          systemInstruction,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
-      });
-
-      const replyText = (textResp.text ?? '').trim();
-      if (!replyText) {
-        res.status(502).json({ error: 'Received empty dialogue response from Gemini.' });
-        return;
-      }
+      const replyText = await generateDialogueText(clients.ai, promptText, systemInstruction);
 
       let audioBase64: string | null = null;
       let ttsError: string | null = null;
 
       try {
-        const ttsResp = await clients.ttsAi.models.generateContent({
-          model: 'gemini-3.8-flash-lite-tts',
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: replyText,
-                  speechMetadata: {
-                    style: voiceStyle,
-                  },
-                },
-              ],
-            },
-          ],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: requestedVoice },
-              },
-            },
-          },
-        });
-
-        audioBase64 = ttsResp.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data ?? null;
+        audioBase64 = await synthesizeSpeechWav(
+          clients.ttsAi,
+          replyText,
+          requestedVoice,
+          voiceStyle
+        );
       } catch (err) {
         ttsError = err instanceof Error ? err.message : 'Speech synthesis failed';
       }
@@ -192,29 +248,86 @@ async function startServer() {
         : 'Warm natural conversational voice';
 
     try {
-      const ttsResp = await clients.ttsAi.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text, speechMetadata: { style } }],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: { prebuiltVoiceConfig: { voiceName } },
-          },
-        },
-      });
-      const audioBase64 = ttsResp.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data ?? null;
-      if (!audioBase64) {
-        res.status(502).json({ error: 'No voice audio returned.' });
-        return;
-      }
+      const audioBase64 = await synthesizeSpeechWav(clients.ttsAi, text, voiceName, style);
       res.json({ audioBase64, mimeType: 'audio/wav' });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Voice generation failed';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/transcribe-voice', async (req, res) => {
+    const clients = getClients();
+    if (!clients) {
+      res.status(503).json({
+        error: 'Gemini API key is not configured on the server.',
+      });
+      return;
+    }
+
+    const body = req.body as {
+      audioBase64?: string;
+      mimeType?: string;
+      languageHint?: string;
+      langHint?: string;
+    };
+    const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+    const rawMime = typeof body.mimeType === 'string' ? body.mimeType.split(';')[0].trim() : 'audio/webm';
+    const allowedMimes = new Set([
+      'audio/webm',
+      'audio/mp4',
+      'audio/ogg',
+      'audio/wav',
+      'audio/mp3',
+      'audio/mpeg',
+    ]);
+    const mimeType = allowedMimes.has(rawMime) ? rawMime : 'audio/webm';
+    const hint = (body.languageHint ?? body.langHint ?? '').trim();
+
+    if (!audioBase64) {
+      res.status(400).json({ error: 'No audio recording provided.' });
+      return;
+    }
+
+    try {
+      let transcript = '';
+      let lastErr: unknown;
+      for (let i = 0; i < 2; i++) {
+        try {
+          const resp = await clients.ai.models.generateContent({
+            model: 'gemini-3.5-transcribe',
+            contents: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType,
+                    data: audioBase64,
+                  },
+                },
+                {
+                  text: `Transcribe the spoken words accurately${
+                    hint ? ` (likely ${hint})` : ''
+                  } in Nepali (Devanagari or Romanized Nepali) or English. Return only the spoken text.`,
+                },
+              ],
+            },
+          });
+          transcript = (resp.text ?? '').trim();
+          if (transcript) break;
+        } catch (err) {
+          lastErr = err;
+          if (!isTransientError(err) || i === 1) throw err;
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      }
+      if (!transcript && lastErr) throw lastErr;
+      if (!transcript) {
+        res.status(422).json({ error: 'Could not hear clear speech. Please speak closer and try again.' });
+        return;
+      }
+      res.json({ transcript });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Audio transcription failed';
       res.status(500).json({ error: msg });
     }
   });

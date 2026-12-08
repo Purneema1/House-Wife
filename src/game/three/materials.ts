@@ -16,7 +16,7 @@ export interface ProceduralMaterialLibrary {
   ceramicWhite: THREE.MeshStandardMaterial;
   fabricCoral: THREE.MeshStandardMaterial;
   fabricTeal: THREE.MeshStandardMaterial;
-  glass: THREE.MeshPhysicalMaterial;
+  glass: THREE.MeshStandardMaterial;
   waterPool: THREE.MeshStandardMaterial;
   dispose: () => void;
 }
@@ -50,7 +50,7 @@ export function createMaterialLibrary(
   maxAnisotropy: number,
   isSoftwareGl: boolean
 ): ProceduralMaterialLibrary {
-  const aniso = Math.min(maxAnisotropy || 8, 16);
+  const aniso = isSoftwareGl ? 1 : Math.min(maxAnisotropy || 4, 8);
   const texRes = isSoftwareGl ? 256 : 512;
   const textures: THREE.Texture[] = [];
   const materials: THREE.Material[] = [];
@@ -268,13 +268,12 @@ export function createMaterialLibrary(
     new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.84, metalness: 0.0 })
   );
   const glass = trackMat(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0xbae6fd,
-      roughness: 0.08,
-      metalness: 0.0,
-      transmission: isSoftwareGl ? 0 : 0.76,
+      roughness: 0.12,
+      metalness: 0.18,
       transparent: true,
-      opacity: isSoftwareGl ? 0.36 : 0.86,
+      opacity: 0.34,
       depthWrite: false,
     })
   );

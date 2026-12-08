@@ -225,6 +225,8 @@ export interface UmeshState {
   currentActivity: string;
 }
 
+export type JoystickColorTheme = 'amber' | 'sky' | 'emerald' | 'rose';
+
 export interface GameSettings {
   soundEnabled: boolean;
   soundVolume: number; // 0.25..1
@@ -233,10 +235,14 @@ export interface GameSettings {
   displayQuality: 'high' | 'standard';
   showMinimap: boolean;
   wideFov: boolean;
-  joystickScale: number; // 0.8..1.3
+  joystickScale: number; // 0.75..1.4
   joystickSide: 'left' | 'right';
-  joystickOffsetY: number; // 0..48 px lift from bottom
+  joystickOffsetY: number; // 0..136 px lift from bottom
+  joystickOffsetX: number; // 0..64 px horizontal edge inset
   joystickSensitivity: number; // 0.6..1.5
+  joystickOpacity: number; // 0.45..1
+  joystickColor: JoystickColorTheme;
+  joystickCustomized?: boolean;
 }
 
 export interface GameState {

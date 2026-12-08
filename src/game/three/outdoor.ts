@@ -1197,11 +1197,6 @@ export function buildGardenAndStreetWorld(
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), bulbMat);
     bulb.position.set(0, 3.24, 0.58);
     lamp.add(bulb);
-    const pLight = new THREE.PointLight(0xfde68a, 0.0, 9.5, 1.8);
-    pLight.position.set(lx, 3.1, 11.8);
-    root.add(pLight);
-    streetLampLights.push(pLight);
-    indoorLights.push(pLight);
     root.add(lamp);
   });
 

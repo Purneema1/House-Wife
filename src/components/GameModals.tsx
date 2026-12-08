@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Award,
   Check,
   Coins,
   Fish,
+  Gamepad2,
   Home,
   Lock,
   Monitor,
+  Move,
   Package,
   PawPrint,
   Play,
@@ -29,6 +31,7 @@ import {
   GameState,
   GroceryId,
   HouseLevel,
+  JoystickColorTheme,
   PetType,
   ShopCategory,
   ShopItemDef,
@@ -109,6 +112,205 @@ const ModalShell: React.FC<ModalShellProps> = ({
   </div>
 );
 
+const PREVIEW_THEME_CLASSES: Record<JoystickColorTheme, { ring: string; knob: string }> = {
+  amber: { ring: 'border-amber-300/60 bg-slate-900/80', knob: 'bg-amber-400 border-white' },
+  sky: { ring: 'border-sky-300/60 bg-slate-900/80', knob: 'bg-sky-400 border-white' },
+  emerald: { ring: 'border-emerald-300/60 bg-slate-900/80', knob: 'bg-emerald-400 border-white' },
+  rose: { ring: 'border-rose-300/60 bg-slate-900/80', knob: 'bg-rose-400 border-white' },
+};
+
+const PREVIEW_BOTTOM_CLASSES = [
+  'bottom-2',
+  'bottom-3',
+  'bottom-4',
+  'bottom-5',
+  'bottom-6',
+  'bottom-7',
+  'bottom-8',
+  'bottom-9',
+  'bottom-10',
+  'bottom-11',
+  'bottom-12',
+  'bottom-14',
+  'bottom-15',
+  'bottom-16',
+  'bottom-17',
+  'bottom-18',
+  'bottom-19',
+  'bottom-20',
+] as const;
+
+const PREVIEW_LEFT_CLASSES = [
+  'left-2',
+  'left-3',
+  'left-4',
+  'left-5',
+  'left-6',
+  'left-7',
+  'left-8',
+  'left-9',
+  'left-10',
+] as const;
+
+const PREVIEW_RIGHT_CLASSES = [
+  'right-2',
+  'right-3',
+  'right-4',
+  'right-5',
+  'right-6',
+  'right-7',
+  'right-8',
+  'right-9',
+  'right-10',
+] as const;
+
+const PREVIEW_SIZE_CLASSES: Array<{ max: number; outer: string; knob: string }> = [
+  { max: 0.82, outer: 'w-11 h-11', knob: 'w-4.5 h-4.5' },
+  { max: 0.94, outer: 'w-13 h-13', knob: 'w-5.5 h-5.5' },
+  { max: 1.07, outer: 'w-14 h-14', knob: 'w-6 h-6' },
+  { max: 1.22, outer: 'w-16 h-16', knob: 'w-7 h-7' },
+  { max: 2.0, outer: 'w-18 h-18', knob: 'w-8 h-8' },
+];
+
+const PREVIEW_OPACITY_CLASSES = [
+  'opacity-45',
+  'opacity-55',
+  'opacity-65',
+  'opacity-75',
+  'opacity-85',
+  'opacity-90',
+  'opacity-100',
+] as const;
+
+interface JoystickPreviewPadProps {
+  side: 'left' | 'right';
+  offsetY: number;
+  offsetX: number;
+  scale: number;
+  opacity: number;
+  color: JoystickColorTheme;
+  onDragPosition: (nextOffsetX: number, nextOffsetY: number) => void;
+}
+
+const JoystickPreviewPad: React.FC<JoystickPreviewPadProps> = ({
+  side,
+  offsetY,
+  offsetX,
+  scale,
+  opacity,
+  color,
+  onDragPosition,
+}) => {
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef(false);
+
+  const bottomCls =
+    PREVIEW_BOTTOM_CLASSES[
+      Math.max(0, Math.min(PREVIEW_BOTTOM_CLASSES.length - 1, Math.round(offsetY / 8)))
+    ];
+  const xIdx = Math.max(0, Math.min(PREVIEW_LEFT_CLASSES.length - 1, Math.round(offsetX / 8)));
+  const edgeCls = side === 'right' ? PREVIEW_RIGHT_CLASSES[xIdx] : PREVIEW_LEFT_CLASSES[xIdx];
+  const sizeCls =
+    PREVIEW_SIZE_CLASSES.find((s) => scale <= s.max) ??
+    PREVIEW_SIZE_CLASSES[PREVIEW_SIZE_CLASSES.length - 1];
+  const opIdx =
+    opacity <= 0.48
+      ? 0
+      : opacity <= 0.58
+        ? 1
+        : opacity <= 0.68
+          ? 2
+          : opacity <= 0.78
+            ? 3
+            : opacity <= 0.87
+              ? 4
+              : opacity <= 0.94
+                ? 5
+                : 6;
+  const theme = PREVIEW_THEME_CLASSES[color] ?? PREVIEW_THEME_CLASSES.amber;
+
+  const updateFromPointer = (clientX: number, clientY: number) => {
+    const el = padRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const distFromBottom = rect.bottom - clientY;
+    const rawRatioY = Math.max(0, Math.min(1, (distFromBottom - 26) / Math.max(40, rect.height - 58)));
+    const nextY = Math.round((rawRatioY * 136) / 8) * 8;
+
+    const distFromSide =
+      side === 'right' ? rect.right - clientX : clientX - rect.left;
+    const rawRatioX = Math.max(0, Math.min(1, (distFromSide - 26) / Math.max(40, rect.width * 0.42)));
+    const nextX = Math.round((rawRatioX * 64) / 8) * 8;
+
+    onDragPosition(nextX, nextY);
+  };
+
+  return (
+    <div
+      ref={padRef}
+      onPointerDown={(e) => {
+        draggingRef.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        updateFromPointer(e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (!draggingRef.current) return;
+        updateFromPointer(e.clientX, e.clientY);
+      }}
+      onPointerUp={(e) => {
+        if (!draggingRef.current) return;
+        draggingRef.current = false;
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      }}
+      onPointerCancel={() => {
+        draggingRef.current = false;
+      }}
+      className="relative h-44 sm:h-48 w-full rounded-2xl bg-gradient-to-b from-sky-950 via-slate-900 to-emerald-950 border border-slate-700 overflow-hidden touch-none select-none cursor-grab active:cursor-grabbing"
+    >
+      {/* Subtle 3D world horizon & placement grid */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-1/3 h-px bg-white/10" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-2/3 h-px bg-white/10" />
+      <div className="pointer-events-none absolute top-2.5 inset-x-3 flex items-center justify-between text-[11px] text-slate-300 font-medium">
+        <span className="inline-flex items-center gap-1.5">
+          <Move className="w-3.5 h-3.5 text-amber-300" />
+          <span>Drag joystick to move position</span>
+        </span>
+        <span className="font-mono-num text-amber-200 font-bold">
+          +{offsetY}px up · +{offsetX}px in
+        </span>
+      </div>
+
+      {/* Action buttons silhouette on opposite corner */}
+      <div
+        className={`pointer-events-none absolute bottom-3 flex items-center gap-1.5 opacity-60 ${
+          side === 'right' ? 'left-3 flex-row-reverse' : 'right-3 flex-row'
+        }`}
+      >
+        <div className="w-8 h-8 rounded-full bg-slate-800 border border-white/30 flex items-center justify-center text-[9px] font-bold text-white">
+          Jump
+        </div>
+        <div className="w-12 h-9 rounded-xl bg-orange-500/80 border border-amber-200/60 flex items-center justify-center text-[9px] font-bold text-white">
+          Action
+        </div>
+      </div>
+
+      {/* Live Preview Joystick */}
+      <div
+        className={`pointer-events-none absolute ${bottomCls} ${edgeCls} ${sizeCls.outer} ${PREVIEW_OPACITY_CLASSES[opIdx]} ${theme.ring} rounded-full border-2 flex items-center justify-center shadow-lg transition-all duration-75`}
+      >
+        <div className="absolute inset-1.5 rounded-full border border-white/15" />
+        <div
+          className={`${sizeCls.knob} ${theme.knob} rounded-full border-2 shadow flex items-center justify-center`}
+        >
+          <div className="w-2 h-2 rounded-full bg-white/80" />
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const GameModals: React.FC<GameModalsProps> = ({
   activeModal,
   gameState,
@@ -129,7 +331,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
   onResetSave,
 }) => {
   const [shopTab, setShopTab] = useState<ShopCategory>('groceries');
-  const [settingsTab, setSettingsTab] = useState<'sound' | 'display' | 'game'>('sound');
+  const [settingsTab, setSettingsTab] = useState<'sound' | 'display' | 'joystick' | 'game'>('sound');
   const [confirmReset, setConfirmReset] = useState(false);
 
   if (!activeModal) return null;
@@ -877,26 +1079,34 @@ export const GameModals: React.FC<GameModalsProps> = ({
     );
   }
 
-  // SETTINGS (SOUND · DISPLAY · GAME)
+  // SETTINGS (SOUND · DISPLAY · JOYSTICK · GAME)
   if (activeModal === 'settings') {
     const soundVol = gameState.settings.soundVolume ?? 0.9;
     const displayQuality = gameState.settings.displayQuality ?? 'high';
     const showMinimap = gameState.settings.showMinimap ?? true;
     const wideFov = Boolean(gameState.settings.wideFov);
+    const joystickSide = gameState.settings.joystickSide ?? 'left';
+    const joystickScale = gameState.settings.joystickScale ?? 1;
+    const joystickOffsetY = gameState.settings.joystickOffsetY ?? 56;
+    const joystickOffsetX = gameState.settings.joystickOffsetX ?? 12;
+    const joystickSensitivity = gameState.settings.joystickSensitivity ?? 1;
+    const joystickOpacity = gameState.settings.joystickOpacity ?? 0.9;
+    const joystickColor = gameState.settings.joystickColor ?? 'amber';
 
     return (
       <ModalShell
         title="Settings"
-        subtitle="Customize Sound, Display visuals, and Game controls."
+        subtitle="Customize Sound, Display visuals, Joystick layout, and Game controls."
         money={gameState.money}
         onClose={onClose}
       >
         <div className="space-y-4">
-          <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl">
+          <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl">
             {(
               [
                 { id: 'sound', label: 'Sound', icon: Volume2 },
                 { id: 'display', label: 'Display', icon: Monitor },
+                { id: 'joystick', label: 'Joystick', icon: Gamepad2 },
                 { id: 'game', label: 'Game', icon: Sliders },
               ] as const
             ).map((tab) => {
@@ -909,11 +1119,11 @@ export const GameModals: React.FC<GameModalsProps> = ({
                     sound.playTap();
                     setSettingsTab(tab.id);
                   }}
-                  className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                  className={`py-2 px-2 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 transition whitespace-nowrap ${
                     active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -1110,6 +1320,289 @@ export const GameModals: React.FC<GameModalsProps> = ({
             </div>
           )}
 
+          {settingsTab === 'joystick' && (
+            <div className="space-y-3">
+              <div className="p-3.5 sm:p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">Live Position Preview</div>
+                    <div className="text-xs text-slate-500">
+                      Drag inside the box or use sliders below to place your joystick
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      onUpdateSettings({
+                        joystickSide: 'left',
+                        joystickScale: 1,
+                        joystickOffsetY: 56,
+                        joystickOffsetX: 12,
+                        joystickSensitivity: 1,
+                        joystickOpacity: 0.9,
+                        joystickColor: 'amber',
+                        joystickCustomized: true,
+                      });
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-bold text-slate-700 shrink-0 whitespace-nowrap"
+                  >
+                    Reset Default
+                  </button>
+                </div>
+
+                <JoystickPreviewPad
+                  side={joystickSide}
+                  offsetY={joystickOffsetY}
+                  offsetX={joystickOffsetX}
+                  scale={joystickScale}
+                  opacity={joystickOpacity}
+                  color={joystickColor}
+                  onDragPosition={(nextX, nextY) =>
+                    onUpdateSettings({
+                      joystickOffsetX: nextX,
+                      joystickOffsetY: nextY,
+                      joystickCustomized: true,
+                    })
+                  }
+                />
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                  <span className="text-xs font-semibold text-slate-700">Joystick Side</span>
+                  <div className="flex gap-1.5">
+                    {(['left', 'right'] as const).map((side) => {
+                      const activeSide = joystickSide === side;
+                      return (
+                        <button
+                          key={side}
+                          onClick={() => {
+                            sound.playTap();
+                            onUpdateSettings({ joystickSide: side, joystickCustomized: true });
+                          }}
+                          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold capitalize min-h-[38px] whitespace-nowrap ${
+                            activeSide
+                              ? 'bg-orange-500 text-white'
+                              : 'bg-white border border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {side} Hand
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-800">Vertical Height (Mathi / Tala)</span>
+                    <span className="font-mono-num font-bold text-orange-600">
+                      +{joystickOffsetY}px
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { label: 'Low', val: 16 },
+                        { label: 'Raised', val: 56 },
+                        { label: 'High', val: 96 },
+                        { label: 'Top', val: 128 },
+                      ] as const
+                    ).map((preset) => (
+                      <button
+                        key={preset.val}
+                        onClick={() => {
+                          sound.playTap();
+                          onUpdateSettings({
+                            joystickOffsetY: preset.val,
+                            joystickCustomized: true,
+                          });
+                        }}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                          Math.abs(joystickOffsetY - preset.val) <= 8
+                            ? 'bg-orange-500 text-white'
+                            : 'bg-white border border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={136}
+                    step={8}
+                    value={joystickOffsetY}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        joystickOffsetY: Number(e.target.value),
+                        joystickCustomized: true,
+                      })
+                    }
+                    className="w-full accent-orange-500 cursor-pointer"
+                  />
+                </div>
+
+                <div className="space-y-1 pt-2 border-t border-slate-200">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-800">Side Edge Inset (Vitra / Bahira)</span>
+                    <span className="font-mono-num font-bold text-orange-600">
+                      +{joystickOffsetX}px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={64}
+                    step={8}
+                    value={joystickOffsetX}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        joystickOffsetX: Number(e.target.value),
+                        joystickCustomized: true,
+                      })
+                    }
+                    className="w-full accent-orange-500 cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-800">Joystick Size</span>
+                    <span className="font-mono-num font-bold text-orange-600">
+                      {Math.round(joystickScale * 100)}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {(
+                      [
+                        { val: 0.78, label: 'Small' },
+                        { val: 0.9, label: 'Compact' },
+                        { val: 1.0, label: 'Normal' },
+                        { val: 1.15, label: 'Large' },
+                        { val: 1.35, label: 'XL' },
+                      ] as const
+                    ).map((preset) => {
+                      const activeScale = Math.abs(joystickScale - preset.val) < 0.05;
+                      return (
+                        <button
+                          key={preset.val}
+                          onClick={() => {
+                            sound.playTap();
+                            onUpdateSettings({
+                              joystickScale: preset.val,
+                              joystickCustomized: true,
+                            });
+                          }}
+                          className={`py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                            activeScale
+                              ? 'bg-orange-500 text-white'
+                              : 'bg-white border border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="range"
+                    min={0.75}
+                    max={1.4}
+                    step={0.05}
+                    value={joystickScale}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        joystickScale: Number(e.target.value),
+                        joystickCustomized: true,
+                      })
+                    }
+                    className="w-full accent-orange-500 cursor-pointer"
+                  />
+                </div>
+
+                <div className="space-y-1 pt-2 border-t border-slate-200">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-800">Movement Speed Sensitivity</span>
+                    <span className="font-mono-num font-bold text-orange-600">
+                      {joystickSensitivity.toFixed(1)}x
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.6}
+                    max={1.5}
+                    step={0.1}
+                    value={joystickSensitivity}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        joystickSensitivity: Number(e.target.value),
+                        joystickCustomized: true,
+                      })
+                    }
+                    className="w-full accent-orange-500 cursor-pointer"
+                  />
+                </div>
+
+                <div className="space-y-1 pt-2 border-t border-slate-200">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-800">Joystick Transparency</span>
+                    <span className="font-mono-num font-bold text-orange-600">
+                      {Math.round(joystickOpacity * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.45}
+                    max={1.0}
+                    step={0.05}
+                    value={joystickOpacity}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        joystickOpacity: Number(e.target.value),
+                        joystickCustomized: true,
+                      })
+                    }
+                    className="w-full accent-orange-500 cursor-pointer"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                  <span className="text-xs font-bold text-slate-800">Knob Color</span>
+                  <div className="flex gap-1.5">
+                    {(
+                      [
+                        { id: 'amber', label: 'Amber', dot: 'bg-amber-400' },
+                        { id: 'sky', label: 'Sky', dot: 'bg-sky-400' },
+                        { id: 'emerald', label: 'Green', dot: 'bg-emerald-400' },
+                        { id: 'rose', label: 'Rose', dot: 'bg-rose-400' },
+                      ] as const
+                    ).map((c) => (
+                      <button
+                        key={c.id}
+                        onClick={() => {
+                          sound.playTap();
+                          onUpdateSettings({ joystickColor: c.id, joystickCustomized: true });
+                        }}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap ${
+                          joystickColor === c.id
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-white border border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <span className={`w-2.5 h-2.5 rounded-full ${c.dot}`} />
+                        <span>{c.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {settingsTab === 'game' && (
             <div className="space-y-3">
               <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
@@ -1160,133 +1653,22 @@ export const GameModals: React.FC<GameModalsProps> = ({
                 />
               </div>
 
-              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-bold text-sm text-slate-900">Virtual Joystick Controls</div>
-                    <div className="text-xs text-slate-500">
-                      Adjust side, size, height, and movement speed
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => {
-                      sound.playTap();
-                      onUpdateSettings({
-                        joystickSide: 'left',
-                        joystickScale: 1,
-                        joystickOffsetY: 0,
-                        joystickSensitivity: 1,
-                      });
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-bold text-slate-700"
-                  >
-                    Default
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200">
-                  <span className="text-xs font-semibold text-slate-700">Joystick Hand / Side</span>
-                  <div className="flex gap-1.5">
-                    {(['left', 'right'] as const).map((side) => {
-                      const activeSide = (gameState.settings.joystickSide ?? 'left') === side;
-                      return (
-                        <button
-                          key={side}
-                          onClick={() => {
-                            sound.playTap();
-                            onUpdateSettings({ joystickSide: side });
-                          }}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold capitalize min-h-[36px] ${
-                            activeSide
-                              ? 'bg-orange-500 text-white'
-                              : 'bg-white border border-slate-200 text-slate-700'
-                          }`}
-                        >
-                          {side}
-                        </button>
-                      );
-                    })}
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-sm text-slate-900">Joystick Position &amp; Size</div>
+                  <div className="text-xs text-slate-500">
+                    Drag position, height, size, color &amp; opacity
                   </div>
                 </div>
-
-                <div className="space-y-1.5 pt-1 border-t border-slate-200">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-700">Joystick Size</span>
-                    <span className="font-mono-num font-bold text-orange-600">
-                      {Math.round((gameState.settings.joystickScale ?? 1) * 100)}%
-                    </span>
-                  </div>
-                  <div className="flex gap-1.5">
-                    {(
-                      [
-                        { val: 0.8, label: 'Small' },
-                        { val: 0.9, label: 'Compact' },
-                        { val: 1.0, label: 'Normal' },
-                        { val: 1.15, label: 'Large' },
-                        { val: 1.3, label: 'XL' },
-                      ] as const
-                    ).map((preset) => {
-                      const activeScale =
-                        Math.abs((gameState.settings.joystickScale ?? 1) - preset.val) < 0.05;
-                      return (
-                        <button
-                          key={preset.val}
-                          onClick={() => {
-                            sound.playTap();
-                            onUpdateSettings({ joystickScale: preset.val });
-                          }}
-                          className={`flex-1 py-1.5 rounded-lg text-[11px] font-bold ${
-                            activeScale
-                              ? 'bg-orange-500 text-white'
-                              : 'bg-white border border-slate-200 text-slate-700'
-                          }`}
-                        >
-                          {preset.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-1 pt-1 border-t border-slate-200">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-700">Bottom Height Offset</span>
-                    <span className="font-mono-num font-bold text-orange-600">
-                      +{gameState.settings.joystickOffsetY ?? 0}px
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={48}
-                    step={12}
-                    value={gameState.settings.joystickOffsetY ?? 0}
-                    onChange={(e) =>
-                      onUpdateSettings({ joystickOffsetY: Number(e.target.value) })
-                    }
-                    className="w-full accent-orange-500 cursor-pointer"
-                  />
-                </div>
-
-                <div className="space-y-1 pt-1 border-t border-slate-200">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-700">Joystick Speed Sensitivity</span>
-                    <span className="font-mono-num font-bold text-orange-600">
-                      {(gameState.settings.joystickSensitivity ?? 1).toFixed(1)}x
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.6}
-                    max={1.5}
-                    step={0.1}
-                    value={gameState.settings.joystickSensitivity ?? 1}
-                    onChange={(e) =>
-                      onUpdateSettings({ joystickSensitivity: Number(e.target.value) })
-                    }
-                    className="w-full accent-orange-500 cursor-pointer"
-                  />
-                </div>
+                <button
+                  onClick={() => {
+                    sound.playTap();
+                    setSettingsTab('joystick');
+                  }}
+                  className="px-3 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold whitespace-nowrap"
+                >
+                  Customize
+                </button>
               </div>
 
               <div className="p-4 rounded-2xl border border-orange-200 bg-orange-50 space-y-2.5">

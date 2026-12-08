@@ -434,26 +434,22 @@ export function buildNeighborHouses(
     // 2. Perimeter & Partition Walls (Clean Cutaways so interior looks identical to Purnima's House)
     const northWall = new THREE.Mesh(new THREE.BoxGeometry(HALF_W * 2, WALL_H, 0.22), wallMat);
     northWall.position.set(0, WALL_H / 2 + 0.12, -HALF_D);
-    northWall.castShadow = true;
     northWall.receiveShadow = true;
     group.add(northWall);
 
     const westWall = new THREE.Mesh(new THREE.BoxGeometry(0.22, WALL_H, HALF_D * 2), wallMat);
     westWall.position.set(-HALF_W, WALL_H / 2 + 0.12, 0);
-    westWall.castShadow = true;
     westWall.receiveShadow = true;
     group.add(westWall);
 
     const eastWall = new THREE.Mesh(new THREE.BoxGeometry(0.22, WALL_H, HALF_D * 2), wallMat);
     eastWall.position.set(HALF_W, WALL_H / 2 + 0.12, 0);
-    eastWall.castShadow = true;
     eastWall.receiveShadow = true;
     group.add(eastWall);
 
     // Bedroom / Bathroom divider wall (lx: -5.4..-1.8, lz: 0)
     const bathBedDivider = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.35, 0.16), wallMat);
     bathBedDivider.position.set(-3.6, 1.3, 0);
-    bathBedDivider.castShadow = true;
     group.add(bathBedDivider);
 
     // Bedroom & Bathroom East partition wall (lx: -1.8) with open doorways at lz=-1.9 and lz=+2.0
@@ -465,18 +461,15 @@ export function buildNeighborHouses(
     ].forEach(([wzCenter, wLen]) => {
       const seg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.35, wLen), wallMat);
       seg.position.set(-1.8, 1.3, wzCenter);
-      seg.castShadow = true;
       cutawayGroup.add(seg);
     });
 
     // Kitchen South partition wall (lz: 0, lx: 1.8..5.4) with doorway at lx=3.1 (2.55..3.65)
     const kitWallL = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.35, 0.16), wallMat);
     kitWallL.position.set(2.175, 1.3, 0);
-    kitWallL.castShadow = true;
     cutawayGroup.add(kitWallL);
     const kitWallR = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.35, 0.16), wallMat);
     kitWallR.position.set(4.525, 1.3, 0);
-    kitWallR.castShadow = true;
     cutawayGroup.add(kitWallR);
 
     // Front South Low Wall + Door Jambs (always visible) + Hinged Front Door
@@ -501,7 +494,6 @@ export function buildNeighborHouses(
     doorPivot.position.set(-0.56, 0.14, HALF_D);
     const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(1.12, 2.04, 0.08), mats.woodDark);
     doorPanel.position.set(0.56, 1.02, 0);
-    doorPanel.castShadow = true;
     doorPivot.add(doorPanel);
     const doorGlass = new THREE.Mesh(
       new THREE.BoxGeometry(0.62, 0.56, 0.095),
@@ -521,7 +513,6 @@ export function buildNeighborHouses(
     localObstacles.push({ minX: -5.15, maxX: -3.15, minZ: -3.65, maxZ: -2.05 });
     const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.34, 1.48), mats.woodDark);
     bedFrame.position.y = 0.17;
-    bedFrame.castShadow = true;
     bed.add(bedFrame);
     const bedHead = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.95, 1.54), mats.woodDark);
     bedHead.position.set(-0.92, 0.5, 0);
@@ -548,7 +539,6 @@ export function buildNeighborHouses(
     localObstacles.push({ minX: -5.15, maxX: -3.95, minZ: -1.02, maxZ: -0.34 });
     const dBody = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.85, 0.56), mats.woodLight);
     dBody.position.y = 0.925;
-    dBody.castShadow = true;
     daraz.add(dBody);
     const dLine = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1.78, 0.02), mats.woodDark);
     dLine.position.set(0, 0.92, 0.29);
@@ -582,7 +572,6 @@ export function buildNeighborHouses(
     localObstacles.push({ minX: -5.2, maxX: -3.65, minZ: 2.7, maxZ: 3.65 });
     const tubBody = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.52, 0.78), mats.ceramicWhite);
     tubBody.position.y = 0.26;
-    tubBody.castShadow = true;
     tub.add(tubBody);
     const tubWater = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.06, 0.6), mats.waterPool);
     tubWater.position.y = 0.48;
@@ -623,7 +612,6 @@ export function buildNeighborHouses(
     // Kitchen Counter + Sink + Gas Stove
     const kCounter = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.88, 0.74), mats.ceramicWhite);
     kCounter.position.set(4.02, 0.58, -3.4);
-    kCounter.castShadow = true;
     group.add(kCounter);
     localObstacles.push({ minX: 2.75, maxX: 5.3, minZ: -3.85, maxZ: -2.95 });
 
@@ -647,7 +635,6 @@ export function buildNeighborHouses(
       trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.3 }))
     );
     fridge.position.set(2.26, 1.08, -3.38);
-    fridge.castShadow = true;
     group.add(fridge);
     localObstacles.push({ minX: 1.85, maxX: 2.68, minZ: -3.8, maxZ: -2.95 });
 
@@ -655,7 +642,6 @@ export function buildNeighborHouses(
     // Smart TV Stand + Screen on North Wall
     const tvStand = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.48, 0.46), mats.woodDark);
     tvStand.position.set(0, 0.38, -3.48);
-    tvStand.castShadow = true;
     group.add(tvStand);
     localObstacles.push({ minX: -0.95, maxX: 0.95, minZ: -3.8, maxZ: -3.15 });
 
@@ -679,7 +665,6 @@ export function buildNeighborHouses(
     localObstacles.push({ minX: -1.1, maxX: 1.1, minZ: -1.72, maxZ: -0.78 });
     const sofaSeat = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.42, 0.82), mats.fabricTeal);
     sofaSeat.position.y = 0.22;
-    sofaSeat.castShadow = true;
     sofa.add(sofaSeat);
     const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.48, 0.2), mats.fabricTeal);
     sofaBack.position.set(0, 0.56, 0.31);
@@ -688,7 +673,6 @@ export function buildNeighborHouses(
 
     const coffeeTbl = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.34, 0.58), mats.woodLight);
     coffeeTbl.position.set(0, 0.31, -2.28);
-    coffeeTbl.castShadow = true;
     group.add(coffeeTbl);
     localObstacles.push({ minX: -0.6, maxX: 0.6, minZ: -2.62, maxZ: -1.94 });
 
@@ -698,7 +682,6 @@ export function buildNeighborHouses(
     localObstacles.push({ minX: 2.75, maxX: 4.55, minZ: 1.35, maxZ: 2.75 });
     const dTop = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.08, 0.96), mats.woodDark);
     dTop.position.y = 0.72;
-    dTop.castShadow = true;
     diningGroup.add(dTop);
     const dLeg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.7, 0.14), mats.woodDark);
     dLeg.position.y = 0.35;
@@ -736,12 +719,6 @@ export function buildNeighborHouses(
     group.add(leaves);
     localObstacles.push({ minX: -1.55, maxX: -1.0, minZ: 2.95, maxZ: 3.5 });
 
-    // Indoor Lighting
-    const nLight = new THREE.PointLight(0xffedd5, 1.3, 14, 1.4);
-    nLight.position.set(0, 2.45, 0);
-    group.add(nLight);
-    indoorLights.push(nLight);
-
     // 4. NEIGHBOR NPC STANDING INSIDE LIVING HALL (Greeting Visitor Purnima!)
     const npcChibi = createCuteChibiPedestrian({
       style: spec.npcStyle,
@@ -764,12 +741,10 @@ export function buildNeighborHouses(
     // Upper front wall bands (around front door & sides)
     const extL = new THREE.Mesh(new THREE.BoxGeometry(HALF_W - 0.62, 1.8, 0.2), wallMat);
     extL.position.set(-0.62 - (HALF_W - 0.62) / 2, 1.97, HALF_D);
-    extL.castShadow = true;
     exteriorGroup.add(extL);
 
     const extR = new THREE.Mesh(new THREE.BoxGeometry(HALF_W - 0.62, 1.8, 0.2), wallMat);
     extR.position.set(0.62 + (HALF_W - 0.62) / 2, 1.97, HALF_D);
-    extR.castShadow = true;
     exteriorGroup.add(extR);
 
     const extDoorTop = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.36, 0.2), wallMat);
@@ -836,7 +811,6 @@ export function buildNeighborHouses(
     [-1.18, 1.18].forEach((cx) => {
       const col = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 2.1, 10), trimMat);
       col.position.set(cx, 1.25, HALF_D + 0.88);
-      col.castShadow = true;
       exteriorGroup.add(col);
     });
     const porchCanopy = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.12, 1.24), roofMat);
@@ -873,7 +847,6 @@ export function buildNeighborHouses(
       const slope = new THREE.Mesh(new THREE.BoxGeometry(roofW, 0.15, slopeLen), roofMat);
       slope.position.set(0, eavesY + roofRise / 2, side * (halfSpanZ / 2));
       slope.rotation.x = side * slopeAng;
-      slope.castShadow = true;
       slope.receiveShadow = true;
       exteriorGroup.add(slope);
     });
@@ -899,7 +872,6 @@ export function buildNeighborHouses(
     // Chimney
     const chim = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.65, 0.62), stoneMat);
     chim.position.set(HALF_W * 0.56, eavesY + 1.18, -HALF_D * 0.32);
-    chim.castShadow = true;
     exteriorGroup.add(chim);
 
     rigs.push({
