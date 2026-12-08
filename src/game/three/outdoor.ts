@@ -10,22 +10,38 @@ import { getNepalSurfaceFloorY } from './nepalWorld';
 import { CarRig, animateCarWheels, createCarModel } from './pets';
 
 export interface StreetVehicleRig {
+  id: number;
   group: THREE.Group;
   kind: 'car' | 'motorbike' | 'scooter';
+  label: string;
   carRig?: CarRig;
   wheels: THREE.Group[];
   headlightMat: THREE.MeshStandardMaterial;
   riderHead?: THREE.Group;
   occupantHeads?: THREE.Group[];
+  npcOccupantRoots: THREE.Object3D[];
   laneZ: number;
+  z: number;
+  yaw: number;
   dir: 1 | -1;
   baseSpeed: number;
   speed: number;
   length: number;
+  width: number;
   x: number;
+  vx: number;
+  vz: number;
+  hijacked: boolean;
+  parkedByPlayer: boolean;
+  crashTimer: number;
+  crashCooldown: number;
+  crashRoll: number;
+  crashPitch: number;
+  aggressivePhase: number;
 }
 
 export interface StreetPedestrianRig {
+  id: number;
   root: THREE.Group;
   head?: THREE.Group;
   leftLeg: THREE.Group;
@@ -33,10 +49,20 @@ export interface StreetPedestrianRig {
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   laneZ: number;
+  z: number;
+  yaw: number;
   dir: 1 | -1;
   speed: number;
   x: number;
+  vx: number;
+  vz: number;
+  fallTimer: number;
+  fallDuration: number;
+  fallAngle: number;
+  fallDir: 1 | -1;
+  hitCooldown: number;
   phaseOffset: number;
+  crosswalk?: boolean;
 }
 
 export interface ButterflyRig {
@@ -51,12 +77,24 @@ export interface ButterflyRig {
   phase: number;
 }
 
+export interface CrashFxParticle {
+  mesh: THREE.Mesh;
+  isSpark: boolean;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+}
+
 export interface OutdoorWorldRig {
   vehicles: StreetVehicleRig[];
   pedestrians: StreetPedestrianRig[];
   butterflies: ButterflyRig[];
   streetLampGlows: THREE.MeshStandardMaterial[];
   streetLampLights: THREE.PointLight[];
+  fxPool: CrashFxParticle[];
+  spawnCrashFx: (x: number, y: number, z: number, kind: 'crash' | 'bump') => void;
   dispose: () => void;
 }
 
@@ -462,17 +500,32 @@ function createMotorbikeRig(
   bike.add(rider);
 
   return {
+    id: 0,
     group: bike,
     kind: 'motorbike',
+    label: 'Sport Bike',
     wheels,
     headlightMat,
     riderHead,
+    npcOccupantRoots: [rider],
     laneZ: 12.25,
+    z: 12.25,
+    yaw: -Math.PI / 2,
     dir: -1,
     baseSpeed: 7.4,
     speed: 7.4,
     length: 1.95,
+    width: 0.78,
     x: 0,
+    vx: 0,
+    vz: 0,
+    hijacked: false,
+    parkedByPlayer: false,
+    crashTimer: 0,
+    crashCooldown: 0,
+    crashRoll: 0,
+    crashPitch: 0,
+    aggressivePhase: 0,
   };
 }
 
@@ -668,17 +721,32 @@ function createScooterRig(
   scoot.add(rider);
 
   return {
+    id: 0,
     group: scoot,
     kind: 'scooter',
+    label: 'Scooter',
     wheels,
     headlightMat,
     riderHead,
+    npcOccupantRoots: [rider],
     laneZ: 15.35,
+    z: 15.35,
+    yaw: Math.PI / 2,
     dir: 1,
     baseSpeed: 5.6,
     speed: 5.6,
     length: 1.85,
+    width: 0.76,
     x: 0,
+    vx: 0,
+    vz: 0,
+    hijacked: false,
+    parkedByPlayer: false,
+    crashTimer: 0,
+    crashCooldown: 0,
+    crashRoll: 0,
+    crashPitch: 0,
+    aggressivePhase: 0,
   };
 }
 
@@ -818,6 +886,7 @@ function createWingHalfGeometry(side: 1 | -1): {
 }
 
 function createStreetPedestrianRig(
+  id: number,
   style: 'girl' | 'boy',
   topHex: number,
   bottomHex: number,
@@ -828,7 +897,8 @@ function createStreetPedestrianRig(
   dir: 1 | -1,
   speed: number,
   startX: number,
-  phaseOffset: number
+  phaseOffset: number,
+  crosswalk = false
 ): StreetPedestrianRig {
   const chibi = createCuteChibiPedestrian({
     style,
@@ -839,10 +909,12 @@ function createStreetPedestrianRig(
     hasBackpack,
   });
 
+  const yaw = crosswalk ? (dir === 1 ? 0 : Math.PI) : dir === 1 ? Math.PI / 2 : -Math.PI / 2;
   chibi.root.position.set(startX, 0, laneZ);
-  chibi.root.rotation.y = dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+  chibi.root.rotation.y = yaw;
 
   return {
+    id,
     root: chibi.root,
     head: chibi.head,
     leftLeg: chibi.leftLeg,
@@ -850,10 +922,20 @@ function createStreetPedestrianRig(
     leftArm: chibi.leftArm,
     rightArm: chibi.rightArm,
     laneZ,
+    z: laneZ,
+    yaw,
     dir,
     speed,
     x: startX,
+    vx: 0,
+    vz: 0,
+    fallTimer: 0,
+    fallDuration: 2.4,
+    fallAngle: 1.4,
+    fallDir: 1,
+    hitCooldown: 0,
     phaseOffset,
+    crosswalk,
   };
 }
 
@@ -1076,10 +1158,11 @@ export function buildGardenAndStreetWorld(
     dash.position.set(dx, 0.025, 13.8);
     root.add(dash);
   }
-  for (let zx = -1.2; zx <= 1.2; zx += 0.48) {
-    const zebra = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 3.6), stripeMat);
+  // Real-life Zebra Crossing: stripes parallel to road travel (wide in X), stacked across road width (Z = 11.45..16.05)
+  for (let zz = 11.48; zz <= 16.12; zz += 0.76) {
+    const zebra = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.36), stripeMat);
     zebra.rotation.x = -Math.PI / 2;
-    zebra.position.set(zx, 0.025, 13.8);
+    zebra.position.set(0, 0.026, zz);
     root.add(zebra);
   }
 
@@ -1122,137 +1205,230 @@ export function buildGardenAndStreetWorld(
     root.add(lamp);
   });
 
-  // Moving 3D Street Vehicles: Cars, Motorbikes & Scooters driving smoothly in separate lanes!
+  // Moving 3D Street Vehicles: Cars, Motorbikes & Scooters driving smoothly in separate lanes + GTA hijackable!
   const vehicles: StreetVehicleRig[] = [];
+  let nextVehicleId = 1;
 
   const addStreetCar = (
     colorHex: number,
+    label: string,
     isLux: boolean,
     laneZ: number,
     dir: 1 | -1,
     speed: number,
     x: number,
+    aggressivePhase: number,
     driverOpts: { style: 'girl' | 'boy'; shirtHex: number; hairHex: number; hairStyle?: 'bob' | 'spiky' | 'ponytail' | 'short' },
     passengerOpts?: { style: 'girl' | 'boy'; shirtHex: number; hairHex: number; hairStyle?: 'bob' | 'spiky' | 'ponytail' | 'short' }
   ) => {
     const carRig = createCarModel(colorHex, isLux);
     const occupantHeads: THREE.Group[] = [];
+    const npcOccupantRoots: THREE.Object3D[] = [];
 
     const driver = createCuteCarOccupant({ role: 'driver', ...driverOpts });
     driver.root.position.set(-0.34, 0.28, -0.14);
     carRig.group.add(driver.root);
     occupantHeads.push(driver.head);
+    npcOccupantRoots.push(driver.root);
 
     if (passengerOpts) {
       const passenger = createCuteCarOccupant({ role: 'passenger', ...passengerOpts });
       passenger.root.position.set(0.34, 0.28, -0.16);
       carRig.group.add(passenger.root);
       occupantHeads.push(passenger.head);
+      npcOccupantRoots.push(passenger.root);
     }
 
+    const yaw = dir === 1 ? Math.PI / 2 : -Math.PI / 2;
     carRig.group.position.set(x, 0, laneZ);
-    carRig.group.rotation.y = dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+    carRig.group.rotation.y = yaw;
     root.add(carRig.group);
     vehicles.push({
+      id: nextVehicleId++,
       group: carRig.group,
       kind: 'car',
+      label,
       carRig,
       wheels: carRig.wheels,
       headlightMat: carRig.headlightMats[0],
       occupantHeads,
+      npcOccupantRoots,
       laneZ,
+      z: laneZ,
+      yaw,
       dir,
       baseSpeed: speed,
       speed,
       length: 4.2,
+      width: 1.85,
       x,
+      vx: 0,
+      vz: 0,
+      hijacked: false,
+      parkedByPlayer: false,
+      crashTimer: 0,
+      crashCooldown: 0,
+      crashRoll: 0,
+      crashPitch: 0,
+      aggressivePhase,
     });
   };
 
-  // Westbound lane (z = 12.25) & Eastbound lane (z = 15.35) spaced generously so traffic never starts overlapped
+  // Westbound lane (z = 12.25) & Eastbound lane (z = 15.35) with varied speeds so same-lane accidents can occur naturally
   addStreetCar(
     0x3b82f6,
+    'Blue Car',
     false,
     12.25,
     -1,
-    7.0,
+    6.4,
     24,
+    0.4,
     { style: 'boy', shirtHex: 0xf97316, hairHex: 0x3b2113, hairStyle: 'spiky' },
     { style: 'girl', shirtHex: 0xf472b6, hairHex: 0x452818, hairStyle: 'bob' }
   );
   addStreetCar(
     0x10b981,
+    'Emerald Car',
     true,
     15.35,
     1,
-    6.6,
+    6.1,
     -26,
+    1.9,
     { style: 'boy', shirtHex: 0xf8fafc, hairHex: 0x29180d, hairStyle: 'short' },
     { style: 'girl', shirtHex: 0xfde047, hairHex: 0x3f2414, hairStyle: 'ponytail' }
   );
   addStreetCar(
     0xf43f5e,
+    'Red Car',
     false,
     15.35,
     1,
-    6.6,
+    7.2,
     10,
+    3.4,
     { style: 'girl', shirtHex: 0x38bdf8, hairHex: 0x311d11, hairStyle: 'bob' }
   );
 
   const moto1 = createMotorbikeRig(0xdc2626, 0x0f172a, 0xf8fafc, 0x3f2414);
+  moto1.id = nextVehicleId++;
+  moto1.label = 'Red Sport Bike';
   moto1.laneZ = 12.25;
+  moto1.z = 12.25;
+  moto1.yaw = -Math.PI / 2;
   moto1.dir = -1;
-  moto1.baseSpeed = 7.8;
-  moto1.speed = 7.8;
+  moto1.baseSpeed = 8.4;
+  moto1.speed = 8.4;
   moto1.x = -18;
+  moto1.aggressivePhase = 2.6;
   moto1.group.position.set(moto1.x, 0, moto1.laneZ);
-  moto1.group.rotation.y = -Math.PI / 2;
+  moto1.group.rotation.y = moto1.yaw;
   root.add(moto1.group);
   vehicles.push(moto1);
 
   const moto2 = createMotorbikeRig(0x0284c7, 0x334155, 0xfacc15, 0x5c3721);
+  moto2.id = nextVehicleId++;
+  moto2.label = 'Blue Sport Bike';
   moto2.laneZ = 15.35;
+  moto2.z = 15.35;
+  moto2.yaw = Math.PI / 2;
   moto2.dir = 1;
-  moto2.baseSpeed = 7.6;
-  moto2.speed = 7.6;
+  moto2.baseSpeed = 8.2;
+  moto2.speed = 8.2;
   moto2.x = -8;
+  moto2.aggressivePhase = 0.9;
   moto2.group.position.set(moto2.x, 0, moto2.laneZ);
-  moto2.group.rotation.y = Math.PI / 2;
+  moto2.group.rotation.y = moto2.yaw;
   root.add(moto2.group);
   vehicles.push(moto2);
 
   const scoot1 = createScooterRig(0xfbbf24, 0xf43f5e, 0xffffff, 0x452818, 'girl');
+  scoot1.id = nextVehicleId++;
+  scoot1.label = 'Yellow Scooter';
   scoot1.laneZ = 12.25;
+  scoot1.z = 12.25;
+  scoot1.yaw = -Math.PI / 2;
   scoot1.dir = -1;
-  scoot1.baseSpeed = 5.8;
-  scoot1.speed = 5.8;
+  scoot1.baseSpeed = 5.4;
+  scoot1.speed = 5.4;
   scoot1.x = 2;
+  scoot1.aggressivePhase = 4.1;
   scoot1.group.position.set(scoot1.x, 0, scoot1.laneZ);
-  scoot1.group.rotation.y = -Math.PI / 2;
+  scoot1.group.rotation.y = scoot1.yaw;
   root.add(scoot1.group);
   vehicles.push(scoot1);
 
   const scoot2 = createScooterRig(0x14b8a6, 0x6366f1, 0xfef08a, 0x311d11, 'girl');
+  scoot2.id = nextVehicleId++;
+  scoot2.label = 'Teal Scooter';
   scoot2.laneZ = 15.35;
+  scoot2.z = 15.35;
+  scoot2.yaw = Math.PI / 2;
   scoot2.dir = 1;
-  scoot2.baseSpeed = 5.6;
-  scoot2.speed = 5.6;
+  scoot2.baseSpeed = 5.3;
+  scoot2.speed = 5.3;
   scoot2.x = 28;
+  scoot2.aggressivePhase = 5.2;
   scoot2.group.position.set(scoot2.x, 0, scoot2.laneZ);
-  scoot2.group.rotation.y = Math.PI / 2;
+  scoot2.group.rotation.y = scoot2.yaw;
   root.add(scoot2.group);
   vehicles.push(scoot2);
 
-  // Cute Pixar-Chibi Pedestrians strolling past House Gate, Dream Mart Shop & Skyline Office!
+  // Cute Pixar-Chibi Pedestrians strolling past House Gate, Dream Mart Shop, Skyline Office & Zebra Crossing
   const pedestrians: StreetPedestrianRig[] = [
-    createStreetPedestrianRig('girl', 0xfb7185, 0x38bdf8, 0x4a2a19, 0xef4444, true, 10.6, 1, 1.55, -24, 0),
-    createStreetPedestrianRig('boy', 0x0ea5e9, 0x334155, 0x5c3721, 0xf97316, false, 10.75, -1, 1.45, 16, 1.7),
-    createStreetPedestrianRig('girl', 0xc084fc, 0xfde047, 0x3b2113, 0xec4899, true, 17.05, 1, 1.65, -8, 3.1),
-    createStreetPedestrianRig('boy', 0x22c55e, 0x1e3a8a, 0x452818, 0xef4444, false, 17.25, -1, 1.5, 25, 4.5),
-    createStreetPedestrianRig('girl', 0xf59e0b, 0xec4899, 0x311d11, 0xf43f5e, true, 10.55, 1, 1.38, 4, 2.2),
+    createStreetPedestrianRig(1, 'girl', 0xfb7185, 0x38bdf8, 0x4a2a19, 0xef4444, true, 10.42, 1, 1.48, -24, 0),
+    createStreetPedestrianRig(2, 'boy', 0x0ea5e9, 0x334155, 0x5c3721, 0xf97316, false, 10.82, -1, 1.42, 16, 1.7),
+    createStreetPedestrianRig(3, 'girl', 0xc084fc, 0xfde047, 0x3b2113, 0xec4899, true, 17.0, 1, 1.55, -8, 3.1),
+    createStreetPedestrianRig(4, 'boy', 0x22c55e, 0x1e3a8a, 0x452818, 0xef4444, false, 17.38, -1, 1.45, 25, 4.5),
+    createStreetPedestrianRig(5, 'girl', 0xf59e0b, 0xec4899, 0x311d11, 0xf43f5e, true, 10.52, 1, 1.36, 4, 2.2),
+    createStreetPedestrianRig(6, 'boy', 0xf97316, 0x0f172a, 0x29180d, 0xfbbf24, false, 10.55, 1, 1.32, 0.0, 0.8, true),
   ];
   pedestrians.forEach((ped) => root.add(ped.root));
+
+  // Pre-allocated Crash Sparks & Smoke FX Pool (zero runtime allocations!)
+  const fxPool: CrashFxParticle[] = [];
+  const fxSphereGeo = new THREE.SphereGeometry(0.14, 6, 6);
+  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+  const smokeMat = new THREE.MeshBasicMaterial({
+    color: 0x475569,
+    transparent: true,
+    opacity: 0.72,
+  });
+  for (let i = 0; i < 32; i++) {
+    const isSpark = i % 2 === 0;
+    const mesh = new THREE.Mesh(fxSphereGeo, isSpark ? sparkMat : smokeMat);
+    mesh.visible = false;
+    root.add(mesh);
+    fxPool.push({
+      mesh,
+      isSpark,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      life: 0,
+      maxLife: 0.5,
+    });
+  }
+
+  let fxCursor = 0;
+  const spawnCrashFx = (x: number, y: number, z: number, kind: 'crash' | 'bump') => {
+    const count = kind === 'crash' ? 12 : 6;
+    for (let k = 0; k < count; k++) {
+      const p = fxPool[fxCursor % fxPool.length];
+      fxCursor += 1;
+      const ang = (k / count) * Math.PI * 2 + (fxCursor % 5) * 0.25;
+      const spd = p.isSpark ? (kind === 'crash' ? 3.8 : 2.1) : 1.1;
+      p.mesh.position.set(x + Math.cos(ang) * 0.15, y, z + Math.sin(ang) * 0.15);
+      p.mesh.scale.setScalar(p.isSpark ? 0.65 : 1.15);
+      p.mesh.visible = true;
+      p.vx = Math.cos(ang) * spd;
+      p.vy = p.isSpark ? 2.4 + (k % 3) * 0.9 : 1.6 + (k % 2) * 0.6;
+      p.vz = Math.sin(ang) * spd;
+      p.maxLife = p.isSpark ? 0.42 : 0.88;
+      p.life = p.maxLife;
+    }
+  };
 
   return {
     vehicles,
@@ -1260,10 +1436,29 @@ export function buildGardenAndStreetWorld(
     butterflies,
     streetLampGlows,
     streetLampLights,
+    fxPool,
+    spawnCrashFx,
     dispose: () => {
       Object.values(butterflyTextures).forEach((t) => t.dispose());
+      fxSphereGeo.dispose();
+      sparkMat.dispose();
+      smokeMat.dispose();
     },
   };
+}
+
+export interface OutdoorUpdateContext {
+  umeshCar?: { active: boolean; x: number; z: number };
+  playerPos?: { x: number; z: number };
+  playerSpeed?: number;
+  isDriving?: boolean;
+  onAccident?: (severity: 'major' | 'minor', x: number, z: number) => void;
+  onPedestrianFall?: (byVehicle: boolean, x: number, z: number) => void;
+  onPlayerHitByVehicle?: (
+    knockX: number,
+    knockZ: number,
+    vehicleKind: 'car' | 'motorbike' | 'scooter'
+  ) => void;
 }
 
 export function updateOutdoorWorld(
@@ -1271,68 +1466,249 @@ export function updateOutdoorWorld(
   elapsed: number,
   delta: number,
   isNightOrDusk: boolean,
-  umeshCar?: { active: boolean; x: number; z: number }
+  context?: OutdoorUpdateContext
 ) {
   const streetBound = 58;
   const loopLen = streetBound * 2;
   const pedBound = 35;
+  const umeshCar = context?.umeshCar;
 
-  // 1. Animate Cars, Motorbikes & Scooters with collision-free following distance & cross-traffic yield!
+  // 1. Animate Cars, Motorbikes & Scooters with realistic same-lane accidents, bounces & player vehicle collisions
   for (let i = 0; i < rig.vehicles.length; i++) {
     const v = rig.vehicles[i];
+    if (v.crashCooldown > 0) v.crashCooldown = Math.max(0, v.crashCooldown - delta);
+
+    // Player-driven vehicle collisions against all other NPC / parked vehicles
+    if (v.hijacked) {
+      v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 7, delta);
+      v.crashPitch = THREE.MathUtils.damp(v.crashPitch, 0, 7, delta);
+      if (v.crashTimer > 0) v.crashTimer = Math.max(0, v.crashTimer - delta);
+
+      for (let j = 0; j < rig.vehicles.length; j++) {
+        if (i === j) continue;
+        const other = rig.vehicles[j];
+        const dx = other.x - v.x;
+        const dz = other.z - v.z;
+        const minReach = v.length * 0.36 + other.length * 0.36;
+        const maxLat = v.width * 0.5 + other.width * 0.5 + 0.32;
+        if (Math.abs(dx) < minReach && Math.abs(dz) < maxLat) {
+          const dist = Math.max(0.01, Math.hypot(dx, dz));
+          const nx = dx / dist;
+          const nz = dz / dist;
+          const push = Math.min(0.45, Math.max(0.06, minReach - Math.abs(dx)) * 0.35);
+          other.x += nx * push;
+          other.z = THREE.MathUtils.clamp(other.z + nz * push * 0.7, 10.6, 17.0);
+          v.x -= nx * push * 0.4;
+          v.z -= nz * push * 0.4;
+
+          if ((Math.abs(v.speed) > 1.5 || Math.abs(other.speed) > 1.5) && other.crashCooldown <= 0) {
+            other.crashTimer = 3.0;
+            other.crashCooldown = 2.6;
+            other.vx = nx * 4.5;
+            other.vz = nz * 2.4;
+            other.speed = 0;
+            other.crashRoll = (nz >= 0 ? 1 : -1) * 0.22;
+            other.crashPitch = -0.12;
+            v.speed *= -0.35;
+            v.crashCooldown = 0.65;
+            v.crashRoll = -other.crashRoll * 0.65;
+            const ix = (v.x + other.x) * 0.5;
+            const iz = (v.z + other.z) * 0.5;
+            rig.spawnCrashFx(ix, getNepalSurfaceFloorY(ix, iz) + 0.68, iz, 'crash');
+            context?.onAccident?.('major', ix, iz);
+          }
+        }
+      }
+
+      // Check collision with Umesh's car when he is driving
+      if (umeshCar?.active) {
+        const dx = v.x - umeshCar.x;
+        const dz = v.z - umeshCar.z;
+        if (Math.abs(dx) < v.length * 0.45 + 1.8 && Math.abs(dz) < v.width * 0.5 + 1.05) {
+          const dist = Math.max(0.01, Math.hypot(dx, dz));
+          v.x += (dx / dist) * 0.35;
+          v.z += (dz / dist) * 0.35;
+          if (Math.abs(v.speed) > 1.6 && v.crashCooldown <= 0) {
+            v.speed *= -0.4;
+            v.crashCooldown = 0.85;
+            v.crashRoll = 0.16;
+            rig.spawnCrashFx(v.x, getNepalSurfaceFloorY(v.x, v.z) + 0.68, v.z, 'crash');
+            context?.onAccident?.('major', v.x, v.z);
+          }
+        }
+      }
+      continue;
+    }
+
+    // Parked vehicle left behind by player: holds position unless bumped in an accident
+    if (v.parkedByPlayer) {
+      if (v.crashTimer > 0) {
+        v.crashTimer = Math.max(0, v.crashTimer - delta);
+      }
+      v.x = THREE.MathUtils.clamp(v.x + v.vx * delta, -streetBound, streetBound);
+      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, 10.4, 17.6);
+      v.vx *= Math.exp(-5.5 * delta);
+      v.vz *= Math.exp(-5.5 * delta);
+      v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 5, delta);
+      v.crashPitch = THREE.MathUtils.damp(v.crashPitch, 0, 5, delta);
+      v.group.position.set(v.x, getNepalSurfaceFloorY(v.x, v.z), v.z);
+      v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
+      continue;
+    }
+
+    // Active NPC vehicle currently halted/bouncing from a crash
+    if (v.crashTimer > 0) {
+      v.crashTimer = Math.max(0, v.crashTimer - delta);
+      v.x += v.vx * delta;
+      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, 11.1, 16.6);
+      if (v.x > streetBound) v.x -= loopLen;
+      if (v.x < -streetBound) v.x += loopLen;
+      v.vx *= Math.exp(-5.2 * delta);
+      v.vz *= Math.exp(-5.2 * delta);
+      v.speed = THREE.MathUtils.damp(v.speed, 0, 8, delta);
+      const hazardBlink = Math.sin(elapsed * 16 + i) > 0 ? 2.8 : 0.25;
+      v.headlightMat.emissiveIntensity = hazardBlink;
+      v.crashRoll = THREE.MathUtils.damp(v.crashRoll, Math.sin(elapsed * 8 + i) * 0.04, 4, delta);
+      v.crashPitch = THREE.MathUtils.damp(v.crashPitch, 0, 4, delta);
+      v.group.position.set(v.x, getNepalSurfaceFloorY(v.x, v.z), v.z);
+      v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
+      continue;
+    }
+
+    // Normal NPC Lane Driving + Same-Lane Rear-End Accidents!
+    v.z = THREE.MathUtils.damp(v.z, v.laneZ, 2.8, delta);
+    const laneYaw = v.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+    let yDiff = laneYaw - v.yaw;
+    while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+    while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+    v.yaw += yDiff * Math.min(1, delta * 4);
+    v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 6, delta);
+    v.crashPitch = THREE.MathUtils.damp(v.crashPitch, 0, 6, delta);
+
     let minGap = Infinity;
     let aheadSpeed = v.baseSpeed;
+    let aheadVehicle: StreetVehicleRig | null = null;
 
     for (let j = 0; j < rig.vehicles.length; j++) {
       if (i === j) continue;
       const other = rig.vehicles[j];
-      if (Math.abs(other.laneZ - v.laneZ) > 0.8) continue;
+      if (Math.abs(other.z - v.z) > 1.25) continue;
 
       const centerDist =
         v.dir === 1
           ? (other.x - v.x + loopLen) % loopLen
           : (v.x - other.x + loopLen) % loopLen;
       const bumperGap = centerDist - (v.length * 0.5 + other.length * 0.5);
-      if (bumperGap >= -0.6 && bumperGap < minGap) {
-        minGap = Math.max(0, bumperGap);
-        aheadSpeed = other.speed;
+      if (bumperGap >= -0.9 && bumperGap < minGap) {
+        minGap = bumperGap;
+        aheadSpeed = other.hijacked || other.parkedByPlayer ? 0 : other.speed;
+        aheadVehicle = other;
+      }
+    }
+
+    // Check actual same-lane vehicle collision & trigger accident!
+    if (aheadVehicle && minGap <= 0.3) {
+      const canCollide =
+        (v.crashCooldown <= 0 || aheadVehicle.crashCooldown <= 0) &&
+        (v.speed > 2.4 || aheadVehicle.parkedByPlayer || aheadVehicle.hijacked);
+      if (canCollide) {
+        v.crashTimer = 2.6;
+        v.crashCooldown = 26.0;
+        v.vx = -v.dir * 1.6;
+        v.vz = (Math.sin(i * 2.1 + elapsed) >= 0 ? 1 : -1) * 0.42;
+        v.crashPitch = 0.08;
+        v.crashRoll = (v.vz >= 0 ? 1 : -1) * 0.1;
+        v.speed = 0;
+
+        aheadVehicle.crashCooldown = 24.0;
+        if (!aheadVehicle.hijacked) {
+          aheadVehicle.crashTimer = 2.6;
+          aheadVehicle.vx = v.dir * 1.9;
+          aheadVehicle.vz = -v.vz * 0.6;
+          aheadVehicle.crashPitch = -0.07;
+          aheadVehicle.crashRoll = -v.crashRoll;
+          aheadVehicle.speed = 0;
+        } else {
+          aheadVehicle.speed *= 0.4;
+        }
+
+        const ix = (v.x + aheadVehicle.x) * 0.5;
+        const iz = (v.z + aheadVehicle.z) * 0.5;
+        rig.spawnCrashFx(ix, getNepalSurfaceFloorY(ix, iz) + 0.68, iz, 'crash');
+        context?.onAccident?.('major', ix, iz);
+        continue;
       }
     }
 
     // Yield safely if Umesh's car is crossing or merging through this traffic lane
-    if (umeshCar?.active && Math.abs(umeshCar.z - v.laneZ) < 2.2) {
+    if (umeshCar?.active && Math.abs(umeshCar.z - v.z) < 2.2) {
       const forwardDist = v.dir === 1 ? umeshCar.x - v.x : v.x - umeshCar.x;
       if (forwardDist > -1.0 && forwardDist < 13.5) {
         const uGap = Math.max(0, forwardDist - (v.length * 0.5 + 2.35));
         if (uGap < minGap) {
           minGap = uGap;
           aheadSpeed = 0;
+          aheadVehicle = null;
         }
       }
     }
 
-    let targetSpeed = v.baseSpeed;
-    if (minGap <= 2.35) {
-      targetSpeed = 0;
-    } else if (minGap < 8.4) {
-      const ratio = (minGap - 2.35) / (8.4 - 2.35);
-      const cruiseCap = Math.max(0, aheadSpeed * 0.96 + (minGap - 2.35) * 0.95);
-      targetSpeed = Math.min(v.baseSpeed, THREE.MathUtils.lerp(0, cruiseCap, ratio));
+    // Yield politely for pedestrians crossing the zebra crossing!
+    for (let pi = 0; pi < rig.pedestrians.length; pi++) {
+      const ped = rig.pedestrians[pi];
+      if (ped.fallTimer > 0) continue;
+      if (ped.z > 11.15 && ped.z < 16.45 && Math.abs(ped.z - v.z) < 1.65) {
+        const forwardDist = v.dir === 1 ? ped.x - v.x : v.x - ped.x;
+        if (forwardDist > 0.3 && forwardDist < 9.5) {
+          const pGap = Math.max(0, forwardDist - (v.length * 0.5 + 1.4));
+          if (pGap < minGap) {
+            minGap = pGap;
+            aheadSpeed = 0;
+            aheadVehicle = null;
+          }
+        }
+      }
     }
 
-    v.speed = THREE.MathUtils.damp(v.speed, targetSpeed, 6.2, delta);
+    // Natural traffic flow: keep safe distance most of the time; only occasional late braking when a faster vehicle catches up or approaches a parked vehicle
+    const surgeOsc = Math.sin(elapsed * 0.32 + v.aggressivePhase);
+    const fasterThanAhead =
+      aheadVehicle !== null &&
+      (aheadVehicle.parkedByPlayer || v.baseSpeed > aheadVehicle.baseSpeed + 0.7);
+    const tailgating =
+      aheadVehicle !== null &&
+      fasterThanAhead &&
+      v.crashCooldown <= 0 &&
+      (aheadVehicle.parkedByPlayer ? surgeOsc > 0.35 : surgeOsc > 0.91);
+    const cruiseSpeed = v.baseSpeed * (0.94 + surgeOsc * 0.12);
+
+    let targetSpeed = cruiseSpeed;
+    if (tailgating) {
+      // Distracted/late braking when overtaking too fast or when a car is left parked on the lane
+      targetSpeed = minGap < 0.2 ? 0 : cruiseSpeed * 1.06;
+    } else if (minGap <= 2.35) {
+      targetSpeed = 0;
+    } else if (minGap < 8.8) {
+      const ratio = (minGap - 2.35) / (8.8 - 2.35);
+      const cruiseCap = Math.max(0, aheadSpeed * 0.96 + (minGap - 2.35) * 0.95);
+      targetSpeed = Math.min(cruiseSpeed, THREE.MathUtils.lerp(0, cruiseCap, ratio));
+    }
+
+    v.speed = THREE.MathUtils.damp(v.speed, targetSpeed, tailgating ? 3.2 : 6.4, delta);
     let moveStep = v.speed * delta;
-    if (minGap <= 2.15) {
-      moveStep = 0;
-    } else if (moveStep > minGap - 1.95) {
-      moveStep = Math.max(0, minGap - 1.95);
+    if (!tailgating) {
+      if (minGap <= 2.15) {
+        moveStep = 0;
+      } else if (moveStep > minGap - 1.95) {
+        moveStep = Math.max(0, minGap - 1.95);
+      }
     }
 
     v.x += v.dir * moveStep;
     if (v.dir === 1 && v.x > streetBound) v.x -= loopLen;
     if (v.dir === -1 && v.x < -streetBound) v.x += loopLen;
-    v.group.position.x = v.x;
-    v.group.position.y = getNepalSurfaceFloorY(v.x, v.laneZ);
+    v.group.position.set(v.x, getNepalSurfaceFloorY(v.x, v.z), v.z);
+    v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
 
     if (v.carRig) {
       animateCarWheels(v.carRig, v.speed, delta, isNightOrDusk);
@@ -1350,26 +1726,235 @@ export function updateOutdoorWorld(
         v.riderHead.rotation.y = Math.sin(elapsed * 1.4 + i) * 0.08;
       }
     }
+
+    // Check speeding NPC vehicle hitting walking Purnima on the street!
+    if (!context?.isDriving && context?.playerPos && v.speed > 2.2 && v.crashCooldown <= 0) {
+      const cosY = Math.cos(v.yaw);
+      const sinY = Math.sin(v.yaw);
+      const rx = context.playerPos.x - v.x;
+      const rz = context.playerPos.z - v.z;
+      const localLat = rx * cosY - rz * sinY;
+      const localFwd = rx * sinY + rz * cosY;
+      if (
+        Math.abs(localFwd) < v.length * 0.48 + 0.32 &&
+        Math.abs(localLat) < v.width * 0.5 + 0.34
+      ) {
+        const side = localLat >= 0 ? 1 : -1;
+        const kx = cosY * side * 4.2 + sinY * 1.1;
+        const kz = -sinY * side * 4.2 + cosY * 1.1;
+        v.crashTimer = 1.6;
+        v.crashCooldown = 3.2;
+        v.speed = 0;
+        rig.spawnCrashFx(
+          context.playerPos.x,
+          getNepalSurfaceFloorY(context.playerPos.x, context.playerPos.z) + 0.55,
+          context.playerPos.z,
+          'bump'
+        );
+        context.onPlayerHitByVehicle?.(kx, kz, v.kind);
+      }
+    }
   }
 
-  // 2. Animate Walking 3D Pedestrians along sidewalks (bounded safely west of the Khola river)
+  // 2. Animate Walking 3D Pedestrians with Realistic Avoidance, Mild Stumbles & Real-Impact Falls!
   for (let i = 0; i < rig.pedestrians.length; i++) {
     const p = rig.pedestrians[i];
-    p.x += p.dir * p.speed * delta;
-    if (p.dir === 1 && p.x > pedBound) p.x = -pedBound;
-    if (p.dir === -1 && p.x < -pedBound) p.x = pedBound;
-    p.root.position.x = p.x;
+    if (p.hitCooldown > 0) p.hitCooldown = Math.max(0, p.hitCooldown - delta);
 
-    const stride = elapsed * p.speed * 4.2 + p.phaseOffset;
-    const swing = Math.sin(stride) * 0.55;
-    p.leftLeg.rotation.x = swing;
-    p.rightLeg.rotation.x = -swing;
-    p.leftArm.rotation.x = -swing * 0.72;
-    p.rightArm.rotation.x = swing * 0.72;
-    p.root.position.y = Math.abs(Math.sin(stride)) * 0.032;
-    if (p.head) {
-      p.head.rotation.y = Math.sin(elapsed * 1.4 + p.phaseOffset) * 0.12;
-      p.head.rotation.z = Math.cos(stride) * 0.04;
+    // Check collisions when standing
+    if (p.fallTimer <= 0 && p.hitCooldown <= 0) {
+      // 2a. Vehicle hitting pedestrian (real-speed impact only: > 2.3 m/s)
+      for (let vi = 0; vi < rig.vehicles.length; vi++) {
+        const v = rig.vehicles[vi];
+        const impactSpeed = Math.abs(v.speed);
+        if (impactSpeed < 2.3 && Math.hypot(v.vx, v.vz) < 1.5) continue;
+        const cosY = Math.cos(v.yaw);
+        const sinY = Math.sin(v.yaw);
+        const rx = p.x - v.x;
+        const rz = p.z - v.z;
+        const localLat = rx * cosY - rz * sinY;
+        const localFwd = rx * sinY + rz * cosY;
+        if (
+          Math.abs(localFwd) < v.length * 0.48 + 0.28 &&
+          Math.abs(localLat) < v.width * 0.5 + 0.3
+        ) {
+          const side: 1 | -1 = localLat >= 0 ? 1 : -1;
+          p.vx = cosY * side * 3.1 + sinY * 1.2;
+          p.vz = -sinY * side * 3.1 + cosY * 1.2;
+          p.fallDuration = 2.5;
+          p.fallTimer = 2.5;
+          p.fallAngle = Math.PI / 2 - 0.12;
+          p.fallDir = side;
+          p.hitCooldown = 5.0;
+          rig.spawnCrashFx(p.x, getNepalSurfaceFloorY(p.x, p.z) + 0.48, p.z, 'bump');
+          context?.onPedestrianFall?.(true, p.x, p.z);
+          break;
+        }
+      }
+
+      // 2b. Walking/running Purnima bumping into pedestrian:
+      // Gentle walk -> realistic shoulder nudge & step aside; fast sprint -> brief stumble/fall!
+      if (
+        p.fallTimer <= 0 &&
+        !context?.isDriving &&
+        context?.playerPos &&
+        (context.playerSpeed ?? 0) > 2.2
+      ) {
+        const dx = p.x - context.playerPos.x;
+        const dz = p.z - context.playerPos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.55 && dist > 0.001) {
+          const hardDash = (context.playerSpeed ?? 0) > 3.9;
+          p.vx = (dx / dist) * (hardDash ? 2.4 : 1.15);
+          p.vz = (dz / dist) * (hardDash ? 2.4 : 1.15);
+          p.fallDuration = hardDash ? 1.9 : 0.72;
+          p.fallTimer = p.fallDuration;
+          p.fallAngle = hardDash ? Math.PI / 2 - 0.15 : 0.42;
+          p.fallDir = dx >= 0 ? 1 : -1;
+          p.hitCooldown = 4.5;
+          if (hardDash) {
+            rig.spawnCrashFx(p.x, getNepalSurfaceFloorY(p.x, p.z) + 0.4, p.z, 'bump');
+            context?.onPedestrianFall?.(false, p.x, p.z);
+          }
+        }
+      }
+    }
+
+    if (p.fallTimer > 0) {
+      p.fallTimer = Math.max(0, p.fallTimer - delta);
+      p.x = THREE.MathUtils.clamp(p.x + p.vx * delta, -pedBound, pedBound);
+      p.z = THREE.MathUtils.clamp(p.z + p.vz * delta, 10.1, 18.2);
+      p.vx *= Math.exp(-5.0 * delta);
+      p.vz *= Math.exp(-5.0 * delta);
+
+      const elapsedFall = p.fallDuration - p.fallTimer;
+      const fallInBlend = Math.min(1, elapsedFall / 0.26);
+      const getUpWindow = p.fallAngle > 0.8 ? 0.65 : 0.35;
+      const getUpBlend = p.fallTimer < getUpWindow ? p.fallTimer / getUpWindow : 1.0;
+      const tiltBlend = Math.min(fallInBlend, getUpBlend);
+
+      const groundY = getNepalSurfaceFloorY(p.x, p.z);
+      const isFullFall = p.fallAngle > 0.8;
+      p.root.position.set(p.x, groundY + (isFullFall ? 0.16 * tiltBlend : 0), p.z);
+      p.root.rotation.set(
+        p.fallDir * p.fallAngle * tiltBlend,
+        p.yaw,
+        (isFullFall ? 0.22 : 0.12) * p.fallDir * tiltBlend
+      );
+      p.leftLeg.rotation.x = (isFullFall ? 0.42 : 0.25) * tiltBlend;
+      p.rightLeg.rotation.x = (isFullFall ? -0.35 : -0.22) * tiltBlend;
+      p.leftArm.rotation.x = (isFullFall ? -1.05 : -0.65) * tiltBlend;
+      p.rightArm.rotation.x = (isFullFall ? -0.72 : 0.45) * tiltBlend;
+      continue;
+    }
+
+    // Normal Walking + Natural Sidewalk Avoidance (people step aside politely instead of falling blindly!)
+    p.x = THREE.MathUtils.clamp(p.x + p.vx * delta, -pedBound, pedBound);
+    p.z = THREE.MathUtils.clamp(p.z + p.vz * delta, 10.1, 18.2);
+    p.vx *= Math.exp(-6.0 * delta);
+    p.vz *= Math.exp(-6.0 * delta);
+    p.root.rotation.x = THREE.MathUtils.damp(p.root.rotation.x, 0, 9, delta);
+    p.root.rotation.z = THREE.MathUtils.damp(p.root.rotation.z, 0, 9, delta);
+
+    let avoidOffsetZ = 0;
+    let waitAtCurb = false;
+
+    if (p.crosswalk) {
+      // Look both ways at the curb before stepping onto the zebra crossing!
+      const atNorthCurb = p.dir === 1 && p.z >= 10.5 && p.z <= 11.15;
+      const atSouthCurb = p.dir === -1 && p.z <= 17.25 && p.z >= 16.55;
+      if (atNorthCurb || atSouthCurb) {
+        for (let vi = 0; vi < rig.vehicles.length; vi++) {
+          const v = rig.vehicles[vi];
+          if (Math.abs(v.speed) < 0.8) continue;
+          const approaching = v.dir === 1 ? p.x - v.x : v.x - p.x;
+          if (approaching > -1.2 && approaching < 9.5) {
+            waitAtCurb = true;
+            break;
+          }
+        }
+      }
+
+      if (!waitAtCurb) {
+        p.z += p.dir * p.speed * delta;
+        if (p.z > 17.2) {
+          p.z = 17.2;
+          p.dir = -1;
+        } else if (p.z < 10.55) {
+          p.z = 10.55;
+          p.dir = 1;
+        }
+      }
+      p.x = THREE.MathUtils.damp(p.x, 0.0, 3.5, delta);
+      p.yaw = p.dir === 1 ? 0 : Math.PI;
+    } else {
+      // Step gently aside when approaching another pedestrian or Purnima on the sidewalk
+      for (let j = 0; j < rig.pedestrians.length; j++) {
+        if (i === j) continue;
+        const pj = rig.pedestrians[j];
+        if (pj.crosswalk || pj.fallTimer > 0) continue;
+        const ahead = p.dir === 1 ? pj.x - p.x : p.x - pj.x;
+        if (ahead > 0 && ahead < 2.3 && Math.abs(pj.z - p.z) < 0.55) {
+          avoidOffsetZ = p.laneZ < 13 ? (i % 2 === 0 ? -0.36 : 0.36) : i % 2 === 0 ? -0.34 : 0.34;
+          break;
+        }
+      }
+      p.x += p.dir * p.speed * delta;
+      if (p.dir === 1 && p.x > pedBound) p.x = -pedBound;
+      if (p.dir === -1 && p.x < -pedBound) p.x = pedBound;
+      p.z = THREE.MathUtils.damp(p.z, p.laneZ + avoidOffsetZ, 4.5, delta);
+      p.yaw = p.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+    }
+
+    p.root.position.x = p.x;
+    p.root.position.z = p.z;
+    p.root.rotation.y = p.yaw;
+
+    if (waitAtCurb) {
+      p.leftLeg.rotation.x = THREE.MathUtils.damp(p.leftLeg.rotation.x, 0, 8, delta);
+      p.rightLeg.rotation.x = THREE.MathUtils.damp(p.rightLeg.rotation.x, 0, 8, delta);
+      p.leftArm.rotation.x = THREE.MathUtils.damp(p.leftArm.rotation.x, 0, 8, delta);
+      p.rightArm.rotation.x = THREE.MathUtils.damp(p.rightArm.rotation.x, 0, 8, delta);
+      p.root.position.y = getNepalSurfaceFloorY(p.x, p.z);
+      if (p.head) {
+        p.head.rotation.y = Math.sin(elapsed * 2.2) * 0.42;
+      }
+    } else {
+      const stride = elapsed * p.speed * 4.2 + p.phaseOffset;
+      const swing = Math.sin(stride) * 0.55;
+      p.leftLeg.rotation.x = swing;
+      p.rightLeg.rotation.x = -swing;
+      p.leftArm.rotation.x = -swing * 0.72;
+      p.rightArm.rotation.x = swing * 0.72;
+      p.root.position.y = getNepalSurfaceFloorY(p.x, p.z) + Math.abs(Math.sin(stride)) * 0.032;
+      if (p.head) {
+        p.head.rotation.y = Math.sin(elapsed * 1.4 + p.phaseOffset) * 0.12;
+        p.head.rotation.z = Math.cos(stride) * 0.04;
+      }
+    }
+  }
+
+  // 2d. Animate Pooled Crash Sparks & Smoke Puffs (zero GC allocations)
+  for (let i = 0; i < rig.fxPool.length; i++) {
+    const fx = rig.fxPool[i];
+    if (fx.life <= 0) continue;
+    fx.life -= delta;
+    if (fx.life <= 0) {
+      fx.mesh.visible = false;
+      continue;
+    }
+    fx.mesh.position.x += fx.vx * delta;
+    fx.mesh.position.y += fx.vy * delta;
+    fx.mesh.position.z += fx.vz * delta;
+    if (fx.isSpark) {
+      fx.vy -= 9.5 * delta;
+      const sc = 0.75 * (fx.life / fx.maxLife);
+      fx.mesh.scale.setScalar(Math.max(0.1, sc));
+    } else {
+      fx.vx *= Math.exp(-2.5 * delta);
+      fx.vz *= Math.exp(-2.5 * delta);
+      const tNorm = 1 - fx.life / fx.maxLife;
+      fx.mesh.scale.setScalar(1.0 + tNorm * 1.4);
     }
   }
 

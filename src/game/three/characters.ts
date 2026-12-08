@@ -1459,6 +1459,8 @@ export function animatePurnima(
   rig.head.rotation.set(0, 0, 0);
   rig.leftArm.rotation.set(0, 0, 0);
   rig.rightArm.rotation.set(0, 0, 0);
+  rig.leftLeg.rotation.z = 0;
+  rig.rightLeg.rotation.z = 0;
 
   if (rig.toothbrushProp) {
     rig.toothbrushProp.visible = action === 'applyToothpaste' || action === 'brush';
@@ -1824,6 +1826,45 @@ export function animatePurnima(
     }
     rig.head.rotation.x = -0.04 + Math.sin(elapsed * 1.6) * 0.03;
     rig.head.rotation.y = Math.sin(elapsed * 1.4) * 0.09;
+  } else if (action === 'drive') {
+    // Seated comfortably in driver's seat gripping the car steering wheel!
+    rig.leftLeg.rotation.x = -1.32;
+    rig.rightLeg.rotation.x = -1.32;
+    rig.bodyGroup.position.y = 0.56;
+    rig.bodyGroup.rotation.x = -0.05;
+    const steerTurn = Math.sin(elapsed * 2.2) * 0.06;
+    rig.leftArm.rotation.x = -1.1 + steerTurn;
+    rig.rightArm.rotation.x = -1.1 - steerTurn;
+    rig.leftArm.rotation.z = -0.12;
+    rig.rightArm.rotation.z = 0.12;
+    rig.head.rotation.x = 0.02;
+    rig.head.rotation.y = Math.sin(elapsed * 1.6) * 0.08;
+  } else if (action === 'rideBike') {
+    // Straddling motorbike or scooter seat gripping handlebars!
+    rig.leftLeg.rotation.x = -0.95;
+    rig.rightLeg.rotation.x = -0.95;
+    rig.leftLeg.rotation.z = -0.22;
+    rig.rightLeg.rotation.z = 0.22;
+    rig.bodyGroup.position.y = 0.62;
+    rig.bodyGroup.rotation.x = 0.16;
+    rig.leftArm.rotation.x = -1.18;
+    rig.rightArm.rotation.x = -1.18;
+    rig.leftArm.rotation.z = -0.26;
+    rig.rightArm.rotation.z = 0.26;
+    rig.head.rotation.x = -0.08;
+    rig.head.rotation.y = Math.sin(elapsed * 1.8) * 0.06;
+  } else if (action === 'stumble') {
+    // Knockback wobble reaction when bumped by traffic
+    const wob = Math.sin(elapsed * 18) * 0.26;
+    rig.bodyGroup.position.y = 0.7;
+    rig.bodyGroup.rotation.x = -0.35 + wob * 0.4;
+    rig.bodyGroup.rotation.z = wob;
+    rig.leftArm.rotation.x = -1.3;
+    rig.rightArm.rotation.x = -1.3;
+    rig.leftArm.rotation.z = -0.55;
+    rig.rightArm.rotation.z = 0.55;
+    rig.leftLeg.rotation.x = 0.35;
+    rig.rightLeg.rotation.x = -0.35;
   } else if (action === 'sleep') {
     rig.bodyGroup.rotation.x = -Math.PI / 2;
     rig.bodyGroup.position.y = 0.55;

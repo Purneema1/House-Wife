@@ -24,7 +24,10 @@ import {
   worldToNeighborLocal,
 } from '../game/three/neighbors';
 import { getNepalRiverCenterX, getNepalSurfaceFloorY } from '../game/three/nepalWorld';
-import { updateOutdoorWorld } from '../game/three/outdoor';
+import {
+  StreetVehicleRig,
+  updateOutdoorWorld,
+} from '../game/three/outdoor';
 import { animateAquarium, animateCarWheels } from '../game/three/pets';
 import { createSkyAtmosphere } from '../game/three/sky';
 import {
@@ -62,6 +65,22 @@ export interface RoomDoorsState {
   garden: boolean;
 }
 
+export interface DrivingHudInfo {
+  drivingKind: 'car' | 'motorbike' | 'scooter' | null;
+  drivingLabel?: string;
+  speedKmh: number;
+  nearbyVehicle: {
+    id: number;
+    kind: 'car' | 'motorbike' | 'scooter';
+    label: string;
+  } | null;
+}
+
+export type VehicleCommand =
+  | { type: 'enter_nearest' }
+  | { type: 'exit' }
+  | { type: 'horn' };
+
 export type RoomCommand =
   | {
       type: 'open_and_enter' | 'exit_room';
@@ -85,6 +104,7 @@ interface GameSceneProps {
     targetRoom?: RoomId;
   } | null>;
   roomCommandRef: React.MutableRefObject<RoomCommand | null>;
+  vehicleCommandRef?: React.MutableRefObject<VehicleCommand | null>;
   brushBurstRef: React.MutableRefObject<number>;
   pasteProgressRef: React.MutableRefObject<number>;
   liveStepCountRef: React.MutableRefObject<number>;
@@ -98,6 +118,8 @@ interface GameSceneProps {
   onRoomChange: (room: RoomId, doors: RoomDoorsState) => void;
   onInteractKey: () => void;
   onMinimapUpdate: (snap: MinimapSnapshot) => void;
+  onDrivingChange?: (info: DrivingHudInfo) => void;
+  onWorldToast?: (message: string) => void;
 }
 
 const _camGoal = new THREE.Vector3();
@@ -322,6 +344,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
   jumpTriggerRef,
   autoWalkTargetRef,
   roomCommandRef,
+  vehicleCommandRef,
   brushBurstRef,
   pasteProgressRef,
   liveStepCountRef,
@@ -335,6 +358,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
   onRoomChange,
   onInteractKey,
   onMinimapUpdate,
+  onDrivingChange,
+  onWorldToast,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef(gameState);
@@ -363,6 +388,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
   const minimapCallbackRef = useRef(onMinimapUpdate);
   minimapCallbackRef.current = onMinimapUpdate;
+
+  const drivingCallbackRef = useRef(onDrivingChange);
+  drivingCallbackRef.current = onDrivingChange;
+
+  const worldToastCallbackRef = useRef(onWorldToast);
+  worldToastCallbackRef.current = onWorldToast;
 
   const worldKey = `${gameState.level}|${gameState.ownedItems.slice().sort().join(',')}|${gameState.dirtSpotsRemaining}`;
   const worldKeyRef = useRef(worldKey);
@@ -394,7 +425,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.75));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -431,7 +462,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.65);
     sunLight.position.set(18, 26, 16);
     sunLight.castShadow = !isSoftwareGl;
-    sunLight.shadow.mapSize.set(isSoftwareGl ? 512 : 2048, isSoftwareGl ? 512 : 2048);
+    sunLight.shadow.mapSize.set(isSoftwareGl ? 512 : 1536, isSoftwareGl ? 512 : 1536);
     sunLight.shadow.camera.near = 2;
     sunLight.shadow.camera.far = 92;
     sunLight.shadow.camera.left = -28;
@@ -525,6 +556,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
       keys[e.code] = true;
       if (e.code === 'Space') jumpTriggerRef.current = true;
       if (e.code === 'KeyE') interactCallbackRef.current();
+      if (e.code === 'KeyH' && vehicleCommandRef) {
+        vehicleCommandRef.current = { type: 'horn' };
+      }
       if (e.code === 'Equal' || e.code === 'NumpadAdd') {
         camZoom = THREE.MathUtils.clamp(camZoom * 0.85, 0.22, 1.95);
       }
@@ -669,6 +703,15 @@ export const GameScene: React.FC<GameSceneProps> = ({
     let disposed = false;
     let smoothMins = startMins;
     let lastDiscreteMins = startMins;
+    let drivenVehicle: StreetVehicleRig | null = null;
+    let playerStumbleTimer = 0;
+    let playerKnockVX = 0;
+    let playerKnockVZ = 0;
+    let worldToastCooldown = 0;
+    let crashSfxCooldown = 0;
+    let fallSfxCooldown = 0;
+    let lastDrivingSig = '';
+    let driveHudTimer = 0;
     const smoothCarPos = {
       x: startMins >= 560 && startMins < 1096 ? 18.5 : 7.4,
       z: startMins >= 560 && startMins < 1096 ? 8.9 : 7.6,
@@ -907,6 +950,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       if (rebuildFlagRef.current) {
         rebuildFlagRef.current = false;
+        drivenVehicle = null;
         worldRefs.dispose();
         scene.remove(worldRefs.root);
         worldRefs = buildHouseWorld(
@@ -928,7 +972,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         lastQuality = gs.settings.displayQuality;
         if (!isSoftwareGl) {
           renderer.setPixelRatio(
-            lastQuality === 'high' ? Math.min(window.devicePixelRatio, 2) : 1
+            lastQuality === 'high' ? Math.min(window.devicePixelRatio, 1.75) : 1
           );
           renderer.shadowMap.enabled = lastQuality === 'high';
           sunLight.castShadow = lastQuality === 'high';
@@ -1052,9 +1096,96 @@ export const GameScene: React.FC<GameSceneProps> = ({
         isGardenChore ||
         isOfficeWorkChore;
 
-      // 1. Movement Input
+      if (worldToastCooldown > 0) worldToastCooldown = Math.max(0, worldToastCooldown - delta);
+      if (crashSfxCooldown > 0) crashSfxCooldown = Math.max(0, crashSfxCooldown - delta);
+      if (fallSfxCooldown > 0) fallSfxCooldown = Math.max(0, fallSfxCooldown - delta);
+
+      // Process GTA-style Vehicle Commands (Enter Nearest Car/Bike/Scooter, Exit Vehicle, Horn)
+      if (vehicleCommandRef?.current) {
+        const vCmd = vehicleCommandRef.current;
+        vehicleCommandRef.current = null;
+        if (vCmd.type === 'enter_nearest' && !drivenVehicle && !isLiveChore && currentRoom === 'outdoor') {
+          let bestVeh: StreetVehicleRig | null = null;
+          let bestDist = 3.5;
+          for (let vi = 0; vi < worldRefs.outdoor.vehicles.length; vi++) {
+            const veh = worldRefs.outdoor.vehicles[vi];
+            if (veh.hijacked) continue;
+            const d = Math.hypot(veh.x - pPos.x, veh.z - pPos.z);
+            if (d < bestDist) {
+              bestDist = d;
+              bestVeh = veh;
+            }
+          }
+          if (bestVeh) {
+            drivenVehicle = bestVeh;
+            bestVeh.hijacked = true;
+            bestVeh.parkedByPlayer = true;
+            bestVeh.crashTimer = 0;
+            bestVeh.speed = 0;
+            bestVeh.vx = 0;
+            bestVeh.vz = 0;
+            for (let oi = 0; oi < bestVeh.npcOccupantRoots.length; oi++) {
+              bestVeh.npcOccupantRoots[oi].visible = false;
+            }
+            autoWalkTargetRef.current = null;
+            playerStumbleTimer = 0;
+            if (bestVeh.kind === 'car') sound.playCarHorn();
+            else sound.playBikeHorn();
+            worldToastCallbackRef.current?.(
+              bestVeh.kind === 'car'
+                ? `Driving ${bestVeh.label}! Use joystick or WASD to steer.`
+                : `Riding ${bestVeh.label}!`
+            );
+          }
+        } else if (vCmd.type === 'exit' && drivenVehicle) {
+          const dv = drivenVehicle;
+          dv.hijacked = false;
+          dv.parkedByPlayer = true;
+          dv.speed = 0;
+          dv.crashRoll = 0;
+          dv.crashPitch = 0;
+          dv.group.rotation.set(0, dv.yaw, 0);
+          const cosV = Math.cos(dv.yaw);
+          const sinV = Math.sin(dv.yaw);
+          const exitSide = dv.kind === 'car' ? 1.42 : 1.05;
+          pPos.x = THREE.MathUtils.clamp(dv.x - cosV * exitSide, -41, 51);
+          pPos.z = THREE.MathUtils.clamp(dv.z + sinV * exitSide, 10.2, 27.5);
+          pPos.y = getSurfaceFloorY(pPos.x, pPos.z, worldRefs.bounds, worldRefs.neighborHouses);
+          pPos.yaw = dv.yaw;
+          drivenVehicle = null;
+          sound.playTap();
+        } else if (vCmd.type === 'horn' && drivenVehicle) {
+          if (drivenVehicle.kind === 'car') sound.playCarHorn();
+          else sound.playBikeHorn();
+          // Startle nearby pedestrians on horn blast
+          for (let pi = 0; pi < worldRefs.outdoor.pedestrians.length; pi++) {
+            const ped = worldRefs.outdoor.pedestrians[pi];
+            if (ped.fallTimer > 0) continue;
+            const pdx = ped.x - drivenVehicle.x;
+            const pdz = ped.z - drivenVehicle.z;
+            const pd = Math.hypot(pdx, pdz);
+            if (pd < 6.5 && pd > 0.05) {
+              ped.vx = (pdx / pd) * 1.4;
+              ped.vz = (pdz / pd) * 1.2;
+            }
+          }
+        }
+      }
+
+      // 1. Movement Input (Walking OR GTA-style Vehicle Driving!)
       const joySens = gs.settings.joystickSensitivity ?? 1;
-      const usingJoystick = joystickRef.current.active && !(keys['KeyW'] || keys['ArrowUp'] || keys['KeyS'] || keys['ArrowDown'] || keys['KeyA'] || keys['ArrowLeft'] || keys['KeyD'] || keys['ArrowRight']);
+      const usingJoystick =
+        joystickRef.current.active &&
+        !(
+          keys['KeyW'] ||
+          keys['ArrowUp'] ||
+          keys['KeyS'] ||
+          keys['ArrowDown'] ||
+          keys['KeyA'] ||
+          keys['ArrowLeft'] ||
+          keys['KeyD'] ||
+          keys['ArrowRight']
+        );
       let moveX = joystickRef.current.active ? joystickRef.current.dx : 0;
       let moveZ = joystickRef.current.active ? joystickRef.current.dy : 0;
 
@@ -1067,6 +1198,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       let nextX = pPos.x;
       let nextZ = pPos.z;
       let speedMag = 0;
+      let playerStepSpeed = 0;
 
       if (isBrushingOrWashing) {
         doorsOpen.bathroom = false;
@@ -1147,6 +1279,120 @@ export const GameScene: React.FC<GameSceneProps> = ({
         nextX = THREE.MathUtils.damp(pPos.x, 3.2, 8, delta);
         nextZ = THREE.MathUtils.damp(pPos.z, 7.38, 8, delta);
         pPos.yaw = Math.PI;
+      } else if (drivenVehicle && !isLiveChore) {
+        // GTA Vice City Style Driving & Steering for Hijacked Car, Motorbike, or Scooter!
+        const dv = drivenVehicle;
+        const maxSpeed = dv.kind === 'motorbike' ? 15.5 : dv.kind === 'car' ? 13.5 : 11.2;
+        const maxReverse = -4.6;
+        const turnRate = dv.kind === 'car' ? 2.65 : 3.45;
+        let steerLean = 0;
+
+        if (usingJoystick && hasManualInput) {
+          const len = Math.hypot(moveX, moveZ);
+          const nx = moveX / Math.max(1, len);
+          const nz = moveZ / Math.max(1, len);
+          const sinY = Math.sin(camYaw);
+          const cosY = Math.cos(camYaw);
+          const worldDX = nx * cosY + nz * sinY;
+          const worldDZ = -nx * sinY + nz * cosY;
+          const desiredYaw = Math.atan2(worldDX, worldDZ);
+          let yDiff = desiredYaw - dv.yaw;
+          while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+          while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+          const clampedTurn = THREE.MathUtils.clamp(yDiff * 2.2, -1, 1);
+          dv.yaw += clampedTurn * turnRate * delta;
+          steerLean = clampedTurn;
+          const targetSpd = Math.min(1, len) * maxSpeed * (joySens > 1 ? 1.08 : 1);
+          dv.speed = THREE.MathUtils.damp(dv.speed, targetSpd, 4.6, delta);
+        } else {
+          const throttle =
+            (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) -
+            (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+          const steer =
+            (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) -
+            (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
+          const targetSpd = throttle > 0 ? maxSpeed : throttle < 0 ? maxReverse : 0;
+          dv.speed = THREE.MathUtils.damp(dv.speed, targetSpd, throttle === 0 ? 3.2 : 4.2, delta);
+          if (Math.abs(dv.speed) > 0.25 || throttle !== 0) {
+            const steerSign = dv.speed < -0.2 ? -1 : 1;
+            dv.yaw += steer * steerSign * turnRate * delta;
+            steerLean = steer;
+          }
+        }
+
+        const prevVX = dv.x;
+        const prevVZ = dv.z;
+        let candX = THREE.MathUtils.clamp(dv.x + Math.sin(dv.yaw) * dv.speed * delta, -44, 52);
+        let candZ = THREE.MathUtils.clamp(dv.z + Math.cos(dv.yaw) * dv.speed * delta, -10.5, 25.5);
+
+        // Keep driven vehicles out of enclosed house/garden compound, neighbor houses, shop, office & non-bridge river water!
+        const hitRiverWater =
+          Math.abs(candX - getNepalRiverCenterX(candZ)) < 4.4 && !(candZ >= 10.75 && candZ <= 16.85);
+        const inCompoundYard =
+          candX > -12.6 && candX < 11.7 && candZ > -7.5 && candZ < 10.35 && !(candX >= 6.0 && candX <= 8.8 && candZ >= 6.2);
+        const inShop = candX > -18.9 && candX < -12.3 && candZ > 1.4 && candZ < 7.6;
+        const inOffice = candX > 14.7 && candX < 22.3 && candZ > 1.0 && candZ < 7.4;
+        const inMandir = candX > 44.5 && candZ > -14.5 && candZ < -3.5;
+        let inNeighbor = false;
+        for (let ni = 0; ni < worldRefs.neighborHouses.length; ni++) {
+          const nb = worldRefs.neighborHouses[ni].spec;
+          if (Math.abs(candX - nb.centerX) < 5.2 && Math.abs(candZ - nb.centerZ) < 3.6) {
+            inNeighbor = true;
+            break;
+          }
+        }
+
+        if (hitRiverWater || inCompoundYard || inShop || inOffice || inMandir || inNeighbor) {
+          candX = prevVX;
+          candZ = prevVZ;
+          if (Math.abs(dv.speed) > 2.8 && dv.crashCooldown <= 0) {
+            dv.crashCooldown = 0.7;
+            worldRefs.outdoor.spawnCrashFx(dv.x, getNepalSurfaceFloorY(dv.x, dv.z) + 0.65, dv.z, 'bump');
+            if (crashSfxCooldown <= 0) {
+              sound.playCarCrash();
+              crashSfxCooldown = 0.7;
+            }
+          }
+          dv.speed *= -0.35;
+        }
+
+        dv.x = candX;
+        dv.z = candZ;
+        const vFloorY = getNepalSurfaceFloorY(dv.x, dv.z);
+        dv.group.position.set(dv.x, vFloorY, dv.z);
+        const targetLeanRoll = dv.kind === 'car' ? dv.crashRoll : -steerLean * Math.min(1, Math.abs(dv.speed) / 8) * 0.24 + dv.crashRoll;
+        dv.group.rotation.set(dv.crashPitch, dv.yaw, targetLeanRoll);
+
+        if (dv.carRig) {
+          animateCarWheels(dv.carRig, Math.abs(dv.speed), delta, smoothMins >= 1050 || smoothMins < 390);
+        } else {
+          for (let wi = 0; wi < dv.wheels.length; wi++) {
+            dv.wheels[wi].rotation.x += dv.speed * delta * 3.8;
+          }
+          dv.headlightMat.emissiveIntensity = smoothMins >= 1050 || smoothMins < 390 ? 2.1 : 0.85;
+        }
+
+        // Seat Purnima right into the driver seat or bike/scooter saddle!
+        const cosV = Math.cos(dv.yaw);
+        const sinV = Math.sin(dv.yaw);
+        const lx = dv.kind === 'car' ? -0.34 : 0;
+        const ly = dv.kind === 'car' ? 0.24 : dv.kind === 'motorbike' ? 0.42 : 0.38;
+        const lz = dv.kind === 'car' ? -0.14 : dv.kind === 'motorbike' ? -0.14 : -0.18;
+        pPos.x = dv.x + lx * cosV + lz * sinV;
+        pPos.z = dv.z - lx * sinV + lz * cosV;
+        pPos.y = vFloorY + ly;
+        pPos.yaw = dv.yaw;
+        purnima.root.position.set(pPos.x, pPos.y, pPos.z);
+        purnima.root.rotation.y = dv.yaw;
+        pShadow.position.set(dv.x, vFloorY + 0.02, dv.z);
+        playerStepSpeed = Math.abs(dv.speed);
+      } else if (playerStumbleTimer > 0) {
+        playerStumbleTimer = Math.max(0, playerStumbleTimer - delta);
+        nextX += playerKnockVX * delta;
+        nextZ += playerKnockVZ * delta;
+        playerKnockVX *= Math.exp(-5.0 * delta);
+        playerKnockVZ *= Math.exp(-5.0 * delta);
+        speedMag = 0;
       } else if (hasManualInput) {
         autoWalkTargetRef.current = null;
         const len = Math.hypot(moveX, moveZ);
@@ -1161,6 +1407,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
         const baseWalkSpeed = speedMag > 0.75 ? 4.5 : 3.2;
         const walkSpeed = baseWalkSpeed * (usingJoystick ? joySens : 1);
+        playerStepSpeed = walkSpeed * speedMag;
         nextX += worldDX * walkSpeed * delta;
         nextZ += worldDZ * walkSpeed * delta;
 
@@ -1273,53 +1520,55 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       // Apply neighborhood world bounds, door-only room wall collisions, furniture & enterable neighbor house collisions
       const prevPlayerZ = pPos.z;
-      nextX = THREE.MathUtils.clamp(nextX, -38.5, 49.2);
-      nextZ = THREE.MathUtils.clamp(nextZ, -15.5, 29.2);
-      if (!isLiveChore) {
-        const wallPass1 = applyRoomWallCollisions(pPos.x, pPos.z, nextX, nextZ);
-        const furnPass = resolveObstacleCollisions(wallPass1.x, wallPass1.z);
-        const wallPass2 = applyRoomWallCollisions(pPos.x, pPos.z, furnPass.x, furnPass.z);
-        const neighPass = applyNeighborHouseCollisions(
-          pPos.x,
-          pPos.z,
-          wallPass2.x,
-          wallPass2.z,
-          worldRefs.neighborHouses
-        );
-
-        // If auto-walk is blocked head-on by furniture (e.g. dining table or kitchen island), steer laterally
-        if (
-          !hasManualInput &&
-          autoWalkTargetRef.current &&
-          Math.hypot(neighPass.x - pPos.x, neighPass.z - pPos.z) < 0.8 * delta
-        ) {
-          const g = autoWalkTargetRef.current;
-          const dirAng = Math.atan2(g.x - pPos.x, g.z - pPos.z);
-          const sideX = pPos.x + Math.cos(dirAng) * 3.2 * delta;
-          const sideZ = pPos.z - Math.sin(dirAng) * 3.2 * delta;
-          const sw1 = applyRoomWallCollisions(pPos.x, pPos.z, sideX, sideZ);
-          const sf = resolveObstacleCollisions(sw1.x, sw1.z);
-          const sw2 = applyRoomWallCollisions(pPos.x, pPos.z, sf.x, sf.z);
-          const sn = applyNeighborHouseCollisions(
+      if (!drivenVehicle || isLiveChore) {
+        nextX = THREE.MathUtils.clamp(nextX, -38.5, 49.2);
+        nextZ = THREE.MathUtils.clamp(nextZ, -15.5, 29.2);
+        if (!isLiveChore) {
+          const wallPass1 = applyRoomWallCollisions(pPos.x, pPos.z, nextX, nextZ);
+          const furnPass = resolveObstacleCollisions(wallPass1.x, wallPass1.z);
+          const wallPass2 = applyRoomWallCollisions(pPos.x, pPos.z, furnPass.x, furnPass.z);
+          const neighPass = applyNeighborHouseCollisions(
             pPos.x,
             pPos.z,
-            sw2.x,
-            sw2.z,
+            wallPass2.x,
+            wallPass2.z,
             worldRefs.neighborHouses
           );
-          pPos.x = sn.x;
-          pPos.z = sn.z;
+
+          // If auto-walk is blocked head-on by furniture (e.g. dining table or kitchen island), steer laterally
+          if (
+            !hasManualInput &&
+            autoWalkTargetRef.current &&
+            Math.hypot(neighPass.x - pPos.x, neighPass.z - pPos.z) < 0.8 * delta
+          ) {
+            const g = autoWalkTargetRef.current;
+            const dirAng = Math.atan2(g.x - pPos.x, g.z - pPos.z);
+            const sideX = pPos.x + Math.cos(dirAng) * 3.2 * delta;
+            const sideZ = pPos.z - Math.sin(dirAng) * 3.2 * delta;
+            const sw1 = applyRoomWallCollisions(pPos.x, pPos.z, sideX, sideZ);
+            const sf = resolveObstacleCollisions(sw1.x, sw1.z);
+            const sw2 = applyRoomWallCollisions(pPos.x, pPos.z, sf.x, sf.z);
+            const sn = applyNeighborHouseCollisions(
+              pPos.x,
+              pPos.z,
+              sw2.x,
+              sw2.z,
+              worldRefs.neighborHouses
+            );
+            pPos.x = sn.x;
+            pPos.z = sn.z;
+          } else {
+            pPos.x = neighPass.x;
+            pPos.z = neighPass.z;
+          }
         } else {
-          pPos.x = neighPass.x;
-          pPos.z = neighPass.z;
+          pPos.x = nextX;
+          pPos.z = nextZ;
         }
-      } else {
-        pPos.x = nextX;
-        pPos.z = nextZ;
       }
 
       const prevRoom = currentRoom;
-      currentRoom = detectRoom(pPos.x, pPos.z, worldRefs.bounds);
+      currentRoom = drivenVehicle ? 'outdoor' : detectRoom(pPos.x, pPos.z, worldRefs.bounds);
 
       // Auto-close a room's door when Purnima walks back out into the Living Hall!
       if (prevRoom === 'bathroom' && currentRoom === 'living') doorsOpen.bathroom = false;
@@ -1354,20 +1603,24 @@ export const GameScene: React.FC<GameSceneProps> = ({
         worldRefs.neighborHouses
       );
 
-      if (jumpTriggerRef.current && pPos.y <= baseFloorY + 0.02) {
-        jumpVel = 5.4;
-      }
-      jumpTriggerRef.current = false;
-      pPos.y += jumpVel * delta;
-      jumpVel -= 15.0 * delta;
-      if (pPos.y < baseFloorY) {
-        pPos.y = baseFloorY;
-        jumpVel = 0;
-      }
+      if (!drivenVehicle) {
+        if (jumpTriggerRef.current && pPos.y <= baseFloorY + 0.02) {
+          jumpVel = 5.4;
+        }
+        jumpTriggerRef.current = false;
+        pPos.y += jumpVel * delta;
+        jumpVel -= 15.0 * delta;
+        if (pPos.y < baseFloorY) {
+          pPos.y = baseFloorY;
+          jumpVel = 0;
+        }
 
-      purnima.root.position.set(pPos.x, pPos.y, pPos.z);
-      purnima.root.rotation.y = pPos.yaw;
-      pShadow.position.set(pPos.x, baseFloorY + 0.02, pPos.z);
+        purnima.root.position.set(pPos.x, pPos.y, pPos.z);
+        purnima.root.rotation.y = pPos.yaw;
+        pShadow.position.set(pPos.x, baseFloorY + 0.02, pPos.z);
+      } else {
+        jumpTriggerRef.current = false;
+      }
 
       // 2. Umesh Complete Autonomous Daily Routine (60fps smooth car driving along curved route!)
       const mins = smoothMins;
@@ -2021,13 +2274,19 @@ export const GameScene: React.FC<GameSceneProps> = ({
         brushBurstRef.current = Math.max(0, brushBurstRef.current - delta * 2.5);
       }
       const resolvedAction: PurnimaAction =
-        actionRef.current !== 'idle'
-          ? actionRef.current
-          : speedMag > 0.75
-            ? 'run'
-            : speedMag > 0.08
-              ? 'walk'
-              : 'idle';
+        drivenVehicle && !isLiveChore
+          ? drivenVehicle.kind === 'car'
+            ? 'drive'
+            : 'rideBike'
+          : playerStumbleTimer > 0
+            ? 'stumble'
+            : actionRef.current !== 'idle'
+              ? actionRef.current
+              : speedMag > 0.75
+                ? 'run'
+                : speedMag > 0.08
+                  ? 'walk'
+                  : 'idle';
       animatePurnima(
         purnima,
         resolvedAction,
@@ -2067,12 +2326,51 @@ export const GameScene: React.FC<GameSceneProps> = ({
         worldRefs.dog.tail.rotation.z = Math.sin(elapsed * 10) * 0.45;
       }
 
-      // 3b. Animate Outdoor Road Traffic, Nepal Khola River, Prayer Flags, Diyo Flames & Temple Bell
+      // 3b. Animate Outdoor Road Traffic, Accidents, Pedestrian Falls, Khola River & Mandir Bell
       const isDuskOrNight = mins >= 1050 || mins < 390;
       updateOutdoorWorld(worldRefs.outdoor, elapsed, delta, isDuskOrNight, {
-        active: isDrivingCar,
-        x: smoothCarPos.x,
-        z: smoothCarPos.z,
+        umeshCar: {
+          active: isDrivingCar,
+          x: smoothCarPos.x,
+          z: smoothCarPos.z,
+        },
+        playerPos: { x: pPos.x, z: pPos.z },
+        playerSpeed: playerStepSpeed,
+        isDriving: Boolean(drivenVehicle),
+        onAccident: (_severity, ax, az) => {
+          const distToCam = Math.hypot(ax - pPos.x, az - pPos.z);
+          if (crashSfxCooldown <= 0 && distToCam < 38) {
+            sound.playCarCrash();
+            crashSfxCooldown = 0.85;
+          }
+          if (distToCam < 18 && worldToastCooldown <= 0) {
+            worldToastCallbackRef.current?.('Gadhi dhokiyo! Traffic accident on the road!');
+            worldToastCooldown = 4.2;
+          }
+        },
+        onPedestrianFall: (byVehicle, px, pz) => {
+          const distToCam = Math.hypot(px - pPos.x, pz - pPos.z);
+          if (fallSfxCooldown <= 0 && distToCam < 28) {
+            sound.playPedestrianFall();
+            fallSfxCooldown = 0.65;
+          }
+          if (byVehicle && distToCam < 18 && worldToastCooldown <= 0) {
+            worldToastCallbackRef.current?.('Oops! Gadhi le manche lai thokyo!');
+            worldToastCooldown = 3.5;
+          }
+        },
+        onPlayerHitByVehicle: (kx, kz) => {
+          if (playerStumbleTimer <= 0) {
+            playerStumbleTimer = 0.85;
+            playerKnockVX = kx;
+            playerKnockVZ = kz;
+            sound.playPedestrianFall();
+            if (worldToastCooldown <= 0) {
+              worldToastCallbackRef.current?.('Aiyya! Gadhi le thokyo! Watch the traffic!');
+              worldToastCooldown = 2.8;
+            }
+          }
+        },
       });
       worldRefs.nepalWorld.update(elapsed, delta, isDuskOrNight);
 
@@ -2098,15 +2396,15 @@ export const GameScene: React.FC<GameSceneProps> = ({
       let closestBikeSpeed = 0;
       for (let vi = 0; vi < worldRefs.outdoor.vehicles.length; vi++) {
         const v = worldRefs.outdoor.vehicles[vi];
-        const d = Math.hypot(v.x - pPos.x, v.laneZ - pPos.z);
+        const d = Math.hypot(v.x - pPos.x, v.z - pPos.z);
         if (v.kind === 'car') {
           if (d < closestCarDist) {
             closestCarDist = d;
-            closestCarSpeed = v.speed;
+            closestCarSpeed = Math.abs(v.speed);
           }
         } else if (d < closestBikeDist) {
           closestBikeDist = d;
-          closestBikeSpeed = v.speed;
+          closestBikeSpeed = Math.abs(v.speed);
         }
       }
       if (isDrivingCar) {
@@ -2135,15 +2433,17 @@ export const GameScene: React.FC<GameSceneProps> = ({
         isPaused: Boolean(pausedRef.current),
       });
 
-      // 5. Proximity Station Check for Current Room + AI Talk Stations (Umesh & Neighbors)
-      const stations = getInteractiveStations(
-        gs.level,
-        gs.ownedItems,
-        !umeshVisible,
-        currentRoom,
-        doorsOpen
-      );
-      if (umeshVisible && !isDrivingCar) {
+      // 5. Proximity Station Check & Nearby Hijackable Vehicle Detection
+      const stations = drivenVehicle
+        ? []
+        : getInteractiveStations(
+            gs.level,
+            gs.ownedItems,
+            !umeshVisible,
+            currentRoom,
+            doorsOpen
+          );
+      if (!drivenVehicle && umeshVisible && !isDrivingCar) {
         stations.push({
           id: 'talk_umesh',
           label: 'Umesh',
@@ -2153,16 +2453,18 @@ export const GameScene: React.FC<GameSceneProps> = ({
           radius: 2.25,
         });
       }
-      for (let ni = 0; ni < worldRefs.neighborHouses.length; ni++) {
-        const nRig = worldRefs.neighborHouses[ni];
-        stations.push({
-          id: `talk_${nRig.spec.id}` as StationId,
-          label: `${nRig.spec.npcName} (${nRig.spec.houseTitle})`,
-          actionLabel: `Talk to ${nRig.spec.npcName}`,
-          x: nRig.npcWorldX,
-          z: nRig.npcWorldZ,
-          radius: 2.35,
-        });
+      if (!drivenVehicle) {
+        for (let ni = 0; ni < worldRefs.neighborHouses.length; ni++) {
+          const nRig = worldRefs.neighborHouses[ni];
+          stations.push({
+            id: `talk_${nRig.spec.id}` as StationId,
+            label: `${nRig.spec.npcName} (${nRig.spec.houseTitle})`,
+            actionLabel: `Talk to ${nRig.spec.npcName}`,
+            x: nRig.npcWorldX,
+            z: nRig.npcWorldZ,
+            radius: 2.35,
+          });
+        }
       }
       let closest: InteractiveStation | null = null;
       let bestDist = Infinity;
@@ -2180,10 +2482,47 @@ export const GameScene: React.FC<GameSceneProps> = ({
         nearCallbackRef.current(closest);
       }
 
+      // Report nearby hijackable street vehicle / active driving speedometer cleanly
+      let nearbyVeh: StreetVehicleRig | null = null;
+      if (!drivenVehicle && !isLiveChore && currentRoom === 'outdoor') {
+        let bestVDist = 3.5;
+        for (let vi = 0; vi < worldRefs.outdoor.vehicles.length; vi++) {
+          const veh = worldRefs.outdoor.vehicles[vi];
+          if (veh.hijacked) continue;
+          const vd = Math.hypot(veh.x - pPos.x, veh.z - pPos.z);
+          if (vd < bestVDist) {
+            bestVDist = vd;
+            nearbyVeh = veh;
+          }
+        }
+      }
+      driveHudTimer += delta;
+      const spdKmh = drivenVehicle ? Math.round(Math.abs(drivenVehicle.speed) * 6.5) : 0;
+      const sig = drivenVehicle
+        ? `D:${drivenVehicle.id}:${spdKmh}`
+        : `N:${nearbyVeh ? nearbyVeh.id : 0}`;
+      if (drivingCallbackRef.current && (sig !== lastDrivingSig || (drivenVehicle && driveHudTimer >= 0.12))) {
+        lastDrivingSig = sig;
+        driveHudTimer = 0;
+        drivingCallbackRef.current({
+          drivingKind: drivenVehicle ? drivenVehicle.kind : null,
+          drivingLabel: drivenVehicle ? drivenVehicle.label : undefined,
+          speedKmh: spdKmh,
+          nearbyVehicle: nearbyVeh
+            ? { id: nearbyVeh.id, kind: nearbyVeh.kind, label: nearbyVeh.label }
+            : null,
+        });
+      }
+
       const guideTarget =
         closest ??
         (highlightRef.current ? stations.find((s) => s.id === highlightRef.current) : null);
-      if (guideTarget && !isLiveChore) {
+      if (nearbyVeh && !closest && !drivenVehicle && !isLiveChore) {
+        beaconRing.visible = true;
+        beaconRing.position.set(nearbyVeh.x, getNepalSurfaceFloorY(nearbyVeh.x, nearbyVeh.z) + 0.19, nearbyVeh.z);
+        const pulse = 1.35 + Math.sin(elapsed * 5) * 0.14;
+        beaconRing.scale.set(pulse, 1, pulse);
+      } else if (guideTarget && !isLiveChore && !drivenVehicle) {
         beaconRing.visible = true;
         beaconRing.position.set(guideTarget.x, 0.19, guideTarget.z);
         const pulse = 1 + Math.sin(elapsed * 4.5) * 0.12;
@@ -2359,18 +2698,22 @@ export const GameScene: React.FC<GameSceneProps> = ({
           _lookTarget.z + Math.cos(effectiveYaw) * horiz
         );
       } else {
+        const driveExtraDist = drivenVehicle ? (drivenVehicle.kind === 'car' ? 2.4 : 1.5) : 0;
         const baseDist =
-          7.4 *
+          (7.4 + driveExtraDist) *
           (isPortrait ? THREE.MathUtils.clamp(0.78 / Math.max(0.45, camera.aspect), 1.0, 1.45) : 1.0);
         const camDist = baseDist * camZoomSmooth;
         const closeFactor = THREE.MathUtils.clamp((camDist - 1.6) / 3.2, 0, 1);
         const horizDist = camDist * Math.cos(camPitch);
         const camHeight = camDist * Math.sin(camPitch) + THREE.MathUtils.lerp(0.14, 1.32, closeFactor);
-        _lookTarget.set(pPos.x, pPos.y + THREE.MathUtils.lerp(0.98, 1.12, closeFactor), pPos.z);
+        const focusX = drivenVehicle ? drivenVehicle.x : pPos.x;
+        const focusZ = drivenVehicle ? drivenVehicle.z : pPos.z;
+        const focusY = drivenVehicle ? drivenVehicle.group.position.y + 0.55 : pPos.y;
+        _lookTarget.set(focusX, focusY + THREE.MathUtils.lerp(0.98, 1.12, closeFactor), focusZ);
         _camGoal.set(
-          pPos.x + Math.sin(camYaw) * horizDist,
-          pPos.y + camHeight,
-          pPos.z + Math.cos(camYaw) * horizDist
+          focusX + Math.sin(camYaw) * horizDist,
+          focusY + camHeight,
+          focusZ + Math.cos(camYaw) * horizDist
         );
       }
 

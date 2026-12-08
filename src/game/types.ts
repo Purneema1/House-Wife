@@ -95,6 +95,9 @@ export type PurnimaAction =
   | 'eat'
   | 'watchTV'
   | 'waterGarden'
+  | 'drive'
+  | 'rideBike'
+  | 'stumble'
   | 'jump';
 
 export type UmeshLocation = 'home' | 'driving_to_office' | 'office' | 'driving_home';
@@ -191,6 +194,7 @@ export type StationId =
   | 'garden_bed'
   | 'mandir_bell'
   | 'office_portal'
+  | 'drive_vehicle'
   | 'talk_umesh'
   | 'talk_anu'
   | 'talk_sita'

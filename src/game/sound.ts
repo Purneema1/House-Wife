@@ -631,6 +631,39 @@ class SoundEngine {
     });
   }
 
+  playCarHorn() {
+    this.playTone(392, 392, 0.22, 'sawtooth', 0.1, 0);
+    this.playTone(493.88, 493.88, 0.22, 'sawtooth', 0.09, 0);
+  }
+
+  playBikeHorn() {
+    this.playTone(680, 695, 0.14, 'square', 0.085, 0);
+  }
+
+  playCarCrash() {
+    this.playNoise({
+      filterType: 'lowpass',
+      startFreq: 950,
+      endFreq: 140,
+      duration: 0.42,
+      volume: 0.26,
+    });
+    this.playTone(130, 48, 0.3, 'sawtooth', 0.16, 0);
+    this.playTone(420, 180, 0.16, 'triangle', 0.1, 0.03);
+  }
+
+  playPedestrianFall() {
+    this.playTone(460, 180, 0.2, 'triangle', 0.11, 0);
+    this.playNoise({
+      filterType: 'lowpass',
+      startFreq: 420,
+      endFreq: 140,
+      duration: 0.16,
+      volume: 0.12,
+      delay: 0.06,
+    });
+  }
+
   playCameraClick() {
     this.playTone(1100, 450, 0.05, 'square', 0.08);
   }

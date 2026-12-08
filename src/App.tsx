@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bike,
   Briefcase,
+  Car,
   Check,
   ChevronDown,
   ChevronUp,
@@ -31,11 +33,13 @@ import {
 import { AiChatModal, ChatTarget } from './components/AiChatModal';
 import { GameModals } from './components/GameModals';
 import {
+  DrivingHudInfo,
   GameScene,
   JoystickInput,
   MinimapSnapshot,
   RoomCommand,
   RoomDoorsState,
+  VehicleCommand,
   computeWeatherFromState,
 } from './components/GameScene';
 import { MiniGamesModal } from './components/MiniGamesModal';
@@ -162,6 +166,12 @@ export default function App() {
     targetRoom?: RoomId;
   } | null>(null);
   const roomCommandRef = useRef<RoomCommand | null>(null);
+  const vehicleCommandRef = useRef<VehicleCommand | null>(null);
+  const [drivingInfo, setDrivingInfo] = useState<DrivingHudInfo>({
+    drivingKind: null,
+    speedKmh: 0,
+    nearbyVehicle: null,
+  });
   const brushBurstRef = useRef<number>(0);
   const pasteProgressRef = useRef<number>(0);
   const liveStepCountRef = useRef<number>(0);
@@ -613,6 +623,14 @@ export default function App() {
   );
 
   const handleInteractPress = useCallback(() => {
+    if (drivingInfo.drivingKind) {
+      vehicleCommandRef.current = { type: 'exit' };
+      return;
+    }
+    if (drivingInfo.nearbyVehicle) {
+      vehicleCommandRef.current = { type: 'enter_nearest' };
+      return;
+    }
     if (nearStation) {
       launchStation(nearStation);
     } else if (nextRecommendedTask) {
@@ -633,6 +651,8 @@ export default function App() {
       }
     }
   }, [
+    drivingInfo.drivingKind,
+    drivingInfo.nearbyVehicle,
     nearStation,
     launchStation,
     nextRecommendedTask,
@@ -1135,6 +1155,7 @@ export default function App() {
         jumpTriggerRef={jumpTriggerRef}
         autoWalkTargetRef={autoWalkTargetRef}
         roomCommandRef={roomCommandRef}
+        vehicleCommandRef={vehicleCommandRef}
         brushBurstRef={brushBurstRef}
         pasteProgressRef={pasteProgressRef}
         liveStepCountRef={liveStepCountRef}
@@ -1153,6 +1174,8 @@ export default function App() {
         onRoomChange={handleRoomChange}
         onInteractKey={handleInteractPress}
         onMinimapUpdate={setMinimapSnap}
+        onDrivingChange={setDrivingInfo}
+        onWorldToast={showToast}
       />
 
       {/* TOP HUD BAR (Left: Level/Clock/Weather | Right: Money/Happiness/XP) */}
@@ -1616,6 +1639,18 @@ export default function App() {
             </button>
           </div>
 
+          {drivingInfo.drivingKind && (
+            <div className="rounded-xl bg-slate-900/90 border border-amber-400/40 px-2.5 py-1 text-[11px] font-mono-num text-amber-200 shadow-lg flex items-center gap-1.5">
+              {drivingInfo.drivingKind === 'car' ? (
+                <Car className="w-3.5 h-3.5 text-amber-300" />
+              ) : (
+                <Bike className="w-3.5 h-3.5 text-amber-300" />
+              )}
+              <span className="font-bold text-white">{drivingInfo.speedKmh} km/h</span>
+              <span className="text-slate-300 hidden sm:inline">· {drivingInfo.drivingLabel}</span>
+            </div>
+          )}
+
           <div
             className={`flex items-center gap-2 sm:gap-2.5 ${
               joystickSide === 'right' ? 'flex-row-reverse' : 'flex-row'
@@ -1623,39 +1658,81 @@ export default function App() {
           >
             <button
               onClick={() => {
-                sound.playJump();
-                jumpTriggerRef.current = true;
+                if (drivingInfo.drivingKind) {
+                  vehicleCommandRef.current = { type: 'horn' };
+                } else {
+                  sound.playJump();
+                  jumpTriggerRef.current = true;
+                }
               }}
-              className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-slate-900/80 border-2 border-white/30 text-white font-display font-bold text-[11px] sm:text-xs shadow-xl active:scale-90 transition"
+              className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full font-display font-bold text-[11px] sm:text-xs shadow-xl active:scale-90 transition border-2 ${
+                drivingInfo.drivingKind
+                  ? 'bg-amber-500/90 border-amber-200 text-slate-950'
+                  : 'bg-slate-900/80 border-white/30 text-white'
+              }`}
             >
-              Jump
+              {drivingInfo.drivingKind ? 'Horn' : 'Jump'}
             </button>
 
             <button
               onClick={handleInteractPress}
               className={`min-w-[78px] sm:min-w-[84px] h-14 sm:h-16 px-3 sm:px-4 rounded-2xl font-display font-bold text-xs sm:text-sm shadow-xl border-2 active:scale-95 transition flex flex-col items-center justify-center ${
-                nearStationLocked
-                  ? 'bg-slate-800/95 border-slate-500 text-slate-300'
-                  : nearStation
-                    ? 'bg-orange-500 border-amber-200 text-white'
-                    : 'bg-slate-800/90 border-white/25 text-slate-100'
+                drivingInfo.drivingKind
+                  ? 'bg-rose-600 border-rose-200 text-white'
+                  : drivingInfo.nearbyVehicle
+                    ? 'bg-emerald-600 border-emerald-200 text-white'
+                    : nearStationLocked
+                      ? 'bg-slate-800/95 border-slate-500 text-slate-300'
+                      : nearStation
+                        ? 'bg-orange-500 border-amber-200 text-white'
+                        : 'bg-slate-800/90 border-white/25 text-slate-100'
               }`}
             >
               <span className="truncate max-w-[100px] sm:max-w-[110px] inline-flex items-center gap-1">
-                {nearStationLocked && <Lock className="w-3 h-3 shrink-0" />}
-                {nearStation?.id.startsWith('talk_') && (
-                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                {drivingInfo.drivingKind ? (
+                  <>
+                    <LogOut className="w-3.5 h-3.5 shrink-0" />
+                    <span>{drivingInfo.drivingKind === 'car' ? 'Exit Car' : 'Get Off'}</span>
+                  </>
+                ) : drivingInfo.nearbyVehicle ? (
+                  <>
+                    {drivingInfo.nearbyVehicle.kind === 'car' ? (
+                      <Car className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Bike className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>
+                      {drivingInfo.nearbyVehicle.kind === 'car'
+                        ? 'Drive Car'
+                        : drivingInfo.nearbyVehicle.kind === 'motorbike'
+                          ? 'Ride Bike'
+                          : 'Ride Scoot'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {nearStationLocked && <Lock className="w-3 h-3 shrink-0" />}
+                    {nearStation?.id.startsWith('talk_') && (
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>
+                      {nearStationLocked
+                        ? 'Locked'
+                        : nearStation
+                          ? nearStation.actionLabel
+                          : 'Go Next'}
+                    </span>
+                  </>
                 )}
-                <span>
-                  {nearStationLocked
-                    ? 'Locked'
-                    : nearStation
-                      ? nearStation.actionLabel
-                      : 'Go Next'}
-                </span>
               </span>
               <span className="text-[9px] sm:text-[10px] font-normal opacity-80 truncate max-w-[105px]">
-                {nearStation ? nearStation.label : 'Auto-Guide'}
+                {drivingInfo.drivingKind
+                  ? drivingInfo.drivingLabel ?? 'Driving'
+                  : drivingInfo.nearbyVehicle
+                    ? drivingInfo.nearbyVehicle.label
+                    : nearStation
+                      ? nearStation.label
+                      : 'Auto-Guide'}
               </span>
             </button>
           </div>
