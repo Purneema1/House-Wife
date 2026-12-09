@@ -47,8 +47,18 @@ import { MiniGamesModal } from './components/MiniGamesModal';
 import { Minimap } from './components/Minimap';
 import { TitleScreen } from './components/TitleScreen';
 import { VirtualJoystick } from './components/VirtualJoystick';
+import { HudCustomizerToolbar } from './components/HudCustomizerToolbar';
 import { NEIGHBOR_SPECS } from './game/three/neighbors';
 import { DAILY_TASKS, HOUSE_LEVELS, createInitialGameState, getUmeshCareerInfo } from './game/catalog';
+import {
+  DEFAULT_HUD_LAYOUT,
+  buildHudLayoutFromSettings,
+  cloneHudLayout,
+  getHudOpacityClass,
+  getHudPosClasses,
+  getHudScaleClass,
+  snapPct,
+} from './game/hudLayout';
 import { sound } from './game/sound';
 import {
   formatGameClock,
@@ -63,13 +73,19 @@ import {
   GameState,
   GroceryId,
   HouseLevel,
+  HudButtonConfig,
+  HudButtonId,
+  HudLayoutMap,
   InteractiveStation,
+  JoystickColorTheme,
   MiniGameId,
   PetType,
   PurnimaAction,
   RoomId,
+  ShoesId,
   ShopItemDef,
   StationId,
+  SunglassesId,
   TaskId,
 } from './game/types';
 import { useFullscreen } from './hooks/useFullscreen';
@@ -170,11 +186,40 @@ export default function App() {
   } | null>(null);
   const roomCommandRef = useRef<RoomCommand | null>(null);
   const vehicleCommandRef = useRef<VehicleCommand | null>(null);
+  const vehicleControlInputRef = useRef<{ gas: boolean; brake: boolean }>({
+    gas: false,
+    brake: false,
+  });
+  const [largeMapOpen, setLargeMapOpen] = useState<boolean>(false);
+  const [gasActive, setGasActive] = useState<boolean>(false);
+  const [brakeActive, setBrakeActive] = useState<boolean>(false);
   const [drivingInfo, setDrivingInfo] = useState<DrivingHudInfo>({
     drivingKind: null,
     speedKmh: 0,
     nearbyVehicle: null,
   });
+  const [customizingHud, setCustomizingHud] = useState<boolean>(false);
+  const [hudDraft, setHudDraft] = useState<HudLayoutMap | null>(null);
+  const [selectedHudBtn, setSelectedHudBtn] = useState<HudButtonId>('joystick');
+  const [joyExtraDraft, setJoyExtraDraft] = useState<{
+    joystickSensitivity: number;
+    joystickColor: JoystickColorTheme;
+  }>({
+    joystickSensitivity: gameState.settings.joystickSensitivity ?? 1,
+    joystickColor: gameState.settings.joystickColor ?? 'amber',
+  });
+  const [editorDockTop, setEditorDockTop] = useState<boolean>(true);
+  const [editorCollapsed, setEditorCollapsed] = useState<boolean>(false);
+  const returnToTitleAfterHudRef = useRef<boolean>(false);
+  const cameraSlotRef = useRef<HTMLDivElement | null>(null);
+  const hudDragRef = useRef<{
+    id: HudButtonId;
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    origXPct: number;
+    origYPct: number;
+  } | null>(null);
   const brushBurstRef = useRef<number>(0);
   const pasteProgressRef = useRef<number>(0);
   const liveStepCountRef = useRef<number>(0);
@@ -243,6 +288,16 @@ export default function App() {
     sound.enabled = gameState.settings.soundEnabled;
     sound.volume = gameState.settings.soundVolume ?? 0.9;
   }, [gameState.settings.soundEnabled, gameState.settings.soundVolume]);
+
+  // Clear pedal holds when exiting a vehicle
+  useEffect(() => {
+    if (!drivingInfo.drivingKind) {
+      vehicleControlInputRef.current.gas = false;
+      vehicleControlInputRef.current.brake = false;
+      setGasActive(false);
+      setBrakeActive(false);
+    }
+  }, [drivingInfo.drivingKind]);
 
   // Sync active 3D character pose while live 3D interactive chores are open
   useEffect(() => {
@@ -333,7 +388,8 @@ export default function App() {
       showTitleScreen ||
       activeModal !== null ||
       activeMiniGame !== null ||
-      chatTarget !== null
+      chatTarget !== null ||
+      customizingHud
     ) {
       return;
     }
@@ -505,7 +561,7 @@ export default function App() {
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [gameState.started, showTitleScreen, activeModal, activeMiniGame, chatTarget]);
+  }, [gameState.started, showTitleScreen, activeModal, activeMiniGame, chatTarget, customizingHud]);
 
   // Available daily tasks filtered by owned pets
   const visibleTasks = useMemo(() => {
@@ -983,11 +1039,14 @@ export default function App() {
           c.id === 'wc_shop_5' ? { ...c, progress: c.progress + 1 } : c
         );
 
-        const isDress = item.category === 'dresses';
+        const isWearable =
+          item.category === 'dresses' ||
+          item.category === 'shoes' ||
+          item.category === 'sunglasses';
         showToast(
           item.consumable
             ? `Restocked ${item.name} (+3 in kitchen pantry)`
-            : isDress
+            : isWearable
               ? `Purchased ${item.name}! Placed inside your Bedroom Daraz.`
               : `Purchased ${item.name}! Placed in ${item.roomLabel}.`
         );
@@ -1174,28 +1233,175 @@ export default function App() {
     gameState.weatherMode
   );
   const currentLevelDef = HOUSE_LEVELS[gameState.level - 1];
-  const joystickSide = gameState.settings.joystickSide ?? 'left';
-  const joystickScale = gameState.settings.joystickScale ?? 1;
-  const joystickOffsetY = gameState.settings.joystickOffsetY ?? 56;
-  const joystickOffsetX = gameState.settings.joystickOffsetX ?? 12;
-  const joystickOpacity = gameState.settings.joystickOpacity ?? 0.9;
-  const joystickColor = gameState.settings.joystickColor ?? 'amber';
+  const savedHudLayout = useMemo(
+    () => buildHudLayoutFromSettings(gameState.settings),
+    [gameState.settings]
+  );
+  const activeHudLayout = customizingHud && hudDraft ? hudDraft : savedHudLayout;
+  const joystickColor = customizingHud
+    ? joyExtraDraft.joystickColor
+    : gameState.settings.joystickColor ?? 'amber';
+  const joystickSensitivity = customizingHud
+    ? joyExtraDraft.joystickSensitivity
+    : gameState.settings.joystickSensitivity ?? 1;
+
+  const handleOpenHudCustomizer = useCallback(() => {
+    const base = cloneHudLayout(buildHudLayoutFromSettings(gameState.settings));
+    if (!base.camera.freePos && cameraSlotRef.current) {
+      const rect = cameraSlotRef.current.getBoundingClientRect();
+      if (rect.width > 0 && window.innerWidth > 0 && window.innerHeight > 0) {
+        base.camera.xPct = snapPct(((rect.left + rect.width / 2) / window.innerWidth) * 100, 6, 94);
+        base.camera.yPct = snapPct(((rect.top + rect.height / 2) / window.innerHeight) * 100, 8, 94);
+      }
+    }
+    returnToTitleAfterHudRef.current = showTitleScreen;
+    setHudDraft(base);
+    setJoyExtraDraft({
+      joystickSensitivity: gameState.settings.joystickSensitivity ?? 1,
+      joystickColor: gameState.settings.joystickColor ?? 'amber',
+    });
+    setSelectedHudBtn('joystick');
+    setEditorDockTop(true);
+    setEditorCollapsed(false);
+    setActiveModal(null);
+    setShowTitleScreen(false);
+    setCustomizingHud(true);
+  }, [gameState.settings, showTitleScreen]);
+
+  const handleSaveHudCustomizer = useCallback(() => {
+    if (hudDraft) {
+      setGameState((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          joystickScale: hudDraft.joystick.scale,
+          joystickOpacity: hudDraft.joystick.opacity,
+          joystickSide: hudDraft.joystick.xPct > 50 ? 'right' : 'left',
+          joystickSensitivity: joyExtraDraft.joystickSensitivity,
+          joystickColor: joyExtraDraft.joystickColor,
+          joystickCustomized: true,
+          actionButtonsScale: hudDraft.interact.scale,
+          actionButtonsOpacity: hudDraft.interact.opacity,
+          shortcutsVisible: hudDraft.shortcuts.visible,
+          shortcutsScale: hudDraft.shortcuts.scale,
+          drivePedalsScale: hudDraft.gas.scale,
+          hudLayout: cloneHudLayout(hudDraft),
+        },
+      }));
+      showToast('All HUD button positions & sizes saved!');
+    }
+    setCustomizingHud(false);
+    setHudDraft(null);
+    if (returnToTitleAfterHudRef.current && !gameState.started) {
+      setShowTitleScreen(true);
+    }
+  }, [hudDraft, joyExtraDraft, gameState.started, showToast]);
+
+  const handleCancelHudCustomizer = useCallback(() => {
+    setCustomizingHud(false);
+    setHudDraft(null);
+    if (returnToTitleAfterHudRef.current && !gameState.started) {
+      setShowTitleScreen(true);
+    }
+  }, [gameState.started]);
+
+  const getHudDragHandlers = (id: HudButtonId) => {
+    if (!customizingHud) return {};
+    return {
+      onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+        e.stopPropagation();
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setSelectedHudBtn(id);
+        const cur = hudDraft?.[id] ?? activeHudLayout[id];
+        hudDragRef.current = {
+          id,
+          pointerId: e.pointerId,
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          origXPct: cur.xPct,
+          origYPct: cur.yPct,
+        };
+      },
+      onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => {
+        const drag = hudDragRef.current;
+        if (!drag || drag.id !== id || drag.pointerId !== e.pointerId) return;
+        e.stopPropagation();
+        const vw = Math.max(320, window.innerWidth);
+        const vh = Math.max(320, window.innerHeight);
+        const dxPct = ((e.clientX - drag.startClientX) / vw) * 100;
+        const dyPct = ((e.clientY - drag.startClientY) / vh) * 100;
+        const minX = id === 'shortcuts' ? 16 : 6;
+        const maxX = id === 'shortcuts' ? 84 : 94;
+        const nextX = snapPct(drag.origXPct + dxPct, minX, maxX);
+        const nextY = snapPct(drag.origYPct + dyPct, 8, 94);
+        setHudDraft((prev) =>
+          prev
+            ? {
+                ...prev,
+                [id]: { ...prev[id], xPct: nextX, yPct: nextY, freePos: true },
+              }
+            : prev
+        );
+      },
+      onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
+        const drag = hudDragRef.current;
+        if (!drag || drag.id !== id || drag.pointerId !== e.pointerId) return;
+        e.stopPropagation();
+        hudDragRef.current = null;
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      },
+      onPointerCancel: () => {
+        hudDragRef.current = null;
+      },
+    };
+  };
+
+  const getEditHighlightCls = (id: HudButtonId, cfg: HudButtonConfig, pill = false) => {
+    if (!customizingHud) return '';
+    const isSel = selectedHudBtn === id;
+    const shape = pill ? 'rounded-full' : 'rounded-2xl';
+    const hiddenCls = cfg.visible === false ? 'opacity-40' : '';
+    return `${shape} ${hiddenCls} cursor-grab active:cursor-grabbing touch-none select-none ${
+      isSel
+        ? 'ring-2 ring-amber-400 ring-offset-2 ring-offset-slate-950/70 shadow-[0_0_18px_rgba(251,191,36,0.55)]'
+        : 'ring-1 ring-dashed ring-white/65 hover:ring-amber-300'
+    }`;
+  };
+
   const nearStationLocked = Boolean(
     nearStation?.taskId &&
       activeSequentialTask &&
       activeSequentialTask.stationId !== nearStation.id
   );
 
+  const effectiveSettings = useMemo(
+    () =>
+      customizingHud
+        ? {
+            ...gameState.settings,
+            joystickSensitivity: joyExtraDraft.joystickSensitivity,
+            joystickColor: joyExtraDraft.joystickColor,
+          }
+        : gameState.settings,
+    [customizingHud, gameState.settings, joyExtraDraft]
+  );
+
   return (
     <div className="fixed inset-0 w-full h-full overflow-hidden bg-slate-950 select-none">
       {/* 3D Interactive World */}
       <GameScene
-        gameState={gameState}
+        gameState={
+          customizingHud ? { ...gameState, settings: effectiveSettings } : gameState
+        }
         joystickRef={joystickRef}
         jumpTriggerRef={jumpTriggerRef}
         autoWalkTargetRef={autoWalkTargetRef}
         roomCommandRef={roomCommandRef}
         vehicleCommandRef={vehicleCommandRef}
+        vehicleControlInputRef={vehicleControlInputRef}
         brushBurstRef={brushBurstRef}
         pasteProgressRef={pasteProgressRef}
         liveStepCountRef={liveStepCountRef}
@@ -1208,7 +1414,9 @@ export default function App() {
           showTitleScreen ||
           activeModal !== null ||
           activeMiniGame !== null ||
-          chatTarget !== null
+          chatTarget !== null ||
+          largeMapOpen ||
+          customizingHud
         }
         onNearStationChange={setNearStation}
         onRoomChange={handleRoomChange}
@@ -1221,9 +1429,13 @@ export default function App() {
 
       {/* TOP HUD BAR (Left: Level/Clock/Weather | Right: Money/Happiness/XP) */}
       {!showTitleScreen && (
-      <div className="pointer-events-none fixed top-0 inset-x-0 z-20 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:p-4 flex items-start justify-between gap-1.5 sm:gap-2">
+      <div
+        className={`pointer-events-none fixed top-0 inset-x-0 z-20 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:p-4 flex items-start justify-between gap-1.5 sm:gap-2 transition-opacity ${
+          customizingHud ? 'opacity-35' : ''
+        }`}
+      >
         {/* Top-Left Status Card */}
-        <div className="pointer-events-auto flex flex-col gap-1.5 min-w-0 flex-1 max-w-[202px] sm:max-w-[300px]">
+        <div className={`flex flex-col gap-1.5 min-w-0 flex-1 max-w-[202px] sm:max-w-[300px] ${customizingHud ? 'pointer-events-none' : 'pointer-events-auto'}`}>
           <div className="rounded-xl sm:rounded-2xl bg-slate-900/85 border border-white/15 px-1.5 py-1.5 sm:px-3 sm:py-2 text-white shadow-lg flex flex-col gap-1 sm:gap-1.5 overflow-hidden">
             <div className="flex items-center gap-1 sm:gap-2 min-w-0">
               <button
@@ -1413,7 +1625,7 @@ export default function App() {
         </div>
 
         {/* Top-Right Stats & Minimap */}
-        <div className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2 shrink-0">
+        <div className={`flex flex-col items-end gap-1.5 sm:gap-2 shrink-0 ${customizingHud ? 'pointer-events-none' : 'pointer-events-auto'}`}>
           <div className="flex items-center gap-1 sm:gap-3 rounded-xl sm:rounded-2xl bg-slate-900/85 border border-white/15 px-2 py-1 sm:px-3 sm:py-2 text-white shadow-lg">
             <button
               onClick={() => setActiveModal('finances')}
@@ -1436,54 +1648,66 @@ export default function App() {
 
           <div className="flex flex-col items-end gap-1.5 sm:gap-2">
             {(gameState.settings.showMinimap ?? true) && (
-              <Minimap level={gameState.level} snapshot={minimapSnap} />
+              <Minimap
+                level={gameState.level}
+                snapshot={minimapSnap}
+                onToggleExpanded={() => {
+                  sound.playTap();
+                  setLargeMapOpen(true);
+                }}
+              />
             )}
-            <div className="flex items-center gap-1 rounded-xl bg-slate-900/85 border border-white/15 p-1 shadow-lg">
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  cameraZoomCmdRef.current = { delta: 0.78 };
-                }}
-                aria-label="Zoom In"
-                title="Zoom In"
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+            {!activeHudLayout.camera.freePos && !customizingHud && activeHudLayout.camera.visible && (
+              <div
+                ref={cameraSlotRef}
+                className={`flex items-center gap-1 rounded-xl bg-slate-900/85 border border-white/15 p-1 shadow-lg origin-top-right ${getHudScaleClass(activeHudLayout.camera.scale)} ${getHudOpacityClass(activeHudLayout.camera.opacity)}`}
               >
-                <ZoomIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300" />
-              </button>
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  cameraZoomCmdRef.current = { delta: 1.28 };
-                }}
-                aria-label="Zoom Out"
-                title="Zoom Out"
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
-              >
-                <ZoomOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300" />
-              </button>
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  cameraZoomCmdRef.current = { reset: true };
-                }}
-                aria-label="Reset 360 Camera"
-                title="Reset Camera View"
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
-              >
-                <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
-              </button>
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  setActiveModal('settings');
-                }}
-                aria-label="Open Settings and Joystick Customization"
-                title="Settings & Joystick"
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
-              >
-                <Settings className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-200" />
-              </button>
-            </div>
+                <button
+                  onClick={() => {
+                    sound.playTap();
+                    cameraZoomCmdRef.current = { delta: 0.78 };
+                  }}
+                  aria-label="Zoom In"
+                  title="Zoom In"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+                >
+                  <ZoomIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300" />
+                </button>
+                <button
+                  onClick={() => {
+                    sound.playTap();
+                    cameraZoomCmdRef.current = { delta: 1.28 };
+                  }}
+                  aria-label="Zoom Out"
+                  title="Zoom Out"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+                >
+                  <ZoomOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300" />
+                </button>
+                <button
+                  onClick={() => {
+                    sound.playTap();
+                    cameraZoomCmdRef.current = { reset: true };
+                  }}
+                  aria-label="Reset 360 Camera"
+                  title="Reset Camera View"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+                >
+                  <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
+                </button>
+                <button
+                  onClick={() => {
+                    sound.playTap();
+                    setActiveModal('settings');
+                  }}
+                  aria-label="Open Settings and HUD Customization"
+                  title="Settings & Customize HUD"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+                >
+                  <Settings className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-200" />
+                </button>
+              </div>
+            )}
             {(currentRoom === 'bathroom' ||
               currentRoom === 'kitchen' ||
               currentRoom === 'bedroom') &&
@@ -1507,7 +1731,7 @@ export default function App() {
       )}
 
       {/* Playable Tutorial Banner */}
-      {!showTitleScreen && gameState.started && gameState.tutorialStep < TUTORIAL_STEPS.length && !activeModal && !activeMiniGame && (
+      {!showTitleScreen && !customizingHud && gameState.started && gameState.tutorialStep < TUTORIAL_STEPS.length && !activeModal && !activeMiniGame && (
         <div className="pointer-events-auto fixed top-24 left-1/2 -translate-x-1/2 z-20 w-[92vw] max-w-md rounded-2xl bg-amber-50 border-2 border-amber-400 px-4 py-3 shadow-xl flex items-start justify-between gap-3">
           <div>
             <div className="text-[11px] font-bold text-orange-600">
@@ -1554,246 +1778,489 @@ export default function App() {
         </div>
       )}
 
-      {/* BOTTOM CONTROLS: Customizable Joystick, Center Quick Bar, Interact + Jump */}
+      {/* Driving Speedometer Readout */}
+      {!showTitleScreen && !customizingHud && drivingInfo.drivingKind && (
+        <div className="pointer-events-none fixed top-24 sm:top-4 left-1/2 -translate-x-1/2 z-20 rounded-xl bg-slate-900/90 border border-amber-400/40 px-3 py-1 text-[11px] font-mono-num text-amber-200 shadow-lg flex items-center gap-1.5">
+          {drivingInfo.drivingKind === 'car' ? (
+            <Car className="w-3.5 h-3.5 text-amber-300" />
+          ) : (
+            <Bike className="w-3.5 h-3.5 text-amber-300" />
+          )}
+          <span className="font-bold text-white">{drivingInfo.speedKmh} km/h</span>
+          <span className="text-slate-300 hidden sm:inline">· {drivingInfo.drivingLabel}</span>
+        </div>
+      )}
+
+      {/* ALL INDIVIDUALLY CUSTOMIZABLE HUD BUTTONS & JOYSTICK */}
       {!showTitleScreen && (
-      <div
-        className={`pointer-events-none fixed bottom-0 inset-x-0 z-20 p-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:p-5 flex items-end justify-between gap-2 ${
-          joystickSide === 'right' ? 'flex-row-reverse' : 'flex-row'
-        }`}
-      >
-        {/* Customizable Virtual Joystick */}
-        <div className="pointer-events-auto">
-          <VirtualJoystick
-            joystickRef={joystickRef}
-            side={joystickSide}
-            scale={joystickScale}
-            offsetY={joystickOffsetY}
-            offsetX={joystickOffsetX}
-            opacity={joystickOpacity}
-            color={joystickColor}
-          />
-        </div>
-
-        {/* Bottom-Center Quick Action Bar (Mall, House, Office, Menu) */}
-        <div className="pointer-events-auto hidden sm:flex items-center gap-1.5 p-1.5 rounded-2xl bg-slate-900/85 border border-white/15 shadow-xl">
-          <button
-            onClick={handleRequestShop}
-            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+        <>
+          {/* 1. Virtual Movement Joystick */}
+          <div
+            {...getHudDragHandlers('joystick')}
+            className={`fixed z-30 pointer-events-auto ${getHudPosClasses(activeHudLayout.joystick)} ${getHudOpacityClass(activeHudLayout.joystick.opacity)} ${getEditHighlightCls('joystick', activeHudLayout.joystick, true)}`}
           >
-            <ShoppingBag className="w-4 h-4 text-orange-400" />
-            <span>Shop</span>
-          </button>
-          <button
-            onClick={() => {
-              sound.playTap();
-              setActiveModal('upgrades');
-            }}
-            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
-          >
-            <Home className="w-4 h-4 text-rose-400" />
-            <span>Upgrade</span>
-          </button>
-          <button
-            onClick={() => {
-              sound.playTap();
-              setActiveMiniGame('umesh_office');
-            }}
-            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
-          >
-            <Briefcase className="w-4 h-4 text-sky-400" />
-            <span>Office</span>
-          </button>
-          <button
-            onClick={() => {
-              sound.unlockAudio();
-              sound.playTap();
-              setChatTarget(UMESH_CHAT_TARGET);
-            }}
-            className="px-3 py-2 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/35 text-sky-100 text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
-          >
-            <MessageCircle className="w-4 h-4 text-sky-300" />
-            <span>AI Talk</span>
-          </button>
-          <button
-            onClick={() => {
-              sound.playTap();
-              autoWalkTargetRef.current = { x: 0.0, z: 21.8, targetRoom: 'outdoor' };
-              showToast("Walking across the road to Anu & Bikram's House...");
-            }}
-            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
-          >
-            <Users className="w-4 h-4 text-emerald-400" />
-            <span>Neighbors</span>
-          </button>
-          <button
-            onClick={() => {
-              sound.playTap();
-              setActiveModal('main_menu');
-            }}
-            className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
-          >
-            <Menu className="w-4 h-4 text-amber-300" />
-            <span>Menu</span>
-          </button>
-        </div>
-
-        {/* Bottom Interaction + Jump + Mobile Shortcuts */}
-        <div
-          className={`pointer-events-auto flex flex-col gap-1.5 sm:gap-2 ${
-            joystickSide === 'right' ? 'items-start' : 'items-end'
-          }`}
-        >
-          <div className="flex sm:hidden items-center gap-1.5">
-            <button
-              onClick={handleRequestShop}
-              aria-label="Walk to Shop"
-              className="w-10 h-10 rounded-xl bg-slate-900/85 border border-white/20 text-orange-400 flex items-center justify-center shadow-lg"
-            >
-              <ShoppingBag className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => {
-                sound.playTap();
-                setActiveModal('upgrades');
-              }}
-              aria-label="House Upgrades"
-              className="w-10 h-10 rounded-xl bg-slate-900/85 border border-white/20 text-rose-400 flex items-center justify-center shadow-lg"
-            >
-              <Home className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => {
-                sound.unlockAudio();
-                sound.playTap();
-                setChatTarget(UMESH_CHAT_TARGET);
-              }}
-              aria-label="Talk with Husband and Neighbors (AI Voice)"
-              className="w-10 h-10 rounded-xl bg-sky-600/90 border border-sky-300/60 text-white flex items-center justify-center shadow-lg"
-            >
-              <MessageCircle className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => {
-                sound.playTap();
-                autoWalkTargetRef.current = { x: 0.0, z: 21.8, targetRoom: 'outdoor' };
-                showToast("Walking to Anu's House...");
-              }}
-              aria-label="Visit Neighbors"
-              className="w-10 h-10 rounded-xl bg-slate-900/85 border border-white/20 text-emerald-400 flex items-center justify-center shadow-lg"
-            >
-              <Users className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => {
-                sound.playTap();
-                setActiveMiniGame('umesh_office');
-              }}
-              aria-label="Umesh Office Work"
-              className="w-10 h-10 rounded-xl bg-slate-900/85 border border-white/20 text-sky-400 flex items-center justify-center shadow-lg"
-            >
-              <Briefcase className="w-4 h-4" />
-            </button>
+            {customizingHud && (
+              <span className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-slate-950/90 border border-white/25 text-[9px] font-bold text-amber-200 whitespace-nowrap">
+                Joystick
+              </span>
+            )}
+            <div className={customizingHud ? 'pointer-events-none' : ''}>
+              <VirtualJoystick
+                joystickRef={joystickRef}
+                scale={activeHudLayout.joystick.scale}
+                opacity={1}
+                color={joystickColor}
+                freePositioned={true}
+                disabled={customizingHud}
+              />
+            </div>
           </div>
 
-          {drivingInfo.drivingKind && (
-            <div className="rounded-xl bg-slate-900/90 border border-amber-400/40 px-2.5 py-1 text-[11px] font-mono-num text-amber-200 shadow-lg flex items-center gap-1.5">
-              {drivingInfo.drivingKind === 'car' ? (
-                <Car className="w-3.5 h-3.5 text-amber-300" />
-              ) : (
-                <Bike className="w-3.5 h-3.5 text-amber-300" />
+          {/* 2. Shortcuts Bar (Desktop labeled bar + Mobile compact icons) */}
+          {(activeHudLayout.shortcuts.visible || customizingHud || activeMiniGame === 'umesh_office') && (
+            <div
+              {...getHudDragHandlers('shortcuts')}
+              className={`fixed z-30 pointer-events-auto ${getHudPosClasses(activeHudLayout.shortcuts)} ${getHudOpacityClass(activeHudLayout.shortcuts.opacity)} ${getEditHighlightCls('shortcuts', activeHudLayout.shortcuts)}`}
+            >
+              {customizingHud && (
+                <span className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-slate-950/90 border border-white/25 text-[9px] font-bold text-amber-200 whitespace-nowrap">
+                  Shortcuts{!activeHudLayout.shortcuts.visible ? ' (Hidden)' : ''}
+                </span>
               )}
-              <span className="font-bold text-white">{drivingInfo.speedKmh} km/h</span>
-              <span className="text-slate-300 hidden sm:inline">· {drivingInfo.drivingLabel}</span>
+              <div
+                className={`origin-center ${getHudScaleClass(activeHudLayout.shortcuts.scale)} ${
+                  customizingHud ? 'pointer-events-none' : ''
+                }`}
+              >
+                <div className="hidden sm:flex items-center gap-1.5 p-1.5 rounded-2xl bg-slate-900/85 border border-white/15 shadow-xl">
+                  <button
+                    onClick={handleRequestShop}
+                    className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+                  >
+                    <ShoppingBag className="w-4 h-4 text-orange-400" />
+                    <span>Shop</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      setActiveModal('upgrades');
+                    }}
+                    className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+                  >
+                    <Home className="w-4 h-4 text-rose-400" />
+                    <span>Upgrade</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      setActiveMiniGame((cur) => (cur === 'umesh_office' ? null : 'umesh_office'));
+                    }}
+                    className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] transition ${
+                      activeMiniGame === 'umesh_office'
+                        ? 'bg-rose-600 hover:bg-rose-500 text-white border border-rose-200 ring-2 ring-amber-300 shadow-lg'
+                        : 'bg-white/10 hover:bg-white/20 text-white'
+                    }`}
+                  >
+                    <Briefcase
+                      className={`w-4 h-4 ${
+                        activeMiniGame === 'umesh_office' ? 'text-white' : 'text-sky-400'
+                      }`}
+                    />
+                    <span>Office</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.unlockAudio();
+                      sound.playTap();
+                      setChatTarget(UMESH_CHAT_TARGET);
+                    }}
+                    className="px-3 py-2 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/35 text-sky-100 text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+                  >
+                    <MessageCircle className="w-4 h-4 text-sky-300" />
+                    <span>AI Talk</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      autoWalkTargetRef.current = { x: 0.0, z: 21.8, targetRoom: 'outdoor' };
+                      showToast("Walking across the road to Anu & Bikram's House...");
+                    }}
+                    className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+                  >
+                    <Users className="w-4 h-4 text-emerald-400" />
+                    <span>Neighbors</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      setActiveModal('main_menu');
+                    }}
+                    className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+                  >
+                    <Menu className="w-4 h-4 text-amber-300" />
+                    <span>Menu</span>
+                  </button>
+                </div>
+
+                <div className="flex sm:hidden items-center gap-1.5">
+                  <button
+                    onClick={handleRequestShop}
+                    aria-label="Walk to Shop"
+                    className="w-10 h-10 rounded-xl bg-slate-900/85 border border-white/20 text-orange-400 flex items-center justify-center shadow-lg"
+                  >
+                    <ShoppingBag className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      setActiveModal('upgrades');
+                    }}
+                    aria-label="House Upgrades"
+                    className="w-10 h-10 rounded-xl bg-slate-900/85 border border-white/20 text-rose-400 flex items-center justify-center shadow-lg"
+                  >
+                    <Home className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.unlockAudio();
+                      sound.playTap();
+                      setChatTarget(UMESH_CHAT_TARGET);
+                    }}
+                    aria-label="Talk with Husband and Neighbors (AI Voice)"
+                    className="w-10 h-10 rounded-xl bg-sky-600/90 border border-sky-300/60 text-white flex items-center justify-center shadow-lg"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      autoWalkTargetRef.current = { x: 0.0, z: 21.8, targetRoom: 'outdoor' };
+                      showToast("Walking to Anu's House...");
+                    }}
+                    aria-label="Visit Neighbors"
+                    className="w-10 h-10 rounded-xl bg-slate-900/85 border border-white/20 text-emerald-400 flex items-center justify-center shadow-lg"
+                  >
+                    <Users className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      setActiveMiniGame((cur) => (cur === 'umesh_office' ? null : 'umesh_office'));
+                    }}
+                    aria-label={activeMiniGame === 'umesh_office' ? 'Cancel Office Work' : 'Umesh Office Work'}
+                    className={`w-10 h-10 rounded-xl border flex items-center justify-center shadow-lg transition ${
+                      activeMiniGame === 'umesh_office'
+                        ? 'bg-rose-600 border-rose-200 text-white ring-2 ring-amber-300 scale-105'
+                        : 'bg-slate-900/85 border-white/20 text-sky-400'
+                    }`}
+                  >
+                    <Briefcase className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
-          <div
-            className={`flex items-center gap-2 sm:gap-2.5 ${
-              joystickSide === 'right' ? 'flex-row-reverse' : 'flex-row'
-            }`}
-          >
-            <button
-              onClick={() => {
-                if (drivingInfo.drivingKind) {
-                  vehicleCommandRef.current = { type: 'horn' };
-                } else {
-                  sound.playJump();
-                  jumpTriggerRef.current = true;
-                }
-              }}
-              className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full font-display font-bold text-[11px] sm:text-xs shadow-xl active:scale-90 transition border-2 ${
-                drivingInfo.drivingKind
-                  ? 'bg-amber-500/90 border-amber-200 text-slate-950'
-                  : 'bg-slate-900/80 border-white/30 text-white'
-              }`}
+          {/* 3. Driving Brake/Reverse Pedal (BREK) */}
+          {(drivingInfo.drivingKind || customizingHud) && (
+            <div
+              {...getHudDragHandlers('brake')}
+              className={`fixed z-30 pointer-events-auto ${getHudPosClasses(activeHudLayout.brake)} ${getHudOpacityClass(activeHudLayout.brake.opacity)} ${getEditHighlightCls('brake', activeHudLayout.brake)}`}
             >
-              {drivingInfo.drivingKind ? 'Horn' : 'Jump'}
-            </button>
+              {customizingHud && (
+                <span className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-slate-950/90 border border-white/25 text-[9px] font-bold text-amber-200 whitespace-nowrap">
+                  BREK Pedal
+                </span>
+              )}
+              <div
+                className={`origin-center ${getHudScaleClass(activeHudLayout.brake.scale)} ${
+                  customizingHud ? 'pointer-events-none' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    vehicleControlInputRef.current.brake = true;
+                    setBrakeActive(true);
+                  }}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    vehicleControlInputRef.current.brake = false;
+                    setBrakeActive(false);
+                  }}
+                  onPointerCancel={() => {
+                    vehicleControlInputRef.current.brake = false;
+                    setBrakeActive(false);
+                  }}
+                  aria-label="Brake or Reverse"
+                  className={`min-w-[66px] sm:min-w-[76px] h-14 sm:h-16 px-3 rounded-2xl border-2 font-display font-extrabold text-xs shadow-xl select-none touch-none flex flex-col items-center justify-center transition-transform ${
+                    brakeActive
+                      ? 'bg-rose-500 border-white text-white scale-95'
+                      : 'bg-rose-600/90 border-rose-300 text-white'
+                  }`}
+                >
+                  <span className="tracking-wider">BREK</span>
+                  <span className="text-[9px] font-normal opacity-85">Stop / Rev</span>
+                </button>
+              </div>
+            </div>
+          )}
 
-            <button
-              onClick={handleInteractPress}
-              className={`min-w-[78px] sm:min-w-[84px] h-14 sm:h-16 px-3 sm:px-4 rounded-2xl font-display font-bold text-xs sm:text-sm shadow-xl border-2 active:scale-95 transition flex flex-col items-center justify-center ${
-                drivingInfo.drivingKind
-                  ? 'bg-rose-600 border-rose-200 text-white'
-                  : drivingInfo.nearbyVehicle
-                    ? 'bg-emerald-600 border-emerald-200 text-white'
-                    : nearStationLocked
-                      ? 'bg-slate-800/95 border-slate-500 text-slate-300'
-                      : nearStation
-                        ? 'bg-orange-500 border-amber-200 text-white'
-                        : 'bg-slate-800/90 border-white/25 text-slate-100'
+          {/* 4. Driving Accelerator Pedal (GAS) */}
+          {(drivingInfo.drivingKind || customizingHud) && (
+            <div
+              {...getHudDragHandlers('gas')}
+              className={`fixed z-30 pointer-events-auto ${getHudPosClasses(activeHudLayout.gas)} ${getHudOpacityClass(activeHudLayout.gas.opacity)} ${getEditHighlightCls('gas', activeHudLayout.gas)}`}
+            >
+              {customizingHud && (
+                <span className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-slate-950/90 border border-white/25 text-[9px] font-bold text-amber-200 whitespace-nowrap">
+                  GAS Pedal
+                </span>
+              )}
+              <div
+                className={`origin-center ${getHudScaleClass(activeHudLayout.gas.scale)} ${
+                  customizingHud ? 'pointer-events-none' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    vehicleControlInputRef.current.gas = true;
+                    setGasActive(true);
+                  }}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    vehicleControlInputRef.current.gas = false;
+                    setGasActive(false);
+                  }}
+                  onPointerCancel={() => {
+                    vehicleControlInputRef.current.gas = false;
+                    setGasActive(false);
+                  }}
+                  aria-label="Accelerator Speed Boost"
+                  className={`min-w-[70px] sm:min-w-[82px] h-16 sm:h-20 px-3 rounded-2xl border-2 font-display font-extrabold text-xs sm:text-sm shadow-xl select-none touch-none flex flex-col items-center justify-center transition-transform ${
+                    gasActive
+                      ? 'bg-emerald-400 border-white text-slate-950 scale-95'
+                      : 'bg-emerald-600/95 border-emerald-200 text-white'
+                  }`}
+                >
+                  <span className="tracking-wider">GAS</span>
+                  <span className="text-[9px] font-normal opacity-90">Speed+</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 5. Jump / Horn Button */}
+          <div
+            {...getHudDragHandlers('jump')}
+            className={`fixed z-30 pointer-events-auto ${getHudPosClasses(activeHudLayout.jump)} ${getHudOpacityClass(activeHudLayout.jump.opacity)} ${getEditHighlightCls('jump', activeHudLayout.jump, true)}`}
+          >
+            {customizingHud && (
+              <span className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-slate-950/90 border border-white/25 text-[9px] font-bold text-amber-200 whitespace-nowrap">
+                Jump / Horn
+              </span>
+            )}
+            <div
+              className={`origin-center ${getHudScaleClass(activeHudLayout.jump.scale)} ${
+                customizingHud ? 'pointer-events-none' : ''
               }`}
             >
-              <span className="truncate max-w-[100px] sm:max-w-[110px] inline-flex items-center gap-1">
-                {drivingInfo.drivingKind ? (
-                  <>
-                    <LogOut className="w-3.5 h-3.5 shrink-0" />
-                    <span>{drivingInfo.drivingKind === 'car' ? 'Exit Car' : 'Get Off'}</span>
-                  </>
-                ) : drivingInfo.nearbyVehicle ? (
-                  <>
-                    {drivingInfo.nearbyVehicle.kind === 'car' ? (
-                      <Car className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <Bike className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span>
-                      {drivingInfo.nearbyVehicle.kind === 'car'
-                        ? 'Drive Car'
-                        : drivingInfo.nearbyVehicle.kind === 'motorbike'
-                          ? 'Ride Bike'
-                          : 'Ride Scoot'}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    {nearStationLocked && <Lock className="w-3 h-3 shrink-0" />}
-                    {nearStation?.id.startsWith('talk_') && (
-                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span>
-                      {nearStationLocked
-                        ? 'Locked'
-                        : nearStation
-                          ? nearStation.actionLabel
-                          : 'Go Next'}
-                    </span>
-                  </>
-                )}
-              </span>
-              <span className="text-[9px] sm:text-[10px] font-normal opacity-80 truncate max-w-[105px]">
-                {drivingInfo.drivingKind
-                  ? drivingInfo.drivingLabel ?? 'Driving'
-                  : drivingInfo.nearbyVehicle
-                    ? drivingInfo.nearbyVehicle.label
-                    : nearStation
-                      ? nearStation.label
-                      : 'Auto-Guide'}
-              </span>
-            </button>
+              <button
+                onClick={() => {
+                  if (drivingInfo.drivingKind) {
+                    vehicleCommandRef.current = { type: 'horn' };
+                  } else {
+                    sound.playJump();
+                    jumpTriggerRef.current = true;
+                  }
+                }}
+                className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full font-display font-bold text-[11px] sm:text-xs shadow-xl active:scale-90 transition border-2 ${
+                  drivingInfo.drivingKind
+                    ? 'bg-amber-500/90 border-amber-200 text-slate-950'
+                    : 'bg-slate-900/80 border-white/30 text-white'
+                }`}
+              >
+                {drivingInfo.drivingKind ? 'Horn' : 'Jump'}
+              </button>
+            </div>
           </div>
-        </div>
-      </div>
+
+          {/* 6. Action / Drive / Exit Button */}
+          <div
+            {...getHudDragHandlers('interact')}
+            className={`fixed z-30 pointer-events-auto ${getHudPosClasses(activeHudLayout.interact)} ${getHudOpacityClass(activeHudLayout.interact.opacity)} ${getEditHighlightCls('interact', activeHudLayout.interact)}`}
+          >
+            {customizingHud && (
+              <span className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-slate-950/90 border border-white/25 text-[9px] font-bold text-amber-200 whitespace-nowrap">
+                Action / Drive
+              </span>
+            )}
+            <div
+              className={`origin-center ${getHudScaleClass(activeHudLayout.interact.scale)} ${
+                customizingHud ? 'pointer-events-none' : ''
+              }`}
+            >
+              <button
+                onClick={handleInteractPress}
+                className={`min-w-[78px] sm:min-w-[84px] h-14 sm:h-16 px-3 sm:px-4 rounded-2xl font-display font-bold text-xs sm:text-sm shadow-xl border-2 active:scale-95 transition flex flex-col items-center justify-center ${
+                  drivingInfo.drivingKind
+                    ? 'bg-rose-600 border-rose-200 text-white'
+                    : drivingInfo.nearbyVehicle
+                      ? 'bg-emerald-600 border-emerald-200 text-white'
+                      : nearStationLocked
+                        ? 'bg-slate-800/95 border-slate-500 text-slate-300'
+                        : nearStation
+                          ? 'bg-orange-500 border-amber-200 text-white'
+                          : 'bg-slate-800/90 border-white/25 text-slate-100'
+                }`}
+              >
+                <span className="truncate max-w-[100px] sm:max-w-[110px] inline-flex items-center gap-1">
+                  {drivingInfo.drivingKind ? (
+                    <>
+                      <LogOut className="w-3.5 h-3.5 shrink-0" />
+                      <span>{drivingInfo.drivingKind === 'car' ? 'Exit Car' : 'Get Off'}</span>
+                    </>
+                  ) : drivingInfo.nearbyVehicle ? (
+                    <>
+                      {drivingInfo.nearbyVehicle.kind === 'car' ? (
+                        <Car className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <Bike className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>
+                        {drivingInfo.nearbyVehicle.kind === 'car'
+                          ? 'Drive Car'
+                          : drivingInfo.nearbyVehicle.kind === 'motorbike'
+                            ? 'Ride Bike'
+                            : 'Ride Scoot'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {nearStationLocked && <Lock className="w-3 h-3 shrink-0" />}
+                      {nearStation?.id.startsWith('talk_') && (
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>
+                        {nearStationLocked
+                          ? 'Locked'
+                          : nearStation
+                            ? nearStation.actionLabel
+                            : 'Go Next'}
+                      </span>
+                    </>
+                  )}
+                </span>
+                <span className="text-[9px] sm:text-[10px] font-normal opacity-80 truncate max-w-[105px]">
+                  {drivingInfo.drivingKind
+                    ? drivingInfo.drivingLabel ?? 'Driving'
+                    : drivingInfo.nearbyVehicle
+                      ? drivingInfo.nearbyVehicle.label
+                      : nearStation
+                        ? nearStation.label
+                        : 'Auto-Guide'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* 7. Free-Positioned Camera Zoom & Settings Bar (always visible in Customizer or after dragging) */}
+          {(activeHudLayout.camera.freePos || customizingHud) &&
+            (activeHudLayout.camera.visible || customizingHud) && (
+              <div
+                {...getHudDragHandlers('camera')}
+                className={`fixed z-30 pointer-events-auto ${getHudPosClasses(activeHudLayout.camera)} ${getHudOpacityClass(activeHudLayout.camera.opacity)} ${getEditHighlightCls('camera', activeHudLayout.camera)}`}
+              >
+                {customizingHud && (
+                  <span className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-slate-950/90 border border-white/25 text-[9px] font-bold text-amber-200 whitespace-nowrap">
+                    Camera{!activeHudLayout.camera.visible ? ' (Hidden)' : ''}
+                  </span>
+                )}
+                <div
+                  className={`origin-center ${getHudScaleClass(activeHudLayout.camera.scale)} ${
+                    customizingHud ? 'pointer-events-none' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-1 rounded-xl bg-slate-900/85 border border-white/15 p-1 shadow-lg">
+                    <button
+                      onClick={() => {
+                        sound.playTap();
+                        cameraZoomCmdRef.current = { delta: 0.78 };
+                      }}
+                      aria-label="Zoom In"
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300" />
+                    </button>
+                    <button
+                      onClick={() => {
+                        sound.playTap();
+                        cameraZoomCmdRef.current = { delta: 1.28 };
+                      }}
+                      aria-label="Zoom Out"
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+                    >
+                      <ZoomOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300" />
+                    </button>
+                    <button
+                      onClick={() => {
+                        sound.playTap();
+                        cameraZoomCmdRef.current = { reset: true };
+                      }}
+                      aria-label="Reset 360 Camera"
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+                    >
+                      <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
+                    </button>
+                    <button
+                      onClick={() => {
+                        sound.playTap();
+                        setActiveModal('settings');
+                      }}
+                      aria-label="Open Settings"
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
+                    >
+                      <Settings className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-200" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+          {/* LIVE ON-SCREEN HUD CUSTOMIZER FLOATING TOOLBAR */}
+          {customizingHud && hudDraft && (
+            <HudCustomizerToolbar
+              layout={hudDraft}
+              selectedId={selectedHudBtn}
+              joystickSensitivity={joyExtraDraft.joystickSensitivity}
+              joystickColor={joyExtraDraft.joystickColor}
+              dockTop={editorDockTop}
+              collapsed={editorCollapsed}
+              onSelectId={setSelectedHudBtn}
+              onUpdateButton={(id, patch) =>
+                setHudDraft((prev) =>
+                  prev ? { ...prev, [id]: { ...prev[id], ...patch } } : prev
+                )
+              }
+              onUpdateJoystickExtra={(patch) =>
+                setJoyExtraDraft((prev) => ({ ...prev, ...patch }))
+              }
+              onToggleDock={() => setEditorDockTop((v) => !v)}
+              onToggleCollapsed={() => setEditorCollapsed((v) => !v)}
+              onResetAll={() => {
+                setHudDraft(cloneHudLayout(DEFAULT_HUD_LAYOUT));
+                setJoyExtraDraft({ joystickSensitivity: 1, joystickColor: 'amber' });
+              }}
+              onCancel={handleCancelHudCustomizer}
+              onSave={handleSaveHudCustomizer}
+            />
+          )}
+        </>
       )}
 
       {/* Multi-Task Station Chooser */}
@@ -1960,17 +2427,59 @@ export default function App() {
           setGameState((p) => ({ ...p, equippedOutfit: outfit }));
           showToast('Purnima changed into her new dress!');
         }}
+        onEquipShoes={(shoes) => {
+          sound.playTap();
+          setGameState((p) => ({ ...p, equippedShoes: shoes }));
+          showToast('Purnima put on her new shoes!');
+        }}
+        onEquipSunglasses={(shades) => {
+          sound.playTap();
+          setGameState((p) => ({ ...p, equippedSunglasses: shades }));
+          showToast(
+            shades === 'none'
+              ? 'Purnima took off her sunglasses.'
+              : 'Purnima put on stylish sunglasses!'
+          );
+        }}
         onCarePet={handleCarePet}
         onClaimChallenge={handleClaimChallenge}
         onUpdateSettings={(patch) =>
-          setGameState((p) => ({
-            ...p,
-            settings: { ...p.settings, ...patch },
-          }))
+          setGameState((p) => {
+            const nextSettings = { ...p.settings, ...patch };
+            if (!('hudLayout' in patch)) {
+              const curLayout = cloneHudLayout(buildHudLayoutFromSettings(p.settings));
+              if (typeof patch.joystickScale === 'number') curLayout.joystick.scale = patch.joystickScale;
+              if (typeof patch.joystickOpacity === 'number') curLayout.joystick.opacity = patch.joystickOpacity;
+              if (patch.joystickSide) {
+                curLayout.joystick.xPct = patch.joystickSide === 'right' ? 84 : 16;
+              }
+              if (typeof patch.actionButtonsScale === 'number') {
+                curLayout.interact.scale = patch.actionButtonsScale;
+                curLayout.jump.scale = patch.actionButtonsScale;
+              }
+              if (typeof patch.actionButtonsOpacity === 'number') {
+                curLayout.interact.opacity = patch.actionButtonsOpacity;
+                curLayout.jump.opacity = patch.actionButtonsOpacity;
+              }
+              if (typeof patch.drivePedalsScale === 'number') {
+                curLayout.gas.scale = patch.drivePedalsScale;
+                curLayout.brake.scale = patch.drivePedalsScale;
+              }
+              if (typeof patch.shortcutsVisible === 'boolean') {
+                curLayout.shortcuts.visible = patch.shortcutsVisible;
+              }
+              if (typeof patch.shortcutsScale === 'number') {
+                curLayout.shortcuts.scale = patch.shortcutsScale;
+              }
+              nextSettings.hudLayout = curLayout;
+            }
+            return { ...p, settings: nextSettings };
+          })
         }
         onWeatherChange={(mode) =>
           setGameState((p) => ({ ...p, weatherMode: mode }))
         }
+        onOpenHudCustomizer={handleOpenHudCustomizer}
         onResetSave={() => {
           const fresh = resetSavedGame();
           setHasSave(false);
@@ -1980,6 +2489,25 @@ export default function App() {
           showToast('Fresh life started on Day 1!');
         }}
       />
+
+      {/* Expandable Large Neighborhood Valley Map (Tap to Walk Anywhere) */}
+      {largeMapOpen && (
+        <Minimap
+          level={gameState.level}
+          snapshot={minimapSnap}
+          expanded={true}
+          onToggleExpanded={() => {
+            sound.playTap();
+            setLargeMapOpen(false);
+          }}
+          onSelectMapPoint={(wx, wz, targetRoom) => {
+            sound.playTap();
+            autoWalkTargetRef.current = { x: wx, z: wz, targetRoom };
+            setLargeMapOpen(false);
+            showToast('Guiding Purnima to selected map spot!');
+          }}
+        />
+      )}
     </div>
   );
 }

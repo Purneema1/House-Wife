@@ -1,4 +1,5 @@
 import { createInitialGameState } from './catalog';
+import { buildHudLayoutFromSettings } from './hudLayout';
 import { GameState } from './types';
 
 const STORAGE_KEY = 'purnima_umesh_dream_life_v1';
@@ -35,9 +36,13 @@ export function loadGameState(): GameState {
       mergedSettings.joystickOffsetY = base.settings.joystickOffsetY;
       mergedSettings.joystickOffsetX = base.settings.joystickOffsetX;
     }
+    mergedSettings.hudLayout = buildHudLayoutFromSettings(mergedSettings);
     return {
       ...base,
       ...parsed,
+      equippedOutfit: parsed.equippedOutfit ?? base.equippedOutfit,
+      equippedShoes: parsed.equippedShoes ?? base.equippedShoes,
+      equippedSunglasses: parsed.equippedSunglasses ?? base.equippedSunglasses,
       groceries: { ...base.groceries, ...(parsed.groceries ?? {}) },
       pets: {
         fish: { ...base.pets.fish, ...(parsed.pets?.fish ?? {}) },

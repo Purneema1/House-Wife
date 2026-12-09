@@ -4,7 +4,9 @@ import {
   Check,
   Coins,
   Fish,
+  Footprints,
   Gamepad2,
+  Glasses,
   Home,
   Lock,
   Monitor,
@@ -24,7 +26,14 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { DRESS_CATALOG, getUmeshCareerInfo, HOUSE_LEVELS, SHOP_CATALOG } from '../game/catalog';
+import {
+  DRESS_CATALOG,
+  getUmeshCareerInfo,
+  HOUSE_LEVELS,
+  SHOES_CATALOG,
+  SHOP_CATALOG,
+  SUNGLASSES_CATALOG,
+} from '../game/catalog';
 import { sound } from '../game/sound';
 import {
   ActiveModal,
@@ -33,11 +42,13 @@ import {
   HouseLevel,
   JoystickColorTheme,
   PetType,
+  ShoesId,
   ShopCategory,
   ShopItemDef,
+  SunglassesId,
 } from '../game/types';
 import { PWAInstallButton } from './PWAInstallButton';
-import { OutfitPhoto, ShopItemPhoto } from './ShopItemPhoto';
+import { OutfitPhoto, ShoePhoto, ShopItemPhoto, SunglassesPhoto } from './ShopItemPhoto';
 
 interface GameModalsProps {
   activeModal: ActiveModal;
@@ -52,10 +63,13 @@ interface GameModalsProps {
   onBuyItem: (item: ShopItemDef) => void;
   onUpgradeHouse: (targetLevel: HouseLevel) => void;
   onEquipOutfit: (outfit: GameState['equippedOutfit']) => void;
+  onEquipShoes: (shoes: ShoesId) => void;
+  onEquipSunglasses: (shades: SunglassesId) => void;
   onCarePet: (pet: PetType, action: 'feed' | 'play' | 'clean') => void;
   onClaimChallenge: (challengeId: string) => void;
   onUpdateSettings: (patch: Partial<GameState['settings']>) => void;
   onWeatherChange: (mode: GameState['weatherMode']) => void;
+  onOpenHudCustomizer: () => void;
   onResetSave: () => void;
 }
 
@@ -189,8 +203,20 @@ interface JoystickPreviewPadProps {
   scale: number;
   opacity: number;
   color: JoystickColorTheme;
+  actionScale: number;
+  actionOffsetY: number;
+  actionOpacity: number;
+  shortcutsVisible: boolean;
   onDragPosition: (nextOffsetX: number, nextOffsetY: number) => void;
 }
+
+const PREVIEW_ACTION_SCALES: Array<{ max: number; cls: string }> = [
+  { max: 0.85, cls: 'scale-75' },
+  { max: 0.94, cls: 'scale-90' },
+  { max: 1.07, cls: 'scale-100' },
+  { max: 1.2, cls: 'scale-110' },
+  { max: 2.0, cls: 'scale-125' },
+];
 
 const JoystickPreviewPad: React.FC<JoystickPreviewPadProps> = ({
   side,
@@ -199,6 +225,10 @@ const JoystickPreviewPad: React.FC<JoystickPreviewPadProps> = ({
   scale,
   opacity,
   color,
+  actionScale,
+  actionOffsetY,
+  actionOpacity,
+  shortcutsVisible,
   onDragPosition,
 }) => {
   const padRef = useRef<HTMLDivElement | null>(null);
@@ -208,6 +238,12 @@ const JoystickPreviewPad: React.FC<JoystickPreviewPadProps> = ({
     PREVIEW_BOTTOM_CLASSES[
       Math.max(0, Math.min(PREVIEW_BOTTOM_CLASSES.length - 1, Math.round(offsetY / 8)))
     ];
+  const actionBottomCls =
+    PREVIEW_BOTTOM_CLASSES[
+      Math.max(0, Math.min(PREVIEW_BOTTOM_CLASSES.length - 1, Math.round(actionOffsetY / 8)))
+    ];
+  const actionScaleCls =
+    (PREVIEW_ACTION_SCALES.find((s) => actionScale <= s.max) ?? PREVIEW_ACTION_SCALES[2]).cls;
   const xIdx = Math.max(0, Math.min(PREVIEW_LEFT_CLASSES.length - 1, Math.round(offsetX / 8)));
   const edgeCls = side === 'right' ? PREVIEW_RIGHT_CLASSES[xIdx] : PREVIEW_LEFT_CLASSES[xIdx];
   const sizeCls =
@@ -225,6 +261,20 @@ const JoystickPreviewPad: React.FC<JoystickPreviewPadProps> = ({
             : opacity <= 0.87
               ? 4
               : opacity <= 0.94
+                ? 5
+                : 6;
+  const actionOpIdx =
+    actionOpacity <= 0.48
+      ? 0
+      : actionOpacity <= 0.58
+        ? 1
+        : actionOpacity <= 0.68
+          ? 2
+          : actionOpacity <= 0.78
+            ? 3
+            : actionOpacity <= 0.87
+              ? 4
+              : actionOpacity <= 0.94
                 ? 5
                 : 6;
   const theme = PREVIEW_THEME_CLASSES[color] ?? PREVIEW_THEME_CLASSES.amber;
@@ -282,17 +332,30 @@ const JoystickPreviewPad: React.FC<JoystickPreviewPadProps> = ({
         </span>
       </div>
 
-      {/* Action buttons silhouette on opposite corner */}
+      {/* Action, Jump & Shortcut buttons live preview on opposite corner */}
       <div
-        className={`pointer-events-none absolute bottom-3 flex items-center gap-1.5 opacity-60 ${
-          side === 'right' ? 'left-3 flex-row-reverse' : 'right-3 flex-row'
+        className={`pointer-events-none absolute ${actionBottomCls} ${PREVIEW_OPACITY_CLASSES[actionOpIdx]} ${actionScaleCls} flex flex-col gap-1 transition-all duration-75 ${
+          side === 'right' ? 'left-3 origin-bottom-left items-start' : 'right-3 origin-bottom-right items-end'
         }`}
       >
-        <div className="w-8 h-8 rounded-full bg-slate-800 border border-white/30 flex items-center justify-center text-[9px] font-bold text-white">
-          Jump
-        </div>
-        <div className="w-12 h-9 rounded-xl bg-orange-500/80 border border-amber-200/60 flex items-center justify-center text-[9px] font-bold text-white">
-          Action
+        {shortcutsVisible && (
+          <div className="flex gap-1">
+            <div className="w-4 h-4 rounded bg-slate-800 border border-white/25" />
+            <div className="w-4 h-4 rounded bg-slate-800 border border-white/25" />
+            <div className="w-4 h-4 rounded bg-sky-700 border border-white/25" />
+          </div>
+        )}
+        <div
+          className={`flex items-center gap-1.5 ${
+            side === 'right' ? 'flex-row-reverse' : 'flex-row'
+          }`}
+        >
+          <div className="w-8 h-8 rounded-full bg-slate-800 border border-white/30 flex items-center justify-center text-[9px] font-bold text-white">
+            Jump
+          </div>
+          <div className="w-12 h-9 rounded-xl bg-orange-500/85 border border-amber-200/70 flex items-center justify-center text-[9px] font-bold text-white">
+            Action
+          </div>
         </div>
       </div>
 
@@ -324,14 +387,18 @@ export const GameModals: React.FC<GameModalsProps> = ({
   onBuyItem,
   onUpgradeHouse,
   onEquipOutfit,
+  onEquipShoes,
+  onEquipSunglasses,
   onCarePet,
   onClaimChallenge,
   onUpdateSettings,
   onWeatherChange,
+  onOpenHudCustomizer,
   onResetSave,
 }) => {
   const [shopTab, setShopTab] = useState<ShopCategory>('groceries');
-  const [settingsTab, setSettingsTab] = useState<'sound' | 'display' | 'joystick' | 'game'>('sound');
+  const [darazTab, setDarazTab] = useState<'dresses' | 'shoes' | 'sunglasses'>('dresses');
+  const [settingsTab, setSettingsTab] = useState<'sound' | 'display' | 'controls' | 'game'>('sound');
   const [confirmReset, setConfirmReset] = useState(false);
 
   if (!activeModal) return null;
@@ -449,6 +516,17 @@ export const GameModals: React.FC<GameModalsProps> = ({
                 <Settings className="w-4 h-4 text-slate-600" />
                 <span>Settings</span>
               </button>
+
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  onOpenHudCustomizer();
+                }}
+                className="sm:col-span-2 py-3 px-4 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-display font-bold text-sm flex items-center justify-center gap-2 shadow-sm min-h-[48px] whitespace-nowrap"
+              >
+                <Move className="w-4 h-4 shrink-0" />
+                <span>Customize All Game Buttons on Live Screen</span>
+              </button>
             </div>
 
             <div className="pt-2 border-t border-slate-100">
@@ -481,101 +559,281 @@ export const GameModals: React.FC<GameModalsProps> = ({
     );
   }
 
-  // BEDROOM DARAZ / WARDROBE DRESS PICKER
+  // BEDROOM DARAZ / WARDROBE (DRESSES, SHOES & SUNGLASSES)
   if (activeModal === 'wardrobe') {
+    const equippedShoes = gameState.equippedShoes ?? 'barefoot';
+    const equippedShades = gameState.equippedSunglasses ?? 'none';
+
     return (
       <ModalShell
-        title="Bedroom Daraz & Dresses"
-        subtitle="Pick any owned dress to wear right now. Buy new dresses at Dream Mart Shop!"
+        title="Bedroom Daraz & Fashion"
+        subtitle="Wear your Dresses, Shoes & Sunglasses in real-time 3D!"
         money={gameState.money}
         onClose={onClose}
       >
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {DRESS_CATALOG.map((dress) => {
-              const unlocked =
-                !dress.shopItemId || gameState.ownedItems.includes(dress.shopItemId);
-              const active = gameState.equippedOutfit === dress.id;
-
+          <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl">
+            {(
+              [
+                { id: 'dresses', label: 'Dresses', icon: Shirt },
+                { id: 'shoes', label: 'Shoes', icon: Footprints },
+                { id: 'sunglasses', label: 'Shades', icon: Glasses },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const isAct = darazTab === tab.id;
               return (
-                <div
-                  key={dress.id}
-                  className={`p-3.5 rounded-2xl border flex flex-col justify-between gap-3 transition ${
-                    active
-                      ? 'bg-orange-50/80 border-orange-400 shadow-sm'
-                      : unlocked
-                        ? 'bg-slate-50 border-slate-200'
-                        : 'bg-slate-100/70 border-slate-200 opacity-80'
+                <button
+                  key={tab.id}
+                  onClick={() => {
+                    sound.playTap();
+                    setDarazTab(tab.id);
+                  }}
+                  className={`py-2 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                    isAct ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <div className="flex items-start gap-3">
-                    <OutfitPhoto outfitId={dress.id} className="w-16 h-16 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
-                          style={{ backgroundColor: dress.swatchHex }}
-                        />
-                        <h4 className="font-display font-bold text-slate-900 text-sm truncate">
-                          {dress.name}
-                        </h4>
-                      </div>
-                      <div className="text-[11px] font-semibold mt-0.5 text-orange-600">
-                        {active
-                          ? 'Currently Wearing'
-                          : unlocked
-                            ? 'Available in Daraz'
-                            : 'Locked — Available in Shop'}
-                      </div>
-                      <p className="text-xs text-slate-600 mt-1 leading-snug">
-                        {dress.description}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    disabled={!unlocked}
-                    onClick={() => onEquipOutfit(dress.id)}
-                    className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition min-h-[40px] whitespace-nowrap ${
-                      active
-                        ? 'bg-emerald-600 text-white'
-                        : unlocked
-                          ? 'bg-orange-500 hover:bg-orange-600 text-white active:scale-95'
-                          : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                    }`}
-                  >
-                    {active ? (
-                      <>
-                        <Check className="w-4 h-4" />
-                        <span>Wearing Now</span>
-                      </>
-                    ) : unlocked ? (
-                      <>
-                        <Shirt className="w-4 h-4" />
-                        <span>Wear Dress</span>
-                      </>
-                    ) : (
-                      <>
-                        <Lock className="w-3.5 h-3.5" />
-                        <span>Buy in Shop First</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
               );
             })}
           </div>
 
+          {darazTab === 'dresses' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {DRESS_CATALOG.map((dress) => {
+                const unlocked =
+                  !dress.shopItemId || gameState.ownedItems.includes(dress.shopItemId);
+                const active = gameState.equippedOutfit === dress.id;
+
+                return (
+                  <div
+                    key={dress.id}
+                    className={`p-3.5 rounded-2xl border flex flex-col justify-between gap-3 transition ${
+                      active
+                        ? 'bg-orange-50/80 border-orange-400 shadow-sm'
+                        : unlocked
+                          ? 'bg-slate-50 border-slate-200'
+                          : 'bg-slate-100/70 border-slate-200 opacity-80'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <OutfitPhoto outfitId={dress.id} className="w-16 h-16 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
+                            style={{ backgroundColor: dress.swatchHex }}
+                          />
+                          <h4 className="font-display font-bold text-slate-900 text-sm truncate">
+                            {dress.name}
+                          </h4>
+                        </div>
+                        <div className="text-[11px] font-semibold mt-0.5 text-orange-600">
+                          {active
+                            ? 'Currently Wearing'
+                            : unlocked
+                              ? 'Available in Daraz'
+                              : 'Locked — Available in Shop'}
+                        </div>
+                        <p className="text-xs text-slate-600 mt-1 leading-snug">
+                          {dress.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      disabled={!unlocked}
+                      onClick={() => onEquipOutfit(dress.id)}
+                      className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition min-h-[40px] whitespace-nowrap ${
+                        active
+                          ? 'bg-emerald-600 text-white'
+                          : unlocked
+                            ? 'bg-orange-500 hover:bg-orange-600 text-white active:scale-95'
+                            : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {active ? (
+                        <>
+                          <Check className="w-4 h-4" />
+                          <span>Wearing Now</span>
+                        </>
+                      ) : unlocked ? (
+                        <>
+                          <Shirt className="w-4 h-4" />
+                          <span>Wear Dress</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Buy in Shop First</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {darazTab === 'shoes' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {SHOES_CATALOG.map((shoe) => {
+                const unlocked =
+                  !shoe.shopItemId || gameState.ownedItems.includes(shoe.shopItemId);
+                const active = equippedShoes === shoe.id;
+
+                return (
+                  <div
+                    key={shoe.id}
+                    className={`p-3.5 rounded-2xl border flex flex-col justify-between gap-3 transition ${
+                      active
+                        ? 'bg-orange-50/80 border-orange-400 shadow-sm'
+                        : unlocked
+                          ? 'bg-slate-50 border-slate-200'
+                          : 'bg-slate-100/70 border-slate-200 opacity-80'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <ShoePhoto shoesId={shoe.id} className="w-16 h-16 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <h4 className="font-display font-bold text-slate-900 text-sm truncate">
+                          {shoe.name}
+                        </h4>
+                        <div className="text-[11px] font-semibold mt-0.5 text-orange-600">
+                          {active
+                            ? 'Wearing On Feet'
+                            : unlocked
+                              ? 'Available in Daraz'
+                              : 'Locked — Buy in Shop'}
+                        </div>
+                        <p className="text-xs text-slate-600 mt-1 leading-snug">
+                          {shoe.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      disabled={!unlocked}
+                      onClick={() => onEquipShoes(shoe.id)}
+                      className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition min-h-[40px] whitespace-nowrap ${
+                        active
+                          ? 'bg-emerald-600 text-white'
+                          : unlocked
+                            ? 'bg-orange-500 hover:bg-orange-600 text-white active:scale-95'
+                            : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {active ? (
+                        <>
+                          <Check className="w-4 h-4" />
+                          <span>Wearing Now</span>
+                        </>
+                      ) : unlocked ? (
+                        <>
+                          <Footprints className="w-4 h-4" />
+                          <span>Put On Shoes</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Buy in Shop First</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {darazTab === 'sunglasses' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {SUNGLASSES_CATALOG.map((shade) => {
+                const unlocked =
+                  !shade.shopItemId || gameState.ownedItems.includes(shade.shopItemId);
+                const active = equippedShades === shade.id;
+
+                return (
+                  <div
+                    key={shade.id}
+                    className={`p-3.5 rounded-2xl border flex flex-col justify-between gap-3 transition ${
+                      active
+                        ? 'bg-orange-50/80 border-orange-400 shadow-sm'
+                        : unlocked
+                          ? 'bg-slate-50 border-slate-200'
+                          : 'bg-slate-100/70 border-slate-200 opacity-80'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <SunglassesPhoto shadesId={shade.id} className="w-16 h-16 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <h4 className="font-display font-bold text-slate-900 text-sm truncate">
+                          {shade.name}
+                        </h4>
+                        <div className="text-[11px] font-semibold mt-0.5 text-orange-600">
+                          {active
+                            ? shade.id === 'none'
+                              ? 'Currently No Shades'
+                              : 'Wearing Now'
+                            : unlocked
+                              ? 'Available in Daraz'
+                              : 'Locked — Buy in Shop'}
+                        </div>
+                        <p className="text-xs text-slate-600 mt-1 leading-snug">
+                          {shade.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      disabled={!unlocked}
+                      onClick={() => onEquipSunglasses(shade.id)}
+                      className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition min-h-[40px] whitespace-nowrap ${
+                        active
+                          ? 'bg-emerald-600 text-white'
+                          : unlocked
+                            ? 'bg-orange-500 hover:bg-orange-600 text-white active:scale-95'
+                            : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {active ? (
+                        <>
+                          <Check className="w-4 h-4" />
+                          <span>{shade.id === 'none' ? 'Selected' : 'Wearing Now'}</span>
+                        </>
+                      ) : unlocked ? (
+                        <>
+                          <Glasses className="w-4 h-4" />
+                          <span>{shade.id === 'none' ? 'Take Off' : 'Wear Sunglasses'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Buy in Shop First</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           <button
             onClick={() => {
               sound.playTap();
-              setShopTab('dresses');
+              setShopTab(darazTab);
               onOpenShop();
             }}
             className="w-full py-3 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-display font-bold text-xs flex items-center justify-center gap-2 whitespace-nowrap"
           >
             <ShoppingBag className="w-4 h-4 text-orange-400" />
-            <span>Walk to Dream Mart Shop for More Dresses</span>
+            <span>
+              Walk to Dream Mart Shop for More{' '}
+              {darazTab === 'shoes' ? 'Shoes' : darazTab === 'sunglasses' ? 'Sunglasses' : 'Dresses'}
+            </span>
           </button>
         </div>
       </ModalShell>
@@ -587,6 +845,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
     const categories: { id: ShopCategory; label: string }[] = [
       { id: 'groceries', label: 'Groceries' },
       { id: 'dresses', label: 'Dresses' },
+      { id: 'shoes', label: 'Shoes' },
+      { id: 'sunglasses', label: 'Shades' },
       { id: 'appliances', label: 'Appliances' },
       { id: 'furniture', label: 'Furniture' },
       { id: 'pets', label: 'Pets' },
@@ -597,7 +857,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
     return (
       <ModalShell
         title="Dream Mart Shop & Boutique"
-        subtitle="Purchased furniture, pets & dresses appear in your 3D house and Bedroom Daraz!"
+        subtitle="Purchased dresses, shoes, shades, pets & furniture appear in your 3D world!"
         money={gameState.money}
         onClose={onClose}
       >
@@ -628,7 +888,10 @@ export const GameModals: React.FC<GameModalsProps> = ({
             const stockCount = item.consumable
               ? gameState.groceries[item.id as GroceryId] ?? 0
               : 0;
-            const isDress = item.category === 'dresses';
+            const isWearable =
+              item.category === 'dresses' ||
+              item.category === 'shoes' ||
+              item.category === 'sunglasses';
 
             return (
               <div
@@ -672,7 +935,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
                   {isOwned ? (
                     <>
                       <Check className="w-4 h-4" />
-                      <span>{isDress ? 'In Bedroom Daraz' : 'Placed in House'}</span>
+                      <span>{isWearable ? 'In Bedroom Daraz' : 'Placed in House'}</span>
                     </>
                   ) : levelLocked ? (
                     <>
@@ -685,8 +948,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
                     <span>
                       {item.consumable
                         ? 'Buy Groceries'
-                        : isDress
-                          ? 'Buy & Hang in Daraz'
+                        : isWearable
+                          ? 'Buy & Store in Daraz'
                           : 'Buy & Place'}
                     </span>
                   )}
@@ -1079,7 +1342,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
     );
   }
 
-  // SETTINGS (SOUND · DISPLAY · JOYSTICK · GAME)
+  // SETTINGS (SOUND · DISPLAY · CONTROLS · GAME)
   if (activeModal === 'settings') {
     const soundVol = gameState.settings.soundVolume ?? 0.9;
     const displayQuality = gameState.settings.displayQuality ?? 'high';
@@ -1092,11 +1355,17 @@ export const GameModals: React.FC<GameModalsProps> = ({
     const joystickSensitivity = gameState.settings.joystickSensitivity ?? 1;
     const joystickOpacity = gameState.settings.joystickOpacity ?? 0.9;
     const joystickColor = gameState.settings.joystickColor ?? 'amber';
+    const actionButtonsScale = gameState.settings.actionButtonsScale ?? 1;
+    const actionButtonsOffsetY = gameState.settings.actionButtonsOffsetY ?? 0;
+    const actionButtonsOpacity = gameState.settings.actionButtonsOpacity ?? 1;
+    const shortcutsVisible = gameState.settings.shortcutsVisible ?? true;
+    const shortcutsScale = gameState.settings.shortcutsScale ?? 1;
+    const drivePedalsScale = gameState.settings.drivePedalsScale ?? 1;
 
     return (
       <ModalShell
         title="Settings"
-        subtitle="Customize Sound, Display visuals, Joystick layout, and Game controls."
+        subtitle="Customize Sound, HD Display, All On-Screen Buttons, and Game controls."
         money={gameState.money}
         onClose={onClose}
       >
@@ -1106,7 +1375,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
               [
                 { id: 'sound', label: 'Sound', icon: Volume2 },
                 { id: 'display', label: 'Display', icon: Monitor },
-                { id: 'joystick', label: 'Joystick', icon: Gamepad2 },
+                { id: 'controls', label: 'Controls', icon: Gamepad2 },
                 { id: 'game', label: 'Game', icon: Sliders },
               ] as const
             ).map((tab) => {
@@ -1320,14 +1589,36 @@ export const GameModals: React.FC<GameModalsProps> = ({
             </div>
           )}
 
-          {settingsTab === 'joystick' && (
+          {settingsTab === 'controls' && (
             <div className="space-y-3">
+              {/* Direct Launch Button for Live Full-Screen 3D Game HUD Customizer */}
+              <div className="p-4 rounded-2xl border-2 border-orange-300 bg-gradient-to-r from-orange-50 to-amber-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="font-display font-bold text-sm text-slate-900">
+                    Customize All Buttons on Live Game Screen
+                  </div>
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    Opens the real 3D game screen so you can drag &amp; resize Joystick, Action, Jump, GAS, BREK, Shortcuts &amp; Camera anywhere!
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    sound.playTap();
+                    onOpenHudCustomizer();
+                  }}
+                  className="px-4 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-display font-bold text-xs shadow-md active:scale-95 transition flex items-center justify-center gap-2 shrink-0 whitespace-nowrap min-h-[44px]"
+                >
+                  <Move className="w-4 h-4" />
+                  <span>Customize on Game Screen</span>
+                </button>
+              </div>
+
               <div className="p-3.5 sm:p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <div className="font-bold text-sm text-slate-900">Live Position Preview</div>
+                    <div className="font-bold text-sm text-slate-900">Quick Controls Preview</div>
                     <div className="text-xs text-slate-500">
-                      Drag inside the box or use sliders below to place your joystick
+                      Or use sliders below &amp; tap Reset All anytime
                     </div>
                   </div>
                   <button
@@ -1342,11 +1633,18 @@ export const GameModals: React.FC<GameModalsProps> = ({
                         joystickOpacity: 0.9,
                         joystickColor: 'amber',
                         joystickCustomized: true,
+                        actionButtonsScale: 1,
+                        actionButtonsOffsetY: 0,
+                        actionButtonsOpacity: 1,
+                        shortcutsVisible: true,
+                        shortcutsScale: 1,
+                        drivePedalsScale: 1,
+                        hudLayout: undefined,
                       });
                     }}
                     className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-bold text-slate-700 shrink-0 whitespace-nowrap"
                   >
-                    Reset Default
+                    Reset All
                   </button>
                 </div>
 
@@ -1357,6 +1655,10 @@ export const GameModals: React.FC<GameModalsProps> = ({
                   scale={joystickScale}
                   opacity={joystickOpacity}
                   color={joystickColor}
+                  actionScale={actionButtonsScale}
+                  actionOffsetY={actionButtonsOffsetY}
+                  actionOpacity={actionButtonsOpacity}
+                  shortcutsVisible={shortcutsVisible}
                   onDragPosition={(nextX, nextY) =>
                     onUpdateSettings({
                       joystickOffsetX: nextX,
@@ -1600,6 +1902,179 @@ export const GameModals: React.FC<GameModalsProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Action, Jump, Quick Shortcuts & Drive Pedals Customization */}
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
+                <div className="font-bold text-sm text-slate-900">
+                  Action, Jump &amp; Driving Buttons
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-800">Action &amp; Jump Size</span>
+                    <span className="font-mono-num font-bold text-orange-600">
+                      {Math.round(actionButtonsScale * 100)}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {(
+                      [
+                        { val: 0.8, label: 'Small' },
+                        { val: 0.9, label: 'Compact' },
+                        { val: 1.0, label: 'Normal' },
+                        { val: 1.15, label: 'Large' },
+                        { val: 1.3, label: 'XL' },
+                      ] as const
+                    ).map((preset) => (
+                      <button
+                        key={preset.val}
+                        onClick={() => {
+                          sound.playTap();
+                          onUpdateSettings({ actionButtonsScale: preset.val });
+                        }}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                          Math.abs(actionButtonsScale - preset.val) < 0.05
+                            ? 'bg-orange-500 text-white'
+                            : 'bg-white border border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 pt-2 border-t border-slate-200">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-800">Action Buttons Height (Mathi / Tala)</span>
+                    <span className="font-mono-num font-bold text-orange-600">
+                      +{actionButtonsOffsetY}px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={96}
+                    step={8}
+                    value={actionButtonsOffsetY}
+                    onChange={(e) =>
+                      onUpdateSettings({ actionButtonsOffsetY: Number(e.target.value) })
+                    }
+                    className="w-full accent-orange-500 cursor-pointer"
+                  />
+                </div>
+
+                <div className="space-y-1 pt-2 border-t border-slate-200">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-800">Action Buttons Transparency</span>
+                    <span className="font-mono-num font-bold text-orange-600">
+                      {Math.round(actionButtonsOpacity * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={1.0}
+                    step={0.05}
+                    value={actionButtonsOpacity}
+                    onChange={(e) =>
+                      onUpdateSettings({ actionButtonsOpacity: Number(e.target.value) })
+                    }
+                    className="w-full accent-orange-500 cursor-pointer"
+                  />
+                </div>
+
+                <div className="space-y-1.5 pt-2 border-t border-slate-200">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-800">Driving Pedals (GAS / BREK) Size</span>
+                    <span className="font-mono-num font-bold text-orange-600">
+                      {Math.round(drivePedalsScale * 100)}%
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { val: 0.85, label: 'Small' },
+                        { val: 1.0, label: 'Normal' },
+                        { val: 1.15, label: 'Large' },
+                        { val: 1.3, label: 'XL' },
+                      ] as const
+                    ).map((p) => (
+                      <button
+                        key={p.val}
+                        onClick={() => {
+                          sound.playTap();
+                          onUpdateSettings({ drivePedalsScale: p.val });
+                        }}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                          Math.abs(drivePedalsScale - p.val) < 0.06
+                            ? 'bg-orange-500 text-white'
+                            : 'bg-white border border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                  <div>
+                    <div className="text-xs font-bold text-slate-800">Bottom Shortcut Buttons</div>
+                    <div className="text-[11px] text-slate-500">Shop, House, AI Talk, Neighbors, Office</div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => {
+                        sound.playTap();
+                        onUpdateSettings({ shortcutsVisible: !shortcutsVisible });
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${
+                        shortcutsVisible
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {shortcutsVisible ? 'Visible' : 'Hidden'}
+                    </button>
+                  </div>
+                </div>
+
+                {shortcutsVisible && (
+                  <div className="space-y-1 pt-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-slate-800">Shortcut Bar Size</span>
+                      <span className="font-mono-num font-bold text-orange-600">
+                        {Math.round(shortcutsScale * 100)}%
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { val: 0.85, label: 'Compact' },
+                          { val: 1.0, label: 'Normal' },
+                          { val: 1.15, label: 'Large' },
+                        ] as const
+                      ).map((p) => (
+                        <button
+                          key={p.val}
+                          onClick={() => {
+                            sound.playTap();
+                            onUpdateSettings({ shortcutsScale: p.val });
+                          }}
+                          className={`py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                            Math.abs(shortcutsScale - p.val) < 0.06
+                              ? 'bg-orange-500 text-white'
+                              : 'bg-white border border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -1653,19 +2128,19 @@ export const GameModals: React.FC<GameModalsProps> = ({
                 />
               </div>
 
-              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+              <div className="p-4 rounded-2xl border border-orange-200 bg-orange-50/70 flex items-center justify-between gap-3">
                 <div>
-                  <div className="font-bold text-sm text-slate-900">Joystick Position &amp; Size</div>
-                  <div className="text-xs text-slate-500">
-                    Drag position, height, size, color &amp; opacity
+                  <div className="font-bold text-sm text-slate-900">All HUD Buttons &amp; Joystick</div>
+                  <div className="text-xs text-slate-600">
+                    Open live game display to drag &amp; resize every button
                   </div>
                 </div>
                 <button
                   onClick={() => {
                     sound.playTap();
-                    setSettingsTab('joystick');
+                    onOpenHudCustomizer();
                   }}
-                  className="px-3 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold whitespace-nowrap"
+                  className="px-3.5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold whitespace-nowrap shadow-sm min-h-[42px]"
                 >
                   Customize
                 </button>

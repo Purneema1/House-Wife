@@ -6,6 +6,8 @@ import {
   OutfitId,
   ShopItemDef,
   ShopItemId,
+  ShoesId,
+  SunglassesId,
   TaskDef,
   WeeklyChallenge,
 } from './types';
@@ -74,6 +76,96 @@ export const DRESS_CATALOG: DressDef[] = [
     accentHex: '#e0f2fe',
     shopItemId: 'better_clothes',
     description: 'Shimmering sky-sapphire silk luxury dress from the Designer Collection.',
+  },
+];
+
+export interface ShoesDef {
+  id: ShoesId;
+  name: string;
+  swatchHex: string;
+  shopItemId?: ShopItemId;
+  description: string;
+}
+
+export const SHOES_CATALOG: ShoesDef[] = [
+  {
+    id: 'barefoot',
+    name: 'Home Barefoot / Natural',
+    swatchHex: '#f8d0b4',
+    description: 'Light comfortable home style indoors and in the garden.',
+  },
+  {
+    id: 'shoes_sneakers',
+    name: 'White Sport Sneakers',
+    swatchHex: '#f8fafc',
+    shopItemId: 'shoes_sneakers',
+    description: 'Cushioned white-and-coral running sneakers for long walks.',
+  },
+  {
+    id: 'shoes_sandals',
+    name: 'Golden Summer Sandals',
+    swatchHex: '#fbbf24',
+    shopItemId: 'shoes_sandals',
+    description: 'Strappy golden flat sandals ideal for shopping & neighborhood visits.',
+  },
+  {
+    id: 'shoes_heels',
+    name: 'Ruby Party Heels',
+    swatchHex: '#e11d48',
+    shopItemId: 'shoes_heels',
+    description: 'Chic crimson block heels with ankle strap for evening outings.',
+  },
+  {
+    id: 'shoes_boots',
+    name: 'Himalayan Leather Boots',
+    swatchHex: '#7c2d12',
+    shopItemId: 'shoes_boots',
+    description: 'Stylish tan leather ankle boots built for exploring mountain paths.',
+  },
+];
+
+export interface SunglassesDef {
+  id: SunglassesId;
+  name: string;
+  swatchHex: string;
+  shopItemId?: ShopItemId;
+  description: string;
+}
+
+export const SUNGLASSES_CATALOG: SunglassesDef[] = [
+  {
+    id: 'none',
+    name: 'No Sunglasses',
+    swatchHex: '#e2e8f0',
+    description: 'Natural bare-face look showing Purnima’s sparkling amber eyes.',
+  },
+  {
+    id: 'shades_aviator',
+    name: 'Gold Aviator Shades',
+    swatchHex: '#d97706',
+    shopItemId: 'shades_aviator',
+    description: 'Classic gold metal aviators with cool smoky gradient lenses.',
+  },
+  {
+    id: 'shades_rose',
+    name: 'Rose Cat-Eye Shades',
+    swatchHex: '#f43f5e',
+    shopItemId: 'shades_rose',
+    description: 'Glamorous rose-tinted cat-eye frames for sunny TikTok reels.',
+  },
+  {
+    id: 'shades_wayfarer',
+    name: 'Classic Noir Wayfarer',
+    swatchHex: '#0f172a',
+    shopItemId: 'shades_wayfarer',
+    description: 'Sleek matte-black street shades with crisp dark UV lenses.',
+  },
+  {
+    id: 'shades_sport',
+    name: 'Sky Mirror Cruiser Shades',
+    swatchHex: '#0284c7',
+    shopItemId: 'shades_sport',
+    description: 'Reflective ocean-blue shield sunglasses for highway driving.',
   },
 ];
 
@@ -605,6 +697,74 @@ export const SHOP_CATALOG: ShopItemDef[] = [
     description: 'Lustrous emerald-green silk gown stored neatly in your daraz.',
   },
 
+  // Shoes Collection
+  {
+    id: 'shoes_sneakers',
+    name: 'White Sport Sneakers',
+    category: 'shoes',
+    price: 42,
+    roomLabel: 'Bedroom Daraz',
+    description: 'Lightweight cushioned sneakers for brisk neighborhood walks.',
+  },
+  {
+    id: 'shoes_sandals',
+    name: 'Golden Summer Sandals',
+    category: 'shoes',
+    price: 38,
+    roomLabel: 'Bedroom Daraz',
+    description: 'Breezy golden strapped sandals with soft soles.',
+  },
+  {
+    id: 'shoes_heels',
+    name: 'Ruby Party Heels',
+    category: 'shoes',
+    price: 68,
+    roomLabel: 'Bedroom Daraz',
+    description: 'Elegant crimson party heels stored in your Bedroom Daraz.',
+  },
+  {
+    id: 'shoes_boots',
+    name: 'Himalayan Leather Boots',
+    category: 'shoes',
+    price: 85,
+    roomLabel: 'Bedroom Daraz',
+    description: 'Warm stylish ankle boots ready for exploring across the river.',
+  },
+
+  // Sunglasses Collection
+  {
+    id: 'shades_aviator',
+    name: 'Gold Aviator Shades',
+    category: 'sunglasses',
+    price: 45,
+    roomLabel: 'Bedroom Daraz',
+    description: 'Golden rimmed aviators with cool smoky UV lenses.',
+  },
+  {
+    id: 'shades_rose',
+    name: 'Rose Cat-Eye Shades',
+    category: 'sunglasses',
+    price: 54,
+    roomLabel: 'Bedroom Daraz',
+    description: 'Chic rose-pink cat-eye sunglasses for sunny garden walks.',
+  },
+  {
+    id: 'shades_wayfarer',
+    name: 'Classic Noir Wayfarer',
+    category: 'sunglasses',
+    price: 40,
+    roomLabel: 'Bedroom Daraz',
+    description: 'Iconic matte-black sunglasses for everyday style.',
+  },
+  {
+    id: 'shades_sport',
+    name: 'Sky Mirror Cruiser Shades',
+    category: 'sunglasses',
+    price: 78,
+    roomLabel: 'Bedroom Daraz',
+    description: 'Reflective blue cruiser shades built for highway drives.',
+  },
+
   // Home Appliances
   {
     id: 'refrigerator',
@@ -1109,6 +1269,8 @@ export function createInitialGameState(): GameState {
     },
     ownedItems: [],
     equippedOutfit: 'simple',
+    equippedShoes: 'barefoot',
+    equippedSunglasses: 'none',
     pets: {
       fish: { owned: false, name: 'Nemo & Bubbles', hunger: 80, happiness: 80, cleanliness: 80 },
       cat: { owned: false, name: 'Whiskers', hunger: 80, happiness: 80, cleanliness: 80 },
@@ -1164,6 +1326,21 @@ export function createInitialGameState(): GameState {
       joystickOpacity: 0.9,
       joystickColor: 'amber',
       joystickCustomized: false,
+      actionButtonsScale: 1,
+      actionButtonsOffsetY: 0,
+      actionButtonsOpacity: 0.95,
+      shortcutsVisible: true,
+      shortcutsScale: 1,
+      drivePedalsScale: 1,
+      hudLayout: {
+        joystick: { xPct: 16, yPct: 84, scale: 1, opacity: 0.9, visible: true, freePos: true },
+        interact: { xPct: 84, yPct: 90, scale: 1, opacity: 1, visible: true, freePos: true },
+        jump: { xPct: 58, yPct: 90, scale: 1, opacity: 1, visible: true, freePos: true },
+        gas: { xPct: 86, yPct: 66, scale: 1, opacity: 1, visible: true, freePos: true },
+        brake: { xPct: 64, yPct: 66, scale: 1, opacity: 1, visible: true, freePos: true },
+        shortcuts: { xPct: 64, yPct: 78, scale: 1, opacity: 0.95, visible: true, freePos: true },
+        camera: { xPct: 84, yPct: 26, scale: 1, opacity: 1, visible: true, freePos: false },
+      },
     },
     lastSavedAt: Date.now(),
   };

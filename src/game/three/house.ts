@@ -90,7 +90,7 @@ export interface HouseWorldRefs {
   tiktokSparkles: THREE.Group;
   dirtSpots: THREE.Group[];
   dirtCoords: [number, number][];
-  ceilingFan: THREE.Group;
+  wallFans: { headPivot: THREE.Group; bladesPivot: THREE.Group }[];
   diningFoodStages: THREE.Group[];
   diningSteamGroup: THREE.Group;
   diningJuiceFills: THREE.Mesh[];
@@ -591,20 +591,21 @@ export function buildHouseWorld(
   });
 
   // 1. Expansive Ground Lawn + Road (Split around Khola River Bridge) + Walkway + Driveway
-  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), mats.grassGround);
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(580, 420), mats.grassGround);
   lawn.rotation.x = -Math.PI / 2;
+  lawn.position.set(35, 0, 0);
   lawn.receiveShadow = true;
   root.add(lawn);
 
-  const roadWest = new THREE.Mesh(new THREE.PlaneGeometry(156.5, 5.6), mats.roadAsphalt);
+  const roadWest = new THREE.Mesh(new THREE.PlaneGeometry(256, 5.6), mats.roadAsphalt);
   roadWest.rotation.x = -Math.PI / 2;
-  roadWest.position.set(-41.75, 0.012, 13.8);
+  roadWest.position.set(-92.0, 0.012, 13.8);
   roadWest.receiveShadow = true;
   root.add(roadWest);
 
-  const roadEast = new THREE.Mesh(new THREE.PlaneGeometry(80, 5.6), mats.roadAsphalt);
+  const roadEast = new THREE.Mesh(new THREE.PlaneGeometry(196, 5.6), mats.roadAsphalt);
   roadEast.rotation.x = -Math.PI / 2;
-  roadEast.position.set(88.5, 0.012, 13.8);
+  roadEast.position.set(146.5, 0.012, 13.8);
   roadEast.receiveShadow = true;
   root.add(roadEast);
 
@@ -1260,30 +1261,39 @@ export function buildHouseWorld(
   bedsideRunner.position.set(bedW / 2 + 0.42, 0.015, 0.18);
   bedGroup.add(bedsideRunner);
 
-  const artFrameBed = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.72, 0.055), mats.woodDark);
-  artFrameBed.position.set(0, 1.5, -1.1);
-  bedGroup.add(artFrameBed);
+  // Framed Bedroom Wall Couple Photo mounted cleanly on the solid Bedroom West Wall (facing +X into bedroom)
+  const bedWestWallFaceX = (bounds.minX < -7.21 ? -7.2 : bounds.minX) + 0.135;
+  const bedWallPhotoGroup = new THREE.Group();
+  bedWallPhotoGroup.position.set(bedWestWallFaceX, 1.76, -3.55);
+  bedWallPhotoGroup.rotation.y = Math.PI / 2;
+  const artFrameBed = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.76, 0.055), mats.woodDark);
+  artFrameBed.castShadow = true;
+  bedWallPhotoGroup.add(artFrameBed);
   const artTrimBed = new THREE.Mesh(
-    new THREE.BoxGeometry(0.9, 0.64, 0.06),
+    new THREE.BoxGeometry(0.94, 0.66, 0.062),
     new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.28, metalness: 0.72 })
   );
-  artTrimBed.position.set(0, 1.5, -1.096);
-  bedGroup.add(artTrimBed);
-  const artCanvasBed = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.56), couplePortraitMat);
-  artCanvasBed.position.set(0, 1.5, -1.062);
-  bedGroup.add(artCanvasBed);
+  artTrimBed.position.z = 0.004;
+  bedWallPhotoGroup.add(artTrimBed);
+  const artCanvasBed = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.58), couplePortraitMat);
+  artCanvasBed.position.z = 0.036;
+  bedWallPhotoGroup.add(artCanvasBed);
+  root.add(bedWallPhotoGroup);
 
-  // Tabletop couple photo frame on bedroom nightstand
-  const miniFrameGroup = new THREE.Group();
-  miniFrameGroup.position.set(bedW / 2 + 0.19, 0.57, -0.68);
-  miniFrameGroup.rotation.y = -0.35;
-  miniFrameGroup.rotation.x = -0.14;
-  const miniFrame = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.022), mats.woodDark);
-  miniFrameGroup.add(miniFrame);
-  const miniPhoto = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.11), couplePortraitMat);
-  miniPhoto.position.z = 0.013;
-  miniFrameGroup.add(miniPhoto);
-  bedGroup.add(miniFrameGroup);
+  // Subtle decorative headboard wall photo above bed on solid North Wall (clear of shifted window)
+  const bedNorthPhotoGroup = new THREE.Group();
+  bedNorthPhotoGroup.position.set(-4.72, 1.72, -5.4 + 0.135);
+  const bedNFrame = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.56, 0.045), mats.woodDark);
+  bedNorthPhotoGroup.add(bedNFrame);
+  const bedNTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.48, 0.052),
+    new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.28, metalness: 0.72 })
+  );
+  bedNorthPhotoGroup.add(bedNTrim);
+  const bedNCanvas = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.42), couplePortraitMat);
+  bedNCanvas.position.z = 0.028;
+  bedNorthPhotoGroup.add(bedNCanvas);
+  root.add(bedNorthPhotoGroup);
 
   // Cute Slippers & Nightstand Storybook
   [-0.09, 0.09].forEach((sx) => {
@@ -1918,46 +1928,74 @@ export function buildHouseWorld(
   northRoofTrim.castShadow = true;
   root.add(northRoofTrim);
 
-  // Windows on North Wall + Curtains
-  [-5.2, -0.15, 4.8].forEach((wx) => {
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1, 0.28), mats.woodDark);
+  // Windows on North Wall + Curtains (Bedroom window shifted to -6.32 so bed wall stays solid for wall photo!)
+  [
+    { wx: -6.32, w: 0.96 },
+    { wx: -0.15, w: 1.4 },
+    { wx: 4.8, w: 1.4 },
+  ].forEach(({ wx, w }) => {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w, 1.1, 0.28), mats.woodDark);
     frame.position.set(wx, 1.8, bounds.minZ);
     root.add(frame);
-    const pane = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.9, 0.3), mats.glass);
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(w - 0.18, 0.9, 0.3), mats.glass);
     pane.position.set(wx, 1.8, bounds.minZ);
     root.add(pane);
 
     if (has('curtains') || level >= 3) {
-      [-0.65, 0.65].forEach((cx) => {
-        const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 1.35, 8), mats.fabricCoral);
+      const cOff = w * 0.46;
+      [-cOff, cOff].forEach((cx) => {
+        const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 1.35, 8), mats.fabricCoral);
         drape.position.set(wx + cx, 1.75, bounds.minZ + 0.18);
         root.add(drape);
       });
     }
   });
 
-  // Indoor Ceiling Lights + Warm Dome Fixtures + Floor Pools + Rotating Ceiling Fan (fast 60fps mobile budget)
+  // Wall-Mounted Indoor Lights (Wall Sconces) + Floor Night Pools + Wall-Mounted Oscillating Fans
   const homeLight = new THREE.PointLight(0xffedd5, 1.65, 28, 1.35);
-  homeLight.position.set(0, 2.75, -0.4);
+  homeLight.position.set(0, 2.45, -0.4);
   root.add(homeLight);
   indoorLights.push(homeLight);
 
   const homeBedKitchenLight = new THREE.PointLight(0xffedd5, 1.25, 18, 1.4);
-  homeBedKitchenLight.position.set(-3.2, 2.65, -2.5);
+  homeBedKitchenLight.position.set(-3.2, 2.35, -2.5);
   root.add(homeBedKitchenLight);
   indoorLights.push(homeBedKitchenLight);
 
-  // Indoor Ceiling Dome LED Fixtures across Living Hall, Bedroom, Kitchen & Bathroom
-  [
-    [0.0, 2.94, 0.8],
-    [-5.1, 2.66, -3.0],
-    [4.6, 2.66, -3.0],
-    [-5.1, 2.66, 1.8],
-  ].forEach(([lx, ly, lz]) => {
-    const ledDome = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.06, 12), houseCeilingLedMat);
-    ledDome.position.set(lx, ly, lz);
-    root.add(ledDome);
+  const sconceMetalMat = new THREE.MeshStandardMaterial({
+    color: 0xd97706,
+    roughness: 0.28,
+    metalness: 0.78,
   });
+  const addWallSconce = (wx: number, wy: number, wz: number, yaw: number) => {
+    const sconce = new THREE.Group();
+    sconce.position.set(wx, wy, wz);
+    sconce.rotation.y = yaw;
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 12), mats.woodDark);
+    plate.rotation.x = Math.PI / 2;
+    sconce.add(plate);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.18, 8), sconceMetalMat);
+    arm.rotation.x = Math.PI / 2;
+    arm.position.set(0, 0.02, 0.09);
+    sconce.add(arm);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.05, 10), sconceMetalMat);
+    collar.position.set(0, 0.05, 0.16);
+    sconce.add(collar);
+    const globe = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), houseCeilingLedMat);
+    globe.scale.set(1.0, 1.15, 1.0);
+    globe.position.set(0, 0.14, 0.16);
+    sconce.add(globe);
+    root.add(sconce);
+  };
+
+  // Mount Wall Sconces cleanly onto Living Hall, Bedroom, Kitchen & Bathroom interior walls!
+  const bedWestWallX = bounds.minX < -7.21 ? -7.2 : bounds.minX;
+  const kitchenEastWallX = bounds.maxX > 6.81 ? 6.8 : bounds.maxX;
+  addWallSconce(-2.45, 2.15, bounds.minZ + 0.13, 0);          // Living Hall North Wall
+  addWallSconce(bounds.maxX - 0.13, 2.15, 1.65, -Math.PI / 2); // Living Hall / Dining East Wall
+  addWallSconce(bedWestWallX + 0.11, 2.14, -4.65, Math.PI / 2); // Bedroom West Wall
+  addWallSconce(kitchenEastWallX - 0.11, 2.14, -2.95, -Math.PI / 2); // Kitchen East Wall
+  addWallSconce(-5.2, 2.14, -0.48, 0);                        // Bathroom North Wall
 
   // Warm Indoor & Porch Night Floor Glow Pools (visible & additive only at night/dusk)
   [
@@ -1982,17 +2020,78 @@ export function buildHouseWorld(
     nightPoolMeshes.push(pMesh);
   });
 
-  const ceilingFan = new THREE.Group();
-  ceilingFan.position.set(-0.15, 2.85, -1.95);
-  const fanHub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.14, 12), mats.chrome);
-  ceilingFan.add(fanHub);
-  for (let b = 0; b < 4; b++) {
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.02, 0.16), mats.woodLight);
-    blade.position.set(Math.cos((b * Math.PI) / 2) * 0.48, 0, Math.sin((b * Math.PI) / 2) * 0.48);
-    blade.rotation.y = -(b * Math.PI) / 2;
-    ceilingFan.add(blade);
-  }
-  root.add(ceilingFan);
+  // Wall-Mounted Oscillating Electric Fans (Living Hall North Wall + Bedroom West Wall)
+  const fanHousingMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+  const fanBladeMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    roughness: 0.28,
+    metalness: 0.12,
+  });
+  const wallFans: { headPivot: THREE.Group; bladesPivot: THREE.Group }[] = [];
+  const addWallMountedFan = (fx: number, fy: number, fz: number, yaw: number) => {
+    const wallFan = new THREE.Group();
+    wallFan.position.set(fx, fy, fz);
+    wallFan.rotation.y = yaw;
+
+    // Wall bracket backplate + angled arm
+    const backPlate = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.26, 0.045), mats.woodDark);
+    wallFan.add(backPlate);
+    const neckJoint = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.22, 10), mats.chrome);
+    neckJoint.rotation.x = Math.PI / 2 - 0.28;
+    neckJoint.position.set(0, -0.02, 0.11);
+    wallFan.add(neckJoint);
+
+    // Oscillating Head Pivot
+    const headPivot = new THREE.Group();
+    headPivot.position.set(0, -0.05, 0.22);
+    headPivot.rotation.x = 0.22; // Slight natural downward tilt into room
+
+    const motorShell = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.1, 0.22, 12), fanHousingMat);
+    motorShell.rotation.x = Math.PI / 2;
+    headPivot.add(motorShell);
+
+    // Outer Safety Guard Ring + Spokes
+    const guardRim = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.015, 8, 22), mats.chrome);
+    guardRim.position.z = 0.13;
+    headPivot.add(guardRim);
+    const backGuard = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.008, 6, 18), mats.chrome);
+    backGuard.position.z = 0.1;
+    headPivot.add(backGuard);
+    for (let s = 0; s < 4; s++) {
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.012, 0.01), mats.chrome);
+      spoke.position.z = 0.145;
+      spoke.rotation.z = (s * Math.PI) / 4;
+      headPivot.add(spoke);
+    }
+    const frontBadge = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.025, 12), mats.chrome);
+    frontBadge.rotation.x = Math.PI / 2;
+    frontBadge.position.z = 0.15;
+    headPivot.add(frontBadge);
+
+    // Spinning Blades Hub inside safety cage
+    const bladesPivot = new THREE.Group();
+    bladesPivot.position.z = 0.125;
+    const spinner = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.05, 10), fanHousingMat);
+    spinner.rotation.x = Math.PI / 2;
+    bladesPivot.add(spinner);
+    for (let b = 0; b < 3; b++) {
+      const bladeWrap = new THREE.Group();
+      bladeWrap.rotation.z = (b * Math.PI * 2) / 3;
+      const bladeMesh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.24, 0.014), fanBladeMat);
+      bladeMesh.position.y = 0.15;
+      bladeMesh.rotation.y = 0.34;
+      bladeWrap.add(bladeMesh);
+      bladesPivot.add(bladeWrap);
+    }
+    headPivot.add(bladesPivot);
+
+    wallFan.add(headPivot);
+    root.add(wallFan);
+    wallFans.push({ headPivot, bladesPivot });
+  };
+
+  addWallMountedFan(2.18, 2.18, bounds.minZ + 0.13, 0);          // Living Hall Wall Fan (above bookshelf, North wall)
+  addWallMountedFan(bedWestWallX + 0.11, 2.16, -2.05, Math.PI / 2); // Bedroom Wall Fan (West wall)
 
   // 7. REAL 3D WASHING MACHINE & LAUNDRY FOLDING STATION (South-West Living Hall Nook, clear of doorways)
   const laundryGroup = new THREE.Group();
@@ -3169,11 +3268,16 @@ export function buildHouseWorld(
     });
   });
 
-  // Front paved sidewalk linking Neighbor Houses <-> Dream Mart Shop <-> House Walkway <-> Office Lot
-  const frontSidewalk = new THREE.Mesh(new THREE.BoxGeometry(94.0, 0.042, 1.35), walkwayMat);
-  frontSidewalk.position.set(0.0, 0.021, 10.65);
+  // Front paved sidewalk linking West Forest <-> West Village <-> House <-> Office <-> River & East Surya Jungle
+  const frontSidewalk = new THREE.Mesh(new THREE.BoxGeometry(186.0, 0.042, 1.35), walkwayMat);
+  frontSidewalk.position.set(-57.0, 0.021, 10.65);
   frontSidewalk.receiveShadow = true;
   root.add(frontSidewalk);
+
+  const frontSidewalkEast = new THREE.Mesh(new THREE.BoxGeometry(102.0, 0.042, 1.35), walkwayMat);
+  frontSidewalkEast.position.set(100.0, 0.021, 10.65);
+  frontSidewalkEast.receiveShadow = true;
+  root.add(frontSidewalkEast);
 
   // 12. REALISTIC 3D NEIGHBORHOOD SHOP ("DREAM MART") RIGHT BESIDE HOUSE (x: -15.6, z: 4.6)
   const shopGroup = new THREE.Group();
@@ -4581,7 +4685,7 @@ export function buildHouseWorld(
     tiktokSparkles,
     dirtSpots,
     dirtCoords,
-    ceilingFan,
+    wallFans,
     diningFoodStages,
     diningSteamGroup,
     diningJuiceFills,

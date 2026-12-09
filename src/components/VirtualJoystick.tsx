@@ -10,6 +10,8 @@ interface VirtualJoystickProps {
   offsetX?: number;
   opacity?: number;
   color?: JoystickColorTheme;
+  freePositioned?: boolean;
+  disabled?: boolean;
 }
 
 function getBaseSizeClasses(scale: number): { outer: string; knob: string; dot: string } {
@@ -147,14 +149,16 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
   offsetX = 12,
   opacity = 0.9,
   color = 'amber',
+  freePositioned = false,
+  disabled = false,
 }) => {
   const baseRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
   const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
   const sizeCls = getBaseSizeClasses(scale);
-  const offsetYCls = getBottomOffsetClass(offsetY);
-  const offsetXCls = getHorizontalOffsetClass(offsetX, side);
-  const opacityCls = getOpacityClass(opacity);
+  const offsetYCls = freePositioned ? '' : getBottomOffsetClass(offsetY);
+  const offsetXCls = freePositioned ? '' : getHorizontalOffsetClass(offsetX, side);
+  const opacityCls = freePositioned ? '' : getOpacityClass(opacity);
   const theme = COLOR_STYLES[color] ?? COLOR_STYLES.amber;
 
   const updateStick = (clientX: number, clientY: number) => {
@@ -191,6 +195,7 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
       role="application"
       aria-label="Movement Joystick"
       onPointerDown={(e) => {
+        if (disabled) return;
         e.stopPropagation();
         if (pointerIdRef.current !== null) return;
         pointerIdRef.current = e.pointerId;
@@ -198,17 +203,17 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
         updateStick(e.clientX, e.clientY);
       }}
       onPointerMove={(e) => {
-        if (e.pointerId !== pointerIdRef.current) return;
+        if (disabled || e.pointerId !== pointerIdRef.current) return;
         e.stopPropagation();
         updateStick(e.clientX, e.clientY);
       }}
       onPointerUp={(e) => {
-        if (e.pointerId !== pointerIdRef.current) return;
+        if (disabled || e.pointerId !== pointerIdRef.current) return;
         e.stopPropagation();
         resetStick();
       }}
       onPointerCancel={(e) => {
-        if (e.pointerId !== pointerIdRef.current) return;
+        if (disabled || e.pointerId !== pointerIdRef.current) return;
         resetStick();
       }}
       className={`relative ${sizeCls.outer} ${offsetYCls} ${offsetXCls} ${opacityCls} ${theme.ring} rounded-full border-2 flex items-center justify-center touch-none select-none shadow-xl transition-[width,height,margin,opacity] duration-150`}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { OutfitId, ShopItemId } from '../game/types';
+import { OutfitId, ShoesId, ShopItemId, SunglassesId } from '../game/types';
 
 interface DressIllustrationProps {
   mainColor: string;
@@ -54,6 +54,167 @@ export const OutfitPhoto: React.FC<{ outfitId: OutfitId; className?: string }> =
   return (
     <div className={`overflow-hidden rounded-xl border border-slate-200/80 ${className}`}>
       <DressIllustration mainColor={p.main} accentColor={p.accent} trimColor={p.trim} />
+    </div>
+  );
+};
+
+const ShoeIllustration: React.FC<{
+  mainColor: string;
+  soleColor: string;
+  bg: string;
+  kind: 'sneakers' | 'sandals' | 'heels' | 'boots';
+}> = ({ mainColor, soleColor, bg, kind }) => (
+  <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+    <rect width="120" height="96" rx="10" fill={bg} />
+    <ellipse cx="60" cy="78" rx="38" ry="5" fill="#0f172a" opacity="0.12" />
+    {kind === 'heels' ? (
+      <g>
+        <path
+          d="M28 38 L42 38 L66 64 L92 67 Q97 72 91 75 L58 75 L40 52 L34 75 L28 75 Z"
+          fill={mainColor}
+          stroke="#0f172a"
+          strokeOpacity="0.18"
+          strokeWidth="1.4"
+        />
+        <rect x="28" y="73" width="6" height="4" fill={soleColor} />
+        <path d="M59 73 L92 73" stroke={soleColor} strokeWidth="2.5" strokeLinecap="round" />
+        <circle cx="80" cy="63" r="3" fill="#fde047" />
+      </g>
+    ) : kind === 'sandals' ? (
+      <g>
+        <rect x="24" y="65" width="72" height="8" rx="4" fill={soleColor} />
+        <path d="M36 65 Q48 45 64 65" fill="none" stroke={mainColor} strokeWidth="6" strokeLinecap="round" />
+        <path d="M58 65 Q74 48 86 65" fill="none" stroke={mainColor} strokeWidth="5.5" strokeLinecap="round" />
+        <circle cx="52" cy="54" r="3.5" fill="#fde047" />
+      </g>
+    ) : kind === 'boots' ? (
+      <g>
+        <path
+          d="M34 22 L60 22 L62 52 L88 58 Q94 64 90 72 L30 72 L32 24 Z"
+          fill={mainColor}
+          stroke="#0f172a"
+          strokeOpacity="0.2"
+          strokeWidth="1.5"
+        />
+        <rect x="29" y="68" width="63" height="7" rx="3" fill={soleColor} />
+        <line x1="40" y1="34" x2="54" y2="34" stroke="#f8fafc" strokeWidth="2" strokeLinecap="round" />
+        <line x1="40" y1="44" x2="54" y2="44" stroke="#f8fafc" strokeWidth="2" strokeLinecap="round" />
+      </g>
+    ) : (
+      <g>
+        <path
+          d="M28 40 L48 36 L66 52 L90 56 Q96 62 92 70 L28 70 Z"
+          fill={mainColor}
+          stroke="#0f172a"
+          strokeOpacity="0.18"
+          strokeWidth="1.5"
+        />
+        <rect x="27" y="66" width="66" height="8" rx="4" fill={soleColor} />
+        <line x1="56" y1="45" x2="64" y2="42" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" />
+        <line x1="62" y1="50" x2="70" y2="47" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M36 52 L54 58" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" opacity="0.9" />
+      </g>
+    )}
+  </svg>
+);
+
+const SunglassesIllustration: React.FC<{
+  frameColor: string;
+  lensColor: string;
+  bg: string;
+  shape: 'aviator' | 'rose' | 'wayfarer' | 'sport';
+}> = ({ frameColor, lensColor, bg, shape }) => (
+  <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+    <rect width="120" height="96" rx="10" fill={bg} />
+    <ellipse cx="60" cy="77" rx="38" ry="5" fill="#0f172a" opacity="0.1" />
+    <line x1="16" y1="42" x2="26" y2="42" stroke={frameColor} strokeWidth="3.5" strokeLinecap="round" />
+    <line x1="94" y1="42" x2="104" y2="42" stroke={frameColor} strokeWidth="3.5" strokeLinecap="round" />
+    <path d="M52 40 Q60 36 68 40" fill="none" stroke={frameColor} strokeWidth="3" />
+    {shape === 'rose' ? (
+      <>
+        <ellipse cx="38" cy="48" rx="16" ry="13" fill={lensColor} stroke={frameColor} strokeWidth="3" />
+        <ellipse cx="82" cy="48" rx="16" ry="13" fill={lensColor} stroke={frameColor} strokeWidth="3" />
+      </>
+    ) : shape === 'sport' ? (
+      <>
+        <polygon points="22,38 54,40 50,58 26,56" fill={lensColor} stroke={frameColor} strokeWidth="3" />
+        <polygon points="66,40 98,38 94,56 70,58" fill={lensColor} stroke={frameColor} strokeWidth="3" />
+      </>
+    ) : shape === 'wayfarer' ? (
+      <>
+        <rect x="22" y="36" width="32" height="23" rx="6" fill={lensColor} stroke={frameColor} strokeWidth="3.5" />
+        <rect x="66" y="36" width="32" height="23" rx="6" fill={lensColor} stroke={frameColor} strokeWidth="3.5" />
+      </>
+    ) : (
+      <>
+        <path d="M23 36 Q38 34 54 39 Q52 60 37 61 Q23 59 23 36 Z" fill={lensColor} stroke={frameColor} strokeWidth="2.8" />
+        <path d="M66 39 Q82 34 97 36 Q97 59 83 61 Q68 60 66 39 Z" fill={lensColor} stroke={frameColor} strokeWidth="2.8" />
+      </>
+    )}
+    <line x1="29" y1="42" x2="38" y2="53" stroke="#ffffff" strokeWidth="2.5" strokeOpacity="0.45" strokeLinecap="round" />
+    <line x1="73" y1="42" x2="82" y2="53" stroke="#ffffff" strokeWidth="2.5" strokeOpacity="0.45" strokeLinecap="round" />
+  </svg>
+);
+
+export const ShoePhoto: React.FC<{ shoesId: ShoesId; className?: string }> = ({
+  shoesId,
+  className = 'w-full h-24',
+}) => {
+  const map: Record<
+    Exclude<ShoesId, 'barefoot'>,
+    { mainColor: string; soleColor: string; bg: string; kind: 'sneakers' | 'sandals' | 'heels' | 'boots' }
+  > = {
+    shoes_sneakers: { mainColor: '#ffffff', soleColor: '#fb7185', bg: '#fff1f2', kind: 'sneakers' },
+    shoes_sandals: { mainColor: '#d97706', soleColor: '#facc15', bg: '#fffbeb', kind: 'sandals' },
+    shoes_heels: { mainColor: '#e11d48', soleColor: '#1e293b', bg: '#ffe4e6', kind: 'heels' },
+    shoes_boots: { mainColor: '#7c2d12', soleColor: '#1e293b', bg: '#fef3c7', kind: 'boots' },
+  };
+  const cfg = shoesId === 'barefoot' ? map.shoes_sandals : map[shoesId];
+  return (
+    <div className={`overflow-hidden rounded-xl border border-slate-200/80 ${className}`}>
+      {shoesId === 'barefoot' ? (
+        <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+          <rect width="120" height="96" rx="10" fill="#fef2f2" />
+          <ellipse cx="47" cy="54" rx="11" ry="20" fill="#f3c5a2" />
+          <ellipse cx="73" cy="54" rx="11" ry="20" fill="#f3c5a2" />
+          <circle cx="42" cy="30" r="3" fill="#f3c5a2" />
+          <circle cx="48" cy="29" r="3" fill="#f3c5a2" />
+          <circle cx="53" cy="31" r="2.6" fill="#f3c5a2" />
+          <circle cx="67" cy="31" r="2.6" fill="#f3c5a2" />
+          <circle cx="72" cy="29" r="3" fill="#f3c5a2" />
+          <circle cx="78" cy="30" r="3" fill="#f3c5a2" />
+        </svg>
+      ) : (
+        <ShoeIllustration {...cfg} />
+      )}
+    </div>
+  );
+};
+
+export const SunglassesPhoto: React.FC<{ shadesId: SunglassesId; className?: string }> = ({
+  shadesId,
+  className = 'w-full h-24',
+}) => {
+  const map: Record<
+    Exclude<SunglassesId, 'none'>,
+    { frameColor: string; lensColor: string; bg: string; shape: 'aviator' | 'rose' | 'wayfarer' | 'sport' }
+  > = {
+    shades_aviator: { frameColor: '#eab308', lensColor: '#1e293b', bg: '#fefce8', shape: 'aviator' },
+    shades_rose: { frameColor: '#be185d', lensColor: '#f43f5e', bg: '#fff1f2', shape: 'rose' },
+    shades_wayfarer: { frameColor: '#0f172a', lensColor: '#1e293b', bg: '#f1f5f9', shape: 'wayfarer' },
+    shades_sport: { frameColor: '#0284c7', lensColor: '#38bdf8', bg: '#eff6ff', shape: 'sport' },
+  };
+  return (
+    <div className={`overflow-hidden rounded-xl border border-slate-200/80 ${className}`}>
+      {shadesId === 'none' ? (
+        <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+          <rect width="120" height="96" rx="10" fill="#f8fafc" />
+          <circle cx="60" cy="48" r="22" fill="none" stroke="#94a3b8" strokeWidth="3" strokeDasharray="5 4" />
+          <line x1="44" y1="32" x2="76" y2="64" stroke="#94a3b8" strokeWidth="3" strokeLinecap="round" />
+        </svg>
+      ) : (
+        <SunglassesIllustration {...map[shadesId]} />
+      )}
     </div>
   );
 };
@@ -468,6 +629,22 @@ export const ShopItemPhoto: React.FC<{ itemId: ShopItemId; className?: string }>
             <circle cx="86" cy="70" r="5" fill="#cbd5e1" />
           </svg>
         );
+      case 'shoes_sneakers':
+        return <ShoeIllustration mainColor="#ffffff" soleColor="#fb7185" bg="#fff1f2" kind="sneakers" />;
+      case 'shoes_sandals':
+        return <ShoeIllustration mainColor="#d97706" soleColor="#facc15" bg="#fffbeb" kind="sandals" />;
+      case 'shoes_heels':
+        return <ShoeIllustration mainColor="#e11d48" soleColor="#1e293b" bg="#ffe4e6" kind="heels" />;
+      case 'shoes_boots':
+        return <ShoeIllustration mainColor="#7c2d12" soleColor="#1e293b" bg="#fef3c7" kind="boots" />;
+      case 'shades_aviator':
+        return <SunglassesIllustration frameColor="#eab308" lensColor="#1e293b" bg="#fefce8" shape="aviator" />;
+      case 'shades_rose':
+        return <SunglassesIllustration frameColor="#be185d" lensColor="#f43f5e" bg="#fff1f2" shape="rose" />;
+      case 'shades_wayfarer':
+        return <SunglassesIllustration frameColor="#0f172a" lensColor="#1e293b" bg="#f1f5f9" shape="wayfarer" />;
+      case 'shades_sport':
+        return <SunglassesIllustration frameColor="#0284c7" lensColor="#38bdf8" bg="#eff6ff" shape="sport" />;
     }
   };
 

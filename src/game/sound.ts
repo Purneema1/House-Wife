@@ -8,6 +8,10 @@ export interface AmbientAudioState {
   bikeProximity: number; // 0..1
   bikeSpeed: number;
   riverProximity?: number; // 0..1
+  playerDriveActive?: boolean;
+  playerDriveSpeed?: number;
+  playerDriveKind?: 'car' | 'motorbike' | 'scooter' | 'plane' | null;
+  playerTurbo?: boolean;
   isPaused: boolean;
 }
 
@@ -28,10 +32,17 @@ class SoundEngine {
   private rainHighGain: GainNode | null = null;
   private carOsc1: OscillatorNode | null = null;
   private carOsc2: OscillatorNode | null = null;
+  private carFilter: BiquadFilterNode | null = null;
   private carEngineGain: GainNode | null = null;
+  private carTurboOsc: OscillatorNode | null = null;
+  private carTurboGain: GainNode | null = null;
   private carTireGain: GainNode | null = null;
   private bikeOsc: OscillatorNode | null = null;
   private bikeGain: GainNode | null = null;
+  private planeTurbineOsc: OscillatorNode | null = null;
+  private planeWhineOsc: OscillatorNode | null = null;
+  private planeJetFilter: BiquadFilterNode | null = null;
+  private planeJetGain: GainNode | null = null;
   private riverGain: GainNode | null = null;
   private nextRainDropAt = 0;
   private nextThunderAt = 0;
@@ -178,8 +189,21 @@ class SoundEngine {
 
     this.carOsc1 = carOsc1;
     this.carOsc2 = carOsc2;
+    this.carFilter = carFilter;
     this.carEngineGain = carEngineGain;
     this.carTireGain = carTireGain;
+
+    // 2b. Modern Sports / Racing Car Turbo & Intake Whine
+    const carTurboOsc = ctx.createOscillator();
+    carTurboOsc.type = 'sine';
+    carTurboOsc.frequency.value = 540;
+    const carTurboGain = ctx.createGain();
+    carTurboGain.gain.value = 0;
+    carTurboOsc.connect(carTurboGain);
+    carTurboGain.connect(ctx.destination);
+    carTurboOsc.start();
+    this.carTurboOsc = carTurboOsc;
+    this.carTurboGain = carTurboGain;
 
     // 3. Motorbike / Scooter Exhaust Thrum
     const bikeOsc = ctx.createOscillator();
@@ -198,6 +222,39 @@ class SoundEngine {
 
     this.bikeOsc = bikeOsc;
     this.bikeGain = bikeGain;
+
+    // 3b. Jet Airplane Twin-Turbofan Turbine + High-Altitude Air Rush
+    const planeTurbineOsc = ctx.createOscillator();
+    planeTurbineOsc.type = 'sawtooth';
+    planeTurbineOsc.frequency.value = 72;
+    const planeWhineOsc = ctx.createOscillator();
+    planeWhineOsc.type = 'sine';
+    planeWhineOsc.frequency.value = 460;
+    const planeJetSrc = ctx.createBufferSource();
+    planeJetSrc.buffer = pinkBuf;
+    planeJetSrc.loop = true;
+    const planeJetFilter = ctx.createBiquadFilter();
+    planeJetFilter.type = 'bandpass';
+    planeJetFilter.frequency.value = 540;
+    planeJetFilter.Q.value = 0.65;
+    const planeJetGain = ctx.createGain();
+    planeJetGain.gain.value = 0;
+    const planeWhineGain = ctx.createGain();
+    planeWhineGain.gain.value = 0.14;
+    planeTurbineOsc.connect(planeJetFilter);
+    planeWhineOsc.connect(planeWhineGain);
+    planeWhineGain.connect(planeJetGain);
+    planeJetSrc.connect(planeJetFilter);
+    planeJetFilter.connect(planeJetGain);
+    planeJetGain.connect(ctx.destination);
+    planeTurbineOsc.start();
+    planeWhineOsc.start();
+    planeJetSrc.start();
+
+    this.planeTurbineOsc = planeTurbineOsc;
+    this.planeWhineOsc = planeWhineOsc;
+    this.planeJetFilter = planeJetFilter;
+    this.planeJetGain = planeJetGain;
 
     // 4. Mountain River (Khola) Gentle Rushing Water
     const riverSrc = ctx.createBufferSource();
@@ -226,8 +283,10 @@ class SoundEngine {
         this.rainLowGain?.gain.setTargetAtTime(0, now, 0.05);
         this.rainHighGain?.gain.setTargetAtTime(0, now, 0.05);
         this.carEngineGain?.gain.setTargetAtTime(0, now, 0.05);
+        this.carTurboGain?.gain.setTargetAtTime(0, now, 0.05);
         this.carTireGain?.gain.setTargetAtTime(0, now, 0.05);
         this.bikeGain?.gain.setTargetAtTime(0, now, 0.05);
+        this.planeJetGain?.gain.setTargetAtTime(0, now, 0.05);
         this.riverGain?.gain.setTargetAtTime(0, now, 0.05);
       }
       return;
@@ -275,19 +334,89 @@ class SoundEngine {
       }
     }
 
-    // Car traffic pass-by
-    const carLevel = state.carProximity * state.outdoorFactor * master;
-    const carRpmFactor = 0.8 + Math.min(1.1, state.carSpeed / 8.5);
-    this.carOsc1?.frequency.setTargetAtTime(52 * carRpmFactor, now, 0.09);
-    this.carOsc2?.frequency.setTargetAtTime(104 * carRpmFactor, now, 0.09);
-    this.carEngineGain?.gain.setTargetAtTime(carLevel * 0.095, now, 0.08);
-    this.carTireGain?.gain.setTargetAtTime(carLevel * 0.11, now, 0.08);
+    // Modern Racing / Sports Car Exhaust + Multi-Gear RPM + Traffic Pass-by
+    if (state.playerDriveActive && state.playerDriveKind === 'car') {
+      const spd = Math.max(0, state.playerDriveSpeed ?? 0);
+      const gearSpan = 3.4;
+      const gearIdx = Math.min(5, Math.floor(spd / gearSpan));
+      const gearFrac = spd < 0.25 ? 0 : (spd % gearSpan) / gearSpan;
+      const rpm = spd < 0.25 ? 0.18 : 0.34 + gearFrac * 0.54 + gearIdx * 0.045;
+      const freq1 = 62 + rpm * 155;
+      this.carOsc1?.frequency.setTargetAtTime(freq1, now, 0.06);
+      this.carOsc2?.frequency.setTargetAtTime(freq1 * 2.01, now, 0.06);
+      this.carFilter?.frequency.setTargetAtTime(
+        340 + rpm * 1420 + (state.playerTurbo ? 380 : 0),
+        now,
+        0.07
+      );
+      this.carEngineGain?.gain.setTargetAtTime((0.085 + rpm * 0.085) * master, now, 0.06);
+      this.carTireGain?.gain.setTargetAtTime(
+        Math.min(0.14, (spd / 16) * 0.11) * master,
+        now,
+        0.08
+      );
+      this.carTurboOsc?.frequency.setTargetAtTime(
+        560 + rpm * 920 + (state.playerTurbo ? 260 : 0),
+        now,
+        0.07
+      );
+      const turboGain = state.playerTurbo || spd > 8.5 ? (state.playerTurbo ? 0.042 : 0.018) : 0;
+      this.carTurboGain?.gain.setTargetAtTime(turboGain * master, now, 0.08);
+    } else {
+      const carLevel = state.carProximity * state.outdoorFactor * master;
+      const carRpmFactor = 0.85 + Math.min(1.35, state.carSpeed / 7.5);
+      this.carOsc1?.frequency.setTargetAtTime(58 * carRpmFactor, now, 0.09);
+      this.carOsc2?.frequency.setTargetAtTime(116 * carRpmFactor, now, 0.09);
+      this.carFilter?.frequency.setTargetAtTime(280 + carRpmFactor * 360, now, 0.1);
+      this.carEngineGain?.gain.setTargetAtTime(carLevel * 0.105, now, 0.08);
+      this.carTireGain?.gain.setTargetAtTime(carLevel * 0.11, now, 0.08);
+      this.carTurboGain?.gain.setTargetAtTime(0, now, 0.08);
+    }
 
-    // Bike / Scooter exhaust pass-by
-    const bikeLevel = state.bikeProximity * state.outdoorFactor * master;
-    const bikeRpmFactor = 0.85 + Math.min(1.2, state.bikeSpeed / 8.0);
-    this.bikeOsc?.frequency.setTargetAtTime(92 * bikeRpmFactor, now, 0.08);
-    this.bikeGain?.gain.setTargetAtTime(bikeLevel * 0.075, now, 0.08);
+    // Bike / Scooter Exhaust (player sports bike rev or street pass-by)
+    if (
+      state.playerDriveActive &&
+      (state.playerDriveKind === 'motorbike' || state.playerDriveKind === 'scooter')
+    ) {
+      const spd = Math.max(0, state.playerDriveSpeed ?? 0);
+      const bikeBase = state.playerDriveKind === 'motorbike' ? 112 : 92;
+      const bikeRpm = 0.8 + Math.min(1.75, spd / 8.5) + (state.playerTurbo ? 0.25 : 0);
+      this.bikeOsc?.frequency.setTargetAtTime(bikeBase * bikeRpm, now, 0.06);
+      this.bikeGain?.gain.setTargetAtTime((0.065 + Math.min(0.06, spd * 0.004)) * master, now, 0.06);
+    } else {
+      const bikeLevel = state.bikeProximity * state.outdoorFactor * master;
+      const bikeRpmFactor = 0.85 + Math.min(1.2, state.bikeSpeed / 8.0);
+      this.bikeOsc?.frequency.setTargetAtTime(94 * bikeRpmFactor, now, 0.08);
+      this.bikeGain?.gain.setTargetAtTime(bikeLevel * 0.075, now, 0.08);
+    }
+
+    // Twin-Turbofan Jet Airplane Audio
+    if (state.playerDriveActive && state.playerDriveKind === 'plane') {
+      const spd = Math.max(0, state.playerDriveSpeed ?? 0);
+      const thrustNorm = Math.min(1.25, spd / 32);
+      this.planeTurbineOsc?.frequency.setTargetAtTime(
+        68 + thrustNorm * 88 + (state.playerTurbo ? 18 : 0),
+        now,
+        0.09
+      );
+      this.planeWhineOsc?.frequency.setTargetAtTime(
+        460 + thrustNorm * 860 + (state.playerTurbo ? 180 : 0),
+        now,
+        0.1
+      );
+      this.planeJetFilter?.frequency.setTargetAtTime(
+        480 + thrustNorm * 920,
+        now,
+        0.1
+      );
+      this.planeJetGain?.gain.setTargetAtTime(
+        (0.065 + thrustNorm * 0.13 + (state.playerTurbo ? 0.04 : 0)) * master,
+        now,
+        0.09
+      );
+    } else {
+      this.planeJetGain?.gain.setTargetAtTime(0, now, 0.12);
+    }
 
     // Himalayan river flow ambience
     const riverLevel = (state.riverProximity ?? 0) * state.outdoorFactor * master;
@@ -697,13 +826,20 @@ class SoundEngine {
     });
   }
 
-  playCarHorn() {
-    this.playTone(392, 392, 0.22, 'sawtooth', 0.1, 0);
-    this.playTone(493.88, 493.88, 0.22, 'sawtooth', 0.09, 0);
+  playCarHorn(pitchMult = 1) {
+    const f1 = 370 * pitchMult;
+    const f2 = 466.16 * pitchMult;
+    this.playTone(f1, f1, 0.24, 'sawtooth', 0.11, 0);
+    this.playTone(f2, f2, 0.24, 'triangle', 0.12, 0);
   }
 
   playBikeHorn() {
     this.playTone(680, 695, 0.14, 'square', 0.085, 0);
+  }
+
+  playJetTakeoffChime() {
+    this.playTone(587.33, 587.33, 0.16, 'sine', 0.13, 0);
+    this.playTone(783.99, 783.99, 0.24, 'sine', 0.14, 0.14);
   }
 
   playCarCrash() {

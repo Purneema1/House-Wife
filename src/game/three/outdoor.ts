@@ -14,6 +14,7 @@ export interface StreetVehicleRig {
   group: THREE.Group;
   kind: 'car' | 'motorbike' | 'scooter';
   label: string;
+  isSports?: boolean;
   carRig?: CarRig;
   wheels: THREE.Group[];
   headlightMat: THREE.MeshStandardMaterial;
@@ -128,72 +129,187 @@ function createWarmLightPoolTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createRealisticTree(
+let cachedBarkTexture: THREE.CanvasTexture | null = null;
+function getBarkTexture(): THREE.CanvasTexture {
+  if (cachedBarkTexture) return cachedBarkTexture;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#5c341d';
+    ctx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 60; i++) {
+      const x = (i * 19) % 128;
+      const w = 2 + (i % 3);
+      ctx.fillStyle = i % 2 === 0 ? '#3e2110' : '#78472a';
+      ctx.fillRect(x, 0, w, 128);
+    }
+    for (let j = 0; j < 40; j++) {
+      ctx.fillStyle = 'rgba(28, 14, 6, 0.32)';
+      ctx.fillRect((j * 29) % 120, (j * 23) % 120, 4, 14);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 3);
+  cachedBarkTexture = tex;
+  return tex;
+}
+
+export function createRealisticTree(
   scale: number,
   style: 'shade' | 'blossom' | 'fruit',
   foliageHex: number
 ): THREE.Group {
   const tree = new THREE.Group();
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0x6b3e26, roughness: 0.92 });
-  const branchMat = new THREE.MeshStandardMaterial({ color: 0x7c4a2d, roughness: 0.88 });
+  const barkTex = getBarkTexture();
+  const barkMat = new THREE.MeshStandardMaterial({
+    map: barkTex,
+    color: 0x7a4a2b,
+    roughness: 0.94,
+  });
+  const branchMat = new THREE.MeshStandardMaterial({
+    map: barkTex,
+    color: 0x8a5838,
+    roughness: 0.88,
+  });
+  const baseLeafCol = new THREE.Color(foliageHex);
+  const deepLeafCol = baseLeafCol.clone().multiplyScalar(0.72);
+  const brightLeafCol = baseLeafCol.clone().lerp(new THREE.Color(0xa3e635), 0.24);
   const leafMat = new THREE.MeshStandardMaterial({ color: foliageHex, roughness: 0.78 });
+  const deepLeafMat = new THREE.MeshStandardMaterial({ color: deepLeafCol, roughness: 0.84 });
+  const brightLeafMat = new THREE.MeshStandardMaterial({ color: brightLeafCol, roughness: 0.7 });
+  const mossMat = new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.92 });
 
-  // Tapered flared root base & main trunk
-  const rootBase = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 0.45, 9), barkMat);
-  rootBase.position.y = 0.225;
+  // 1. Spreading 5-Root Buttress Flare + Mossy Collar
+  const rootBase = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.4, 0.46, 10), barkMat);
+  rootBase.position.y = 0.23;
   rootBase.castShadow = true;
   tree.add(rootBase);
 
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.25, 1.55, 9), barkMat);
-  trunk.position.y = 1.05;
-  trunk.castShadow = true;
-  tree.add(trunk);
+  for (let r = 0; r < 5; r++) {
+    const ang = (r / 5) * Math.PI * 2 + 0.3;
+    const rootArm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.12, 0.56, 6), barkMat);
+    rootArm.position.set(Math.cos(ang) * 0.25, 0.12, Math.sin(ang) * 0.25);
+    rootArm.rotation.y = -ang;
+    rootArm.rotation.z = 1.05;
+    tree.add(rootArm);
 
-  // Angled side branches
-  [
-    [-0.32, 1.65, 0.14, 0.55],
-    [0.34, 1.72, -0.15, -0.52],
-    [0.08, 1.82, 0.28, 0.35],
-  ].forEach(([bx, by, bz, rz]) => {
-    const br = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 0.75, 7), branchMat);
+    if (r % 2 === 0) {
+      const mossTuft = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), mossMat);
+      mossTuft.scale.set(1.2, 0.5, 1.0);
+      mossTuft.position.set(Math.cos(ang) * 0.28, 0.06, Math.sin(ang) * 0.28);
+      tree.add(mossTuft);
+    }
+  }
+
+  // 2. Segmented Slightly Curved Bark Trunk + Tree Knot
+  const lowerTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.26, 1.05, 10), barkMat);
+  lowerTrunk.position.set(0, 0.82, 0);
+  lowerTrunk.rotation.z = 0.04;
+  lowerTrunk.castShadow = true;
+  tree.add(lowerTrunk);
+
+  const upperTrunk = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.19, 0.82, 9), barkMat);
+  upperTrunk.position.set(-0.04, 1.62, 0.02);
+  upperTrunk.rotation.z = -0.05;
+  upperTrunk.castShadow = true;
+  tree.add(upperTrunk);
+
+  const trunkKnot = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.024, 6, 10), barkMat);
+  trunkKnot.position.set(0.02, 1.15, 0.21);
+  tree.add(trunkKnot);
+
+  // 3. Primary & Secondary Forked Branches
+  const mainBranches: [number, number, number, number, number, number][] = [
+    [-0.42, 1.88, 0.16, 0.62, 0.22, 0.95],
+    [0.44, 1.94, -0.16, -0.58, -0.18, 0.92],
+    [0.12, 2.02, 0.42, 0.22, 0.58, 0.86],
+    [-0.14, 1.98, -0.4, -0.18, -0.55, 0.84],
+  ];
+  mainBranches.forEach(([bx, by, bz, rz, rx, len], idx) => {
+    const br = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.105, len, 7), branchMat);
     br.position.set(bx, by, bz);
-    br.rotation.z = rz;
+    br.rotation.set(rx, 0, rz);
     br.castShadow = true;
     tree.add(br);
+
+    // Secondary forked sub-branch / twig reaching into foliage crown
+    const twig = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.048, len * 0.65, 6), branchMat);
+    twig.position.set(bx * 1.48, by + 0.34, bz * 1.45);
+    twig.rotation.set(rx * 1.2 + (idx % 2 === 0 ? 0.22 : -0.22), 0, rz * 1.18);
+    tree.add(twig);
   });
 
-  // Layered Multi-Lobe Foliage Crown
-  const crownSpecs: [number, number, number, number][] = [
-    [0, 2.45, 0, 0.92],
-    [-0.58, 2.15, 0.22, 0.68],
-    [0.58, 2.22, -0.2, 0.7],
-    [0.14, 2.38, 0.55, 0.64],
-    [-0.16, 2.35, -0.52, 0.62],
-    [0.12, 2.95, 0.05, 0.6],
+  // 4. Multi-Tone Layered Botanical Canopy (Deep inner core + rich outer lobes + sunlit upper tufts)
+  const crownSpecs: { pos: [number, number, number]; r: number; sx: number; sy: number; sz: number; tone: number }[] = [
+    { pos: [0, 2.52, 0], r: 0.96, sx: 1.12, sy: 0.88, sz: 1.08, tone: 0 },
+    { pos: [-0.66, 2.24, 0.24], r: 0.72, sx: 1.08, sy: 0.84, sz: 1.04, tone: 1 },
+    { pos: [0.68, 2.3, -0.22], r: 0.74, sx: 1.06, sy: 0.86, sz: 1.08, tone: 1 },
+    { pos: [0.16, 2.42, 0.64], r: 0.68, sx: 1.05, sy: 0.84, sz: 1.0, tone: 1 },
+    { pos: [-0.18, 2.4, -0.62], r: 0.66, sx: 1.04, sy: 0.84, sz: 1.05, tone: 0 },
+    { pos: [-0.46, 2.68, -0.34], r: 0.58, sx: 1.05, sy: 0.88, sz: 1.0, tone: 2 },
+    { pos: [0.46, 2.74, 0.34], r: 0.56, sx: 1.02, sy: 0.86, sz: 1.04, tone: 2 },
+    { pos: [0.08, 3.06, 0.04], r: 0.62, sx: 1.12, sy: 0.82, sz: 1.08, tone: 2 },
+    { pos: [-0.3, 2.92, 0.24], r: 0.46, sx: 1.08, sy: 0.82, sz: 1.0, tone: 2 },
+    { pos: [0.32, 2.02, 0.52], r: 0.44, sx: 1.1, sy: 0.76, sz: 1.04, tone: 0 },
   ];
-  crownSpecs.forEach(([cx, cy, cz, r]) => {
-    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), leafMat);
-    puff.position.set(cx, cy, cz);
+  crownSpecs.forEach((c) => {
+    const mat = c.tone === 0 ? deepLeafMat : c.tone === 2 ? brightLeafMat : leafMat;
+    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(c.r, 1), mat);
+    puff.position.set(c.pos[0], c.pos[1], c.pos[2]);
+    puff.scale.set(c.sx, c.sy, c.sz);
     puff.castShadow = true;
     puff.receiveShadow = true;
     tree.add(puff);
   });
 
-  // Blossom petals or ripe mangoes/oranges nested into crown!
+  // Hanging leafy vine / twig accents under shade & jungle trees
+  if (style === 'shade') {
+    [
+      [-0.55, 1.72, 0.42],
+      [0.52, 1.76, -0.38],
+      [-0.12, 1.68, -0.58],
+    ].forEach(([vx, vy, vz]) => {
+      const vine = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.045, 0.42, 5), deepLeafMat);
+      vine.position.set(vx, vy, vz);
+      tree.add(vine);
+    });
+  }
+
+  // 5. Rich Blossoms (with fallen ground petals) OR Ripe Hanging Fruits with Stems!
   if (style === 'blossom' || style === 'fruit') {
     const accentMat = new THREE.MeshStandardMaterial({
       color: style === 'blossom' ? 0xfda4af : 0xf97316,
-      roughness: 0.48,
-      emissive: style === 'blossom' ? 0xf43f5e : 0x000000,
-      emissiveIntensity: style === 'blossom' ? 0.12 : 0,
+      roughness: 0.42,
+      emissive: style === 'blossom' ? 0xf43f5e : 0x9a3412,
+      emissiveIntensity: style === 'blossom' ? 0.14 : 0.06,
     });
-    const rSize = style === 'blossom' ? 0.095 : 0.085;
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const dist = 0.65 + (i % 3) * 0.2;
+    const rSize = style === 'blossom' ? 0.095 : 0.088;
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + (i % 2) * 0.2;
+      const dist = 0.62 + (i % 3) * 0.24;
+      const fy = 2.08 + (i % 5) * 0.22;
       const dot = new THREE.Mesh(new THREE.SphereGeometry(rSize, 7, 7), accentMat);
-      dot.position.set(Math.cos(a) * dist, 2.05 + (i % 4) * 0.24, Math.sin(a) * dist);
+      dot.position.set(Math.cos(a) * dist, fy, Math.sin(a) * dist);
       tree.add(dot);
+      if (style === 'fruit' && i % 2 === 0) {
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.12, 4), branchMat);
+        stem.position.set(Math.cos(a) * dist, fy + 0.1, Math.sin(a) * dist);
+        tree.add(stem);
+      }
+    }
+    if (style === 'blossom') {
+      for (let p = 0; p < 6; p++) {
+        const pa = (p / 6) * Math.PI * 2 + 0.5;
+        const fallen = new THREE.Mesh(new THREE.CircleGeometry(0.08, 6), accentMat);
+        fallen.rotation.x = -Math.PI / 2;
+        fallen.position.set(Math.cos(pa) * 0.72, 0.024, Math.sin(pa) * 0.72);
+        tree.add(fallen);
+      }
     }
   }
 
@@ -1182,7 +1298,7 @@ export function buildGardenAndStreetWorld(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  for (let dx = -54; dx <= 54; dx += 3.6) {
+  for (let dx = -158; dx <= 158; dx += 3.6) {
     if (Math.abs(dx) < 2.2) continue;
     if (dx > 35.2 && dx < 49.6) continue;
     const dash = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.14), stripeMat);
@@ -1198,22 +1314,31 @@ export function buildGardenAndStreetWorld(
     root.add(zebra);
   }
 
-  // Far-side paved sidewalk along opposite edge of road (z = 17.2, cleanly stopping at river bridge)
-  const farSidewalk = new THREE.Mesh(
-    new THREE.BoxGeometry(84, 0.032, 1.3),
-    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.75 })
-  );
-  farSidewalk.position.set(-5.5, 0.016, 17.2);
+  // Far-side paved sidewalk along opposite edge of road (west & east of river bridge)
+  const farSidewalkMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.75 });
+  const farSidewalk = new THREE.Mesh(new THREE.BoxGeometry(186, 0.032, 1.3), farSidewalkMat);
+  farSidewalk.position.set(-57.0, 0.016, 17.2);
   farSidewalk.receiveShadow = true;
   root.add(farSidewalk);
 
-  // Real-Life Streetlamps along both sides of the boulevard & bridge approaches
+  const farSidewalkEast = new THREE.Mesh(new THREE.BoxGeometry(102, 0.032, 1.3), farSidewalkMat);
+  farSidewalkEast.position.set(100.0, 0.016, 17.2);
+  farSidewalkEast.receiveShadow = true;
+  root.add(farSidewalkEast);
+
+  // Real-Life Streetlamps along both sides of the extended highway, bridge approaches & east avenue
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 });
   const coneGeo = new THREE.CylinderGeometry(0.18, 1.65, 3.15, 12, 1, true);
   const poolGeo = new THREE.CircleGeometry(2.75, 18);
   const lampSpecs: { x: number; z: number; yaw: number }[] = [
-    ...[-33.0, -22.5, -13.5, -2.6, 11.5, 22.8, 33.4].map((x) => ({ x, z: 10.72, yaw: 0 })),
-    ...[-28.0, -16.5, -6.5, 4.5, 16.5, 28.5, 51.5].map((x) => ({ x, z: 17.88, yaw: Math.PI })),
+    ...[
+      -114.0, -98.0, -82.0, -69.0, -58.0, -45.5, -33.0, -22.5, -13.5, -2.6,
+      11.5, 22.8, 33.4, 53.0, 65.5, 79.0, 93.0, 108.0,
+    ].map((x) => ({ x, z: 10.72, yaw: 0 })),
+    ...[
+      -106.0, -90.0, -75.0, -63.0, -52.0, -40.0, -28.0, -16.5, -6.5, 4.5,
+      16.5, 28.5, 51.5, 62.5, 75.0, 89.0, 103.0, 116.0,
+    ].map((x) => ({ x, z: 17.88, yaw: Math.PI })),
   ];
   lampSpecs.forEach(({ x: lx, z: lz, yaw }) => {
     const lamp = new THREE.Group();
@@ -1300,21 +1425,22 @@ export function buildGardenAndStreetWorld(
     x: number,
     aggressivePhase: number,
     driverOpts: { style: 'girl' | 'boy'; shirtHex: number; hairHex: number; hairStyle?: 'bob' | 'spiky' | 'ponytail' | 'short' },
-    passengerOpts?: { style: 'girl' | 'boy'; shirtHex: number; hairHex: number; hairStyle?: 'bob' | 'spiky' | 'ponytail' | 'short' }
+    passengerOpts?: { style: 'girl' | 'boy'; shirtHex: number; hairHex: number; hairStyle?: 'bob' | 'spiky' | 'ponytail' | 'short' },
+    isSports = false
   ) => {
-    const carRig = createCarModel(colorHex, isLux);
+    const carRig = createCarModel(colorHex, isLux, isSports);
     const occupantHeads: THREE.Group[] = [];
     const npcOccupantRoots: THREE.Object3D[] = [];
 
     const driver = createCuteCarOccupant({ role: 'driver', ...driverOpts });
-    driver.root.position.set(-0.34, 0.28, -0.14);
+    driver.root.position.set(-0.34, isSports ? 0.16 : 0.22, -0.16);
     carRig.group.add(driver.root);
     occupantHeads.push(driver.head);
     npcOccupantRoots.push(driver.root);
 
     if (passengerOpts) {
       const passenger = createCuteCarOccupant({ role: 'passenger', ...passengerOpts });
-      passenger.root.position.set(0.34, 0.28, -0.16);
+      passenger.root.position.set(0.34, isSports ? 0.16 : 0.22, -0.18);
       carRig.group.add(passenger.root);
       occupantHeads.push(passenger.head);
       npcOccupantRoots.push(passenger.root);
@@ -1329,6 +1455,7 @@ export function buildGardenAndStreetWorld(
       group: carRig.group,
       kind: 'car',
       label,
+      isSports,
       carRig,
       wheels: carRig.wheels,
       headlightMat: carRig.headlightMats[0],
@@ -1340,7 +1467,7 @@ export function buildGardenAndStreetWorld(
       dir,
       baseSpeed: speed,
       speed,
-      length: 4.2,
+      length: isSports ? 4.35 : 4.2,
       width: 1.85,
       x,
       vx: 0,
@@ -1357,12 +1484,12 @@ export function buildGardenAndStreetWorld(
 
   // Westbound lane (z = 12.25) & Eastbound lane (z = 15.35) with varied speeds so same-lane accidents can occur naturally
   addStreetCar(
-    0x3b82f6,
-    'Blue Car',
-    false,
+    0x2563eb,
+    'Blue GT',
+    true,
     12.25,
     -1,
-    6.4,
+    7.2,
     24,
     0.4,
     { style: 'boy', shirtHex: 0xf97316, hairHex: 0x3b2113, hairStyle: 'spiky' },
@@ -1370,26 +1497,41 @@ export function buildGardenAndStreetWorld(
   );
   addStreetCar(
     0x10b981,
-    'Emerald Car',
+    'Emerald Sedan',
     true,
     15.35,
     1,
-    6.1,
+    6.4,
     -26,
     1.9,
     { style: 'boy', shirtHex: 0xf8fafc, hairHex: 0x29180d, hairStyle: 'short' },
     { style: 'girl', shirtHex: 0xfde047, hairHex: 0x3f2414, hairStyle: 'ponytail' }
   );
   addStreetCar(
-    0xf43f5e,
-    'Red Car',
-    false,
+    0xe11d48,
+    'Crimson GT Racing',
+    true,
     15.35,
     1,
-    7.2,
+    9.2,
     10,
     3.4,
-    { style: 'girl', shirtHex: 0x38bdf8, hairHex: 0x311d11, hairStyle: 'bob' }
+    { style: 'girl', shirtHex: 0x38bdf8, hairHex: 0x311d11, hairStyle: 'bob' },
+    undefined,
+    true
+  );
+  addStreetCar(
+    0xf8fafc,
+    'Apex GT Supercar',
+    true,
+    12.25,
+    -1,
+    9.6,
+    92,
+    2.2,
+    { style: 'boy', shirtHex: 0xef4444, hairHex: 0x1e293b, hairStyle: 'short' },
+    undefined,
+    true
   );
 
   const moto1 = createMotorbikeRig(0xdc2626, 0x0f172a, 0xf8fafc, 0x3f2414);
@@ -1459,11 +1601,13 @@ export function buildGardenAndStreetWorld(
   // Cute Pixar-Chibi Pedestrians strolling past House Gate, Dream Mart Shop, Skyline Office & Zebra Crossing
   const pedestrians: StreetPedestrianRig[] = [
     createStreetPedestrianRig(1, 'girl', 0xfb7185, 0x38bdf8, 0x4a2a19, 0xef4444, true, 10.42, 1, 1.48, -24, 0),
-    createStreetPedestrianRig(2, 'boy', 0x0ea5e9, 0x334155, 0x5c3721, 0xf97316, false, 10.82, -1, 1.42, 16, 1.7),
+    createStreetPedestrianRig(2, 'boy', 0x0ea5e9, 0x475569, 0x5c3721, 0xf97316, false, 10.82, -1, 1.42, 16, 1.7),
     createStreetPedestrianRig(3, 'girl', 0xc084fc, 0xfde047, 0x3b2113, 0xec4899, true, 17.0, 1, 1.55, -8, 3.1),
-    createStreetPedestrianRig(4, 'boy', 0x22c55e, 0x1e3a8a, 0x452818, 0xef4444, false, 17.38, -1, 1.45, 25, 4.5),
+    createStreetPedestrianRig(4, 'boy', 0x22c55e, 0x1d4ed8, 0x452818, 0xef4444, false, 17.38, -1, 1.45, 25, 4.5),
     createStreetPedestrianRig(5, 'girl', 0xf59e0b, 0xec4899, 0x311d11, 0xf43f5e, true, 10.52, 1, 1.36, 4, 2.2),
-    createStreetPedestrianRig(6, 'boy', 0xf97316, 0x0f172a, 0x29180d, 0xfbbf24, false, 10.55, 1, 1.32, 0.0, 0.8, true),
+    createStreetPedestrianRig(6, 'boy', 0xf97316, 0x2563eb, 0x29180d, 0xfbbf24, false, 10.55, 1, 1.32, 0.0, 0.8, true),
+    createStreetPedestrianRig(7, 'girl', 0x14b8a6, 0xf472b6, 0x3f2414, 0xffffff, false, 10.65, -1, 1.38, -46, 2.7),
+    createStreetPedestrianRig(8, 'boy', 0xf43f5e, 0x334155, 0x4a2a19, 0x38bdf8, true, 17.15, 1, 1.44, 56, 3.9),
   ];
   pedestrians.forEach((ped) => root.add(ped.root));
 
@@ -1559,9 +1703,9 @@ export function updateOutdoorWorld(
   isNightOrDusk: boolean,
   context?: OutdoorUpdateContext
 ) {
-  const streetBound = 58;
+  const streetBound = 132;
   const loopLen = streetBound * 2;
-  const pedBound = 35;
+  const pedBound = 96;
   const umeshCar = context?.umeshCar;
 
   // 1. Animate Cars, Motorbikes & Scooters with realistic same-lane accidents, bounces & player vehicle collisions
@@ -1592,21 +1736,23 @@ export function updateOutdoorWorld(
           v.x -= nx * push * 0.4;
           v.z -= nz * push * 0.4;
 
-          if ((Math.abs(v.speed) > 1.5 || Math.abs(other.speed) > 1.5) && other.crashCooldown <= 0) {
-            other.crashTimer = 3.0;
-            other.crashCooldown = 2.6;
-            other.vx = nx * 4.5;
-            other.vz = nz * 2.4;
+          const relSpeed = Math.max(Math.abs(v.speed), Math.abs(other.speed));
+          if (relSpeed > 0.75 && v.crashCooldown <= 0) {
+            const isMajor = relSpeed > 2.2;
+            other.crashTimer = isMajor ? 2.8 : 1.4;
+            other.crashCooldown = 1.6;
+            other.vx = nx * (isMajor ? 4.5 : 2.1);
+            other.vz = nz * (isMajor ? 2.4 : 1.1);
             other.speed = 0;
-            other.crashRoll = (nz >= 0 ? 1 : -1) * 0.22;
-            other.crashPitch = -0.12;
+            other.crashRoll = (nz >= 0 ? 1 : -1) * (isMajor ? 0.22 : 0.11);
+            other.crashPitch = isMajor ? -0.12 : -0.06;
             v.speed *= -0.35;
             v.crashCooldown = 0.65;
             v.crashRoll = -other.crashRoll * 0.65;
             const ix = (v.x + other.x) * 0.5;
             const iz = (v.z + other.z) * 0.5;
-            rig.spawnCrashFx(ix, getNepalSurfaceFloorY(ix, iz) + 0.68, iz, 'crash');
-            context?.onAccident?.('major', ix, iz);
+            rig.spawnCrashFx(ix, getNepalSurfaceFloorY(ix, iz) + 0.68, iz, isMajor ? 'crash' : 'bump');
+            context?.onAccident?.(isMajor ? 'major' : 'minor', ix, iz);
           }
         }
       }
@@ -1619,9 +1765,9 @@ export function updateOutdoorWorld(
           const dist = Math.max(0.01, Math.hypot(dx, dz));
           v.x += (dx / dist) * 0.35;
           v.z += (dz / dist) * 0.35;
-          if (Math.abs(v.speed) > 1.6 && v.crashCooldown <= 0) {
+          if (Math.abs(v.speed) > 0.75 && v.crashCooldown <= 0) {
             v.speed *= -0.4;
-            v.crashCooldown = 0.85;
+            v.crashCooldown = 0.75;
             v.crashRoll = 0.16;
             rig.spawnCrashFx(v.x, getNepalSurfaceFloorY(v.x, v.z) + 0.68, v.z, 'crash');
             context?.onAccident?.('major', v.x, v.z);
@@ -1637,7 +1783,7 @@ export function updateOutdoorWorld(
         v.crashTimer = Math.max(0, v.crashTimer - delta);
       }
       v.x = THREE.MathUtils.clamp(v.x + v.vx * delta, -streetBound, streetBound);
-      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, 10.4, 17.6);
+      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, -56, 54);
       v.vx *= Math.exp(-5.5 * delta);
       v.vz *= Math.exp(-5.5 * delta);
       v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 5, delta);

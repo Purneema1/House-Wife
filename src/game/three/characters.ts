@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { OutfitId, PurnimaAction } from '../types';
+import { OutfitId, PurnimaAction, ShoesId, SunglassesId } from '../types';
 import { createRealisticVacuumModel } from './pets';
 
 export interface CharacterRig {
@@ -43,6 +43,14 @@ export interface CharacterRig {
   wateringCanProp?: THREE.Group;
   waterStreamGroup?: THREE.Group;
   eyelids?: THREE.Mesh[];
+  bareFeetParts?: THREE.Object3D[];
+  shoeGroups?: THREE.Group[];
+  shoeMainMats?: THREE.MeshStandardMaterial[];
+  shoeTrimMats?: THREE.MeshStandardMaterial[];
+  shoeHeelMeshes?: THREE.Mesh[];
+  sunglassesGroup?: THREE.Group;
+  shadesFrameMat?: THREE.MeshStandardMaterial;
+  shadesLensMat?: THREE.MeshStandardMaterial;
 }
 
 export type UmeshAnimMode =
@@ -965,6 +973,43 @@ export function createPurnimaRig(): CharacterRig {
   foamBubbles.visible = false;
   head.add(foamBubbles);
 
+  // Stylish 3D Sunglasses mounted cleanly in front of Purnima's eyes & nose bridge
+  const sunglassesGroup = new THREE.Group();
+  sunglassesGroup.position.set(0, 0.006, 0.278);
+  const shadesFrameMat = new THREE.MeshStandardMaterial({
+    color: 0xd97706,
+    roughness: 0.24,
+    metalness: 0.65,
+  });
+  const shadesLensMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    emissive: 0x0369a1,
+    emissiveIntensity: 0.2,
+    roughness: 0.12,
+    metalness: 0.45,
+    transparent: true,
+    opacity: 0.9,
+  });
+  const sBridge = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.011, 0.014), shadesFrameMat);
+  sBridge.position.set(0, 0.016, 0.008);
+  sunglassesGroup.add(sBridge);
+  [-0.094, 0.094].forEach((gx) => {
+    const sign = gx > 0 ? 1 : -1;
+    const lensWrap = new THREE.Group();
+    lensWrap.position.set(gx, 0.006, 0);
+    lensWrap.rotation.y = sign * 0.12;
+    const frameRim = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.088, 0.015), shadesFrameMat);
+    lensWrap.add(frameRim);
+    const lensPane = new THREE.Mesh(new THREE.BoxGeometry(0.102, 0.072, 0.019), shadesLensMat);
+    lensWrap.add(lensPane);
+    const templeArm = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.012, 0.18), shadesFrameMat);
+    templeArm.position.set(sign * 0.058, 0.014, -0.092);
+    lensWrap.add(templeArm);
+    sunglassesGroup.add(lensWrap);
+  });
+  sunglassesGroup.visible = false;
+  head.add(sunglassesGroup);
+
   // Slender Bare Cartoon Arms + Sculpted Hands with Fingers (Sleeveless Sundress Look!)
   const leftArm = new THREE.Group();
   leftArm.position.set(-0.165, 0.47, 0);
@@ -1363,7 +1408,48 @@ export function createPurnimaRig(): CharacterRig {
   wateringCanProp.visible = false;
   propGroup.add(wateringCanProp);
 
-  // Slender Bare Legs + Cute Bare Feet with 5 Tiny Toes Each (flush with y = 0!)
+  // Slender Bare Legs + Switchable Bare Feet & 3D Stylish Shoes (flush with y = 0!)
+  const shoeMainMats: THREE.MeshStandardMaterial[] = [];
+  const shoeTrimMats: THREE.MeshStandardMaterial[] = [];
+  const shoeHeelMeshes: THREE.Mesh[] = [];
+  const shoeGroups: THREE.Group[] = [];
+
+  const createStylishShoe = () => {
+    const shoeGrp = new THREE.Group();
+    const sMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+    const tMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.5 });
+    const soleM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65 });
+    shoeMainMats.push(sMat);
+    shoeTrimMats.push(tMat);
+
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.068, 0.165), sMat);
+    upper.position.set(0, -0.175, 0.032);
+    upper.castShadow = true;
+    shoeGrp.add(upper);
+
+    const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.046, 10, 8), sMat);
+    toeCap.scale.set(1.0, 0.72, 1.15);
+    toeCap.position.set(0, -0.178, 0.11);
+    shoeGrp.add(toeCap);
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, 0.055, 10), tMat);
+    collar.position.set(0, -0.132, -0.01);
+    shoeGrp.add(collar);
+
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.096, 0.028, 0.175), soleM);
+    sole.position.set(0, -0.208, 0.034);
+    shoeGrp.add(sole);
+
+    const heelBlock = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.048, 0.048), tMat);
+    heelBlock.position.set(0, -0.198, -0.032);
+    heelBlock.visible = false;
+    shoeGrp.add(heelBlock);
+    shoeHeelMeshes.push(heelBlock);
+
+    shoeGrp.visible = false;
+    return shoeGrp;
+  };
+
   const leftLeg = new THREE.Group();
   leftLeg.position.set(-0.072, -0.22, 0);
   const leftLegMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.03, 0.48, 14), skinMat);
@@ -1373,6 +1459,10 @@ export function createPurnimaRig(): CharacterRig {
   const leftFoot = createBareFoot(skinMat, false);
   leftFoot.position.set(0, -0.62, 0);
   leftLeg.add(leftFoot);
+  const leftShoe = createStylishShoe();
+  leftShoe.position.set(0, -0.62, 0);
+  leftLeg.add(leftShoe);
+  shoeGroups.push(leftShoe);
   bodyGroup.add(leftLeg);
 
   const rightLeg = new THREE.Group();
@@ -1384,6 +1474,10 @@ export function createPurnimaRig(): CharacterRig {
   const rightFoot = createBareFoot(skinMat, true);
   rightFoot.position.set(0, -0.62, 0);
   rightLeg.add(rightFoot);
+  const rightShoe = createStylishShoe();
+  rightShoe.position.set(0, -0.62, 0);
+  rightLeg.add(rightShoe);
+  shoeGroups.push(rightShoe);
   bodyGroup.add(rightLeg);
 
   return {
@@ -1419,6 +1513,14 @@ export function createPurnimaRig(): CharacterRig {
     wateringCanProp,
     waterStreamGroup,
     eyelids,
+    bareFeetParts: [leftFoot, rightFoot],
+    shoeGroups,
+    shoeMainMats,
+    shoeTrimMats,
+    shoeHeelMeshes,
+    sunglassesGroup,
+    shadesFrameMat,
+    shadesLensMat,
   };
 }
 
@@ -1443,6 +1545,59 @@ export function applyPurnimaOutfit(
     mat.roughness = cfg.rough;
     mat.metalness = cfg.metal;
   });
+}
+
+export function applyPurnimaAccessories(
+  rig: CharacterRig,
+  shoesId: ShoesId = 'barefoot',
+  sunglassesId: SunglassesId = 'none'
+) {
+  const showShoes = shoesId !== 'barefoot';
+  rig.bareFeetParts?.forEach((f) => {
+    f.visible = !showShoes;
+  });
+  rig.shoeGroups?.forEach((sg) => {
+    sg.visible = showShoes;
+    sg.scale.y = shoesId === 'shoes_boots' ? 1.24 : shoesId === 'shoes_heels' ? 1.08 : 1.0;
+  });
+
+  if (showShoes) {
+    const shoeStyle: Record<
+      Exclude<ShoesId, 'barefoot'>,
+      { main: number; trim: number; heel: boolean }
+    > = {
+      shoes_sneakers: { main: 0xf8fafc, trim: 0xf43f5e, heel: false },
+      shoes_sandals: { main: 0xfbbf24, trim: 0xfef3c7, heel: false },
+      shoes_heels: { main: 0xe11d48, trim: 0xfda4af, heel: true },
+      shoes_boots: { main: 0x9a3412, trim: 0x451a03, heel: true },
+    };
+    const st = shoeStyle[shoesId] ?? shoeStyle.shoes_sneakers;
+    rig.shoeMainMats?.forEach((m) => m.color.setHex(st.main));
+    rig.shoeTrimMats?.forEach((m) => m.color.setHex(st.trim));
+    rig.shoeHeelMeshes?.forEach((h) => {
+      h.visible = st.heel;
+    });
+  }
+
+  if (rig.sunglassesGroup) {
+    const showShades = sunglassesId !== 'none';
+    rig.sunglassesGroup.visible = showShades;
+    if (showShades && rig.shadesFrameMat && rig.shadesLensMat) {
+      const shadeStyle: Record<
+        Exclude<SunglassesId, 'none'>,
+        { frame: number; lens: number; emissive: number }
+      > = {
+        shades_aviator: { frame: 0xf59e0b, lens: 0x1e293b, emissive: 0x0f172a },
+        shades_rose: { frame: 0xfb7185, lens: 0x881337, emissive: 0xe11d48 },
+        shades_wayfarer: { frame: 0x0f172a, lens: 0x020617, emissive: 0x1e293b },
+        shades_sport: { frame: 0x38bdf8, lens: 0x0284c7, emissive: 0x0ea5e9 },
+      };
+      const ss = shadeStyle[sunglassesId] ?? shadeStyle.shades_aviator;
+      rig.shadesFrameMat.color.setHex(ss.frame);
+      rig.shadesLensMat.color.setHex(ss.lens);
+      rig.shadesLensMat.emissive.setHex(ss.emissive);
+    }
+  }
 }
 
 export function animatePurnima(
@@ -1827,14 +1982,14 @@ export function animatePurnima(
     rig.head.rotation.x = -0.04 + Math.sin(elapsed * 1.6) * 0.03;
     rig.head.rotation.y = Math.sin(elapsed * 1.4) * 0.09;
   } else if (action === 'drive') {
-    // Seated comfortably in driver's seat gripping the car steering wheel!
-    rig.leftLeg.rotation.x = -1.32;
-    rig.rightLeg.rotation.x = -1.32;
-    rig.bodyGroup.position.y = 0.56;
-    rig.bodyGroup.rotation.x = -0.05;
+    // Seated comfortably in driver's seat gripping the car steering wheel well below roof!
+    rig.leftLeg.rotation.x = -1.48;
+    rig.rightLeg.rotation.x = -1.48;
+    rig.bodyGroup.position.y = 0.44;
+    rig.bodyGroup.rotation.x = -0.04;
     const steerTurn = Math.sin(elapsed * 2.2) * 0.06;
-    rig.leftArm.rotation.x = -1.1 + steerTurn;
-    rig.rightArm.rotation.x = -1.1 - steerTurn;
+    rig.leftArm.rotation.x = -1.08 + steerTurn;
+    rig.rightArm.rotation.x = -1.08 - steerTurn;
     rig.leftArm.rotation.z = -0.12;
     rig.rightArm.rotation.z = 0.12;
     rig.head.rotation.x = 0.02;
@@ -2710,16 +2865,16 @@ export function animateUmesh(
     rig.head.rotation.x = 0.13 + Math.sin(elapsed * 2.6) * 0.03;
     rig.head.rotation.y = THREE.MathUtils.lerp(0.02, lookMonitor, 0.5 + 0.5 * Math.sin(elapsed * 0.9)) + Math.sin(elapsed * 1.4) * 0.04;
   } else if (mode === 'drive') {
-    // Seated comfortably in driver's seat gripping the car steering wheel!
-    rig.leftLeg.rotation.x = -1.32;
-    rig.rightLeg.rotation.x = -1.32;
-    if (rig.leftKnee) rig.leftKnee.rotation.x = 1.12;
-    if (rig.rightKnee) rig.rightKnee.rotation.x = 1.12;
-    rig.bodyGroup.position.y = 0.56;
-    rig.bodyGroup.rotation.x = -0.05;
+    // Seated comfortably in driver's seat gripping the car steering wheel well below roof!
+    rig.leftLeg.rotation.x = -1.46;
+    rig.rightLeg.rotation.x = -1.46;
+    if (rig.leftKnee) rig.leftKnee.rotation.x = 1.24;
+    if (rig.rightKnee) rig.rightKnee.rotation.x = 1.24;
+    rig.bodyGroup.position.y = 0.46;
+    rig.bodyGroup.rotation.x = -0.04;
     const steerTurn = Math.sin(elapsed * 2.2) * 0.06;
-    rig.leftArm.rotation.x = -1.1 + steerTurn;
-    rig.rightArm.rotation.x = -1.1 - steerTurn;
+    rig.leftArm.rotation.x = -1.08 + steerTurn;
+    rig.rightArm.rotation.x = -1.08 - steerTurn;
     rig.leftArm.rotation.z = -0.12;
     rig.rightArm.rotation.z = 0.12;
     rig.head.rotation.x = 0.02;
@@ -3350,15 +3505,19 @@ export function createCuteChibiPedestrian(opts: {
   bodyGroup.add(chestReveal);
 
   if (opts.style === 'girl') {
-    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.25, 0.28, 18), bottomMat);
-    skirt.position.y = 0.05;
-    skirt.scale.set(1.05, 1.0, 0.86);
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.265, 0.3, 18), bottomMat);
+    skirt.position.y = 0.04;
+    skirt.scale.set(1.06, 1.0, 0.88);
     skirt.castShadow = true;
     bodyGroup.add(skirt);
   } else {
-    const hips = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.14, 0.14, 16), bottomMat);
-    hips.position.y = 0.11;
-    hips.scale.set(1.08, 1.0, 0.8);
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.144, 0.146, 0.04, 16), new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.5 }));
+    belt.position.y = 0.175;
+    belt.scale.set(1.08, 1.0, 0.8);
+    bodyGroup.add(belt);
+    const hips = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.148, 0.26, 16), bottomMat);
+    hips.position.y = 0.05;
+    hips.scale.set(1.08, 1.0, 0.84);
     hips.castShadow = true;
     bodyGroup.add(hips);
   }
@@ -3389,40 +3548,48 @@ export function createCuteChibiPedestrian(opts: {
   const makeArm = (x: number, isRight: boolean) => {
     const piv = new THREE.Group();
     piv.position.set(x, 0.47, 0);
-    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 10), topMat);
+    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.046, 10, 10), topMat);
     piv.add(sh);
-    const upper = makeRoundedLimb(0.034, 0.16, opts.style === 'boy' ? topMat : skinMat);
-    upper.position.y = -0.1;
+    const sleeveMat = opts.style === 'boy' ? topMat : skinMat;
+    const upper = makeRoundedLimb(0.04, 0.17, topMat);
+    upper.position.y = -0.105;
     piv.add(upper);
-    const fore = makeRoundedLimb(0.029, 0.16, opts.style === 'boy' ? topMat : skinMat);
-    fore.position.y = -0.27;
+    const fore = makeRoundedLimb(0.034, 0.17, sleeveMat);
+    fore.position.y = -0.275;
     piv.add(fore);
     const hand = createSculptedHand(skinMat, isRight);
-    hand.position.y = -0.38;
+    hand.position.y = -0.39;
     piv.add(hand);
     bodyGroup.add(piv);
     return piv;
   };
 
+  const sockMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 });
   const makeLeg = (x: number) => {
     const piv = new THREE.Group();
-    piv.position.set(x, -0.08, 0);
+    piv.position.set(x, -0.05, 0);
     const legMat = opts.style === 'girl' ? skinMat : bottomMat;
-    const legMesh = makeRoundedLimb(0.05, 0.44, legMat);
-    legMesh.position.y = -0.28;
+    const legMesh = makeRoundedLimb(0.062, 0.54, legMat);
+    legMesh.position.y = -0.32;
     piv.add(legMesh);
 
+    const sockCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.08, 12), sockMat);
+    sockCollar.position.y = -0.63;
+    piv.add(sockCollar);
+
+    // Sneaker bottom sits at y = -0.79 relative to leg pivot (-0.05), so y = -0.84 in bodyGroup = EXACT 0.00 ground!
     const shoe = new THREE.Group();
-    shoe.position.set(0, -0.58, 0.025);
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.075, 0.19), shoeMat);
-    upper.position.set(0, -0.06, 0.02);
+    shoe.position.set(0, -0.665, 0.025);
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.085, 0.21), shoeMat);
+    upper.position.set(0, -0.065, 0.02);
+    upper.castShadow = true;
     shoe.add(upper);
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.032, 0.2), soleMat);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.132, 0.034, 0.22), soleMat);
     sole.position.set(0, -0.108, 0.02);
     shoe.add(sole);
-    const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), soleMat);
+    const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.062, 8, 8), soleMat);
     toeCap.scale.set(1.0, 0.65, 1.15);
-    toeCap.position.set(0, -0.082, 0.105);
+    toeCap.position.set(0, -0.085, 0.115);
     shoe.add(toeCap);
     piv.add(shoe);
 
@@ -3430,10 +3597,10 @@ export function createCuteChibiPedestrian(opts: {
     return piv;
   };
 
-  const leftArm = makeArm(-0.165, false);
-  const rightArm = makeArm(0.165, true);
-  const leftLeg = makeLeg(-0.082);
-  const rightLeg = makeLeg(0.082);
+  const leftArm = makeArm(-0.188, false);
+  const rightArm = makeArm(0.188, true);
+  const leftLeg = makeLeg(-0.085);
+  const rightLeg = makeLeg(0.085);
 
   return { root, head, leftArm, rightArm, leftLeg, rightLeg };
 }
@@ -3544,8 +3711,8 @@ export function createCuteCarOccupant(opts: {
   const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
 
   const bodyGroup = new THREE.Group();
-  bodyGroup.position.set(0, 0.56, 0);
-  bodyGroup.rotation.x = -0.05;
+  bodyGroup.position.set(0, 0.48, 0);
+  bodyGroup.rotation.x = -0.04;
   root.add(bodyGroup);
 
   const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.138, 0.36, 16), shirtMat);

@@ -5,6 +5,7 @@ import {
   UmeshAnimMode,
   animatePurnima,
   animateUmesh,
+  applyPurnimaAccessories,
   applyPurnimaOutfit,
   createPurnimaRig,
   createUmeshRig,
@@ -106,6 +107,7 @@ interface GameSceneProps {
   } | null>;
   roomCommandRef: React.MutableRefObject<RoomCommand | null>;
   vehicleCommandRef?: React.MutableRefObject<VehicleCommand | null>;
+  vehicleControlInputRef?: React.MutableRefObject<{ gas: boolean; brake: boolean }>;
   brushBurstRef: React.MutableRefObject<number>;
   pasteProgressRef: React.MutableRefObject<number>;
   liveStepCountRef: React.MutableRefObject<number>;
@@ -347,6 +349,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
   autoWalkTargetRef,
   roomCommandRef,
   vehicleCommandRef,
+  vehicleControlInputRef,
   brushBurstRef,
   pasteProgressRef,
   liveStepCountRef,
@@ -429,24 +432,30 @@ export const GameScene: React.FC<GameSceneProps> = ({
       typeof window !== 'undefined' &&
       (window.matchMedia?.('(pointer: coarse)').matches ||
         /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
-    const maxTargetDpr = isSoftwareGl ? 1 : isTouchDevice ? 1.25 : 1.5;
+    const maxTargetDpr = isSoftwareGl
+      ? 1
+      : isTouchDevice
+        ? Math.min(2.0, window.devicePixelRatio || 1.75)
+        : Math.min(1.85, window.devicePixelRatio || 1.5);
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl && !isTouchDevice,
+      antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = isTouchDevice ? 1.28 : 1.14;
+    renderer.toneMappingExposure = isTouchDevice ? 1.24 : 1.14;
     const initDpr =
       stateRef.current.settings.displayQuality === 'high'
         ? Math.min(window.devicePixelRatio || 1, maxTargetDpr)
-        : 1;
+        : isTouchDevice
+          ? 1.25
+          : 1;
     renderer.setPixelRatio(isSoftwareGl ? 1 : initDpr);
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.shadowMap.enabled =
       !isSoftwareGl && stateRef.current.settings.displayQuality === 'high';
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = isSoftwareGl ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -454,7 +463,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x5bc0f8);
-    scene.fog = new THREE.Fog(0x5bc0f8, 82, 245);
+    scene.fog = new THREE.Fog(0x5bc0f8, 95, 290);
 
     if (!isSoftwareGl) {
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -473,7 +482,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       computeFovForAspect(initAspect, Boolean(stateRef.current.settings.wideFov)),
       initAspect,
       0.1,
-      340
+      420
     );
 
     const ambientFill = new THREE.AmbientLight(0xfff7ed, isTouchDevice ? 0.44 : 0.22);
@@ -485,16 +494,16 @@ export const GameScene: React.FC<GameSceneProps> = ({
     const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.65);
     sunLight.position.set(18, 26, 16);
     sunLight.castShadow = !isSoftwareGl && stateRef.current.settings.displayQuality === 'high';
-    const shadowRes = isSoftwareGl ? 512 : 1024;
+    const shadowRes = isSoftwareGl ? 512 : 1536;
     sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = 85;
-    sunLight.shadow.camera.left = -22;
-    sunLight.shadow.camera.right = 22;
-    sunLight.shadow.camera.top = 22;
-    sunLight.shadow.camera.bottom = -22;
-    sunLight.shadow.bias = -0.0014;
-    sunLight.shadow.normalBias = 0.055;
+    sunLight.shadow.camera.far = 125;
+    sunLight.shadow.camera.left = -48;
+    sunLight.shadow.camera.right = 48;
+    sunLight.shadow.camera.top = 48;
+    sunLight.shadow.camera.bottom = -48;
+    sunLight.shadow.bias = -0.0011;
+    sunLight.shadow.normalBias = 0.045;
     scene.add(sunLight);
 
     const rimLight = new THREE.DirectionalLight(0x93c5fd, isTouchDevice ? 0.56 : 0.42);
@@ -517,6 +526,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
     const purnima = createPurnimaRig();
     purnima.root.position.set(0, 0.14, 1.4);
     applyPurnimaOutfit(purnima, stateRef.current.equippedOutfit);
+    applyPurnimaAccessories(
+      purnima,
+      stateRef.current.equippedShoes,
+      stateRef.current.equippedSunglasses
+    );
     scene.add(purnima.root);
 
     const umesh = createUmeshRig();
@@ -576,9 +590,10 @@ export const GameScene: React.FC<GameSceneProps> = ({
     let camZoomSmooth = 1.0;
 
     const keys: Record<string, boolean> = {};
+    let isDrivingNow = false;
     const onKeyDown = (e: KeyboardEvent) => {
       keys[e.code] = true;
-      if (e.code === 'Space') jumpTriggerRef.current = true;
+      if (e.code === 'Space' && !isDrivingNow) jumpTriggerRef.current = true;
       if (e.code === 'KeyE') interactCallbackRef.current();
       if (e.code === 'KeyH' && vehicleCommandRef) {
         vehicleCommandRef.current = { type: 'horn' };
@@ -717,6 +732,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
     let brushAnimPhase = 0;
     let lastNearId: string | null = null;
     let lastOutfit = stateRef.current.equippedOutfit;
+    let lastShoes = stateRef.current.equippedShoes;
+    let lastSunglasses = stateRef.current.equippedSunglasses;
     let lastQuality = stateRef.current.settings.displayQuality;
     let lastWideFov = Boolean(stateRef.current.settings.wideFov);
     let wasLiveChore = false;
@@ -995,6 +1012,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
         lastOutfit = gs.equippedOutfit;
         applyPurnimaOutfit(purnima, gs.equippedOutfit);
       }
+      if (lastShoes !== gs.equippedShoes || lastSunglasses !== gs.equippedSunglasses) {
+        lastShoes = gs.equippedShoes;
+        lastSunglasses = gs.equippedSunglasses;
+        applyPurnimaAccessories(purnima, gs.equippedShoes, gs.equippedSunglasses);
+      }
 
       if (lastQuality !== gs.settings.displayQuality) {
         lastQuality = gs.settings.displayQuality;
@@ -1002,7 +1024,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
           renderer.setPixelRatio(
             lastQuality === 'high'
               ? Math.min(window.devicePixelRatio || 1, maxTargetDpr)
-              : 1
+              : isTouchDevice
+                ? 1.25
+                : 1
           );
           renderer.shadowMap.enabled = lastQuality === 'high';
           sunLight.castShadow = lastQuality === 'high';
@@ -1016,7 +1040,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
         camera.updateProjectionMatrix();
       }
 
-      worldRefs.ceilingFan.rotation.y += delta * 2.4;
+      for (let fi = 0; fi < worldRefs.wallFans.length; fi++) {
+        const wf = worldRefs.wallFans[fi];
+        wf.bladesPivot.rotation.z -= delta * 13.5;
+        wf.headPivot.rotation.y = Math.sin(elapsed * 1.1 + fi * 1.4) * 0.44;
+      }
 
       // Update Real-Time Analog (if mounted) or Digital LED Wall Clock cleanly from live system time
       const liveWallDate = new Date();
@@ -1178,11 +1206,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
           const cosV = Math.cos(dv.yaw);
           const sinV = Math.sin(dv.yaw);
           const exitSide = dv.kind === 'car' ? 1.42 : 1.05;
-          pPos.x = THREE.MathUtils.clamp(dv.x - cosV * exitSide, -41, 51);
-          pPos.z = THREE.MathUtils.clamp(dv.z + sinV * exitSide, 10.2, 27.5);
+          pPos.x = THREE.MathUtils.clamp(dv.x - cosV * exitSide, -114, 114);
+          pPos.z = THREE.MathUtils.clamp(dv.z + sinV * exitSide, -60, 58);
           pPos.y = getSurfaceFloorY(pPos.x, pPos.z, worldRefs.bounds, worldRefs.neighborHouses);
           pPos.yaw = dv.yaw;
           drivenVehicle = null;
+          isDrivingNow = false;
           sound.playTap();
         } else if (vCmd.type === 'horn' && drivenVehicle) {
           if (drivenVehicle.kind === 'car') sound.playCarHorn();
@@ -1310,12 +1339,19 @@ export const GameScene: React.FC<GameSceneProps> = ({
         nextZ = THREE.MathUtils.damp(pPos.z, 7.38, 8, delta);
         pPos.yaw = Math.PI;
       } else if (drivenVehicle && !isLiveChore) {
-        // GTA Vice City Style Driving & Steering for Hijacked Car, Motorbike, or Scooter!
+        isDrivingNow = true;
+        // GTA Vice City Style Driving & Steering with Accelerator (GAS) & Brake/Reverse (BREK)!
         const dv = drivenVehicle;
-        const maxSpeed = dv.kind === 'motorbike' ? 15.5 : dv.kind === 'car' ? 13.5 : 11.2;
-        const maxReverse = -4.6;
-        const turnRate = dv.kind === 'car' ? 2.65 : 3.45;
+        const cruiseMax = dv.kind === 'motorbike' ? 14.8 : dv.kind === 'car' ? 13.0 : 10.8;
+        const turboMax = dv.kind === 'motorbike' ? 20.5 : dv.kind === 'car' ? 18.2 : 14.5;
+        const maxReverse = -5.8;
+        const turnRate = dv.kind === 'car' ? 2.75 : 3.55;
         let steerLean = 0;
+
+        const vCtrl = vehicleControlInputRef?.current ?? { gas: false, brake: false };
+        const gasPressed = vCtrl.gas || Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
+        const brakePressed = vCtrl.brake || Boolean(keys['Space']);
+        let isBraking = false;
 
         if (usingJoystick && hasManualInput) {
           const len = Math.hypot(moveX, moveZ);
@@ -1332,18 +1368,42 @@ export const GameScene: React.FC<GameSceneProps> = ({
           const clampedTurn = THREE.MathUtils.clamp(yDiff * 2.2, -1, 1);
           dv.yaw += clampedTurn * turnRate * delta;
           steerLean = clampedTurn;
-          const targetSpd = Math.min(1, len) * maxSpeed * (joySens > 1 ? 1.08 : 1);
-          dv.speed = THREE.MathUtils.damp(dv.speed, targetSpd, 4.6, delta);
+          if (brakePressed) {
+            isBraking = true;
+            if (dv.speed > 0.35) {
+              dv.speed = THREE.MathUtils.damp(dv.speed, 0, 12.5, delta);
+            } else {
+              dv.speed = THREE.MathUtils.damp(dv.speed, maxReverse, 5.2, delta);
+            }
+          } else if (gasPressed) {
+            dv.speed = THREE.MathUtils.damp(dv.speed, turboMax, 5.4, delta);
+          } else {
+            const targetSpd = Math.min(1, len) * cruiseMax * (joySens > 1 ? 1.08 : 1);
+            dv.speed = THREE.MathUtils.damp(dv.speed, targetSpd, 4.6, delta);
+          }
         } else {
           const throttle =
-            (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) -
-            (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+            (gasPressed || keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) -
+            (brakePressed || keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
           const steer =
             (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) -
             (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
-          const targetSpd = throttle > 0 ? maxSpeed : throttle < 0 ? maxReverse : 0;
-          dv.speed = THREE.MathUtils.damp(dv.speed, targetSpd, throttle === 0 ? 3.2 : 4.2, delta);
-          if (Math.abs(dv.speed) > 0.25 || throttle !== 0) {
+
+          if (brakePressed || keys['KeyS'] || keys['ArrowDown']) {
+            isBraking = true;
+            if (dv.speed > 0.35) {
+              dv.speed = THREE.MathUtils.damp(dv.speed, 0, 12.5, delta);
+            } else {
+              dv.speed = THREE.MathUtils.damp(dv.speed, maxReverse, 5.2, delta);
+            }
+          } else if (gasPressed) {
+            dv.speed = THREE.MathUtils.damp(dv.speed, turboMax, 5.4, delta);
+          } else {
+            const targetSpd = throttle > 0 ? cruiseMax : 0;
+            dv.speed = THREE.MathUtils.damp(dv.speed, targetSpd, throttle === 0 ? 2.2 : 4.2, delta);
+          }
+
+          if (Math.abs(dv.speed) > 0.2 || throttle !== 0) {
             const steerSign = dv.speed < -0.2 ? -1 : 1;
             dv.yaw += steer * steerSign * turnRate * delta;
             steerLean = steer;
@@ -1352,8 +1412,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
         const prevVX = dv.x;
         const prevVZ = dv.z;
-        let candX = THREE.MathUtils.clamp(dv.x + Math.sin(dv.yaw) * dv.speed * delta, -44, 52);
-        let candZ = THREE.MathUtils.clamp(dv.z + Math.cos(dv.yaw) * dv.speed * delta, -10.5, 25.5);
+        let candX = THREE.MathUtils.clamp(dv.x + Math.sin(dv.yaw) * dv.speed * delta, -116, 116);
+        let candZ = THREE.MathUtils.clamp(dv.z + Math.cos(dv.yaw) * dv.speed * delta, -60, 58);
 
         // Keep driven vehicles out of enclosed house/garden compound, neighbor houses, shop, office & non-bridge river water!
         const hitRiverWater =
@@ -1362,7 +1422,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
           candX > -12.6 && candX < 11.7 && candZ > -7.5 && candZ < 10.35 && !(candX >= 6.0 && candX <= 8.8 && candZ >= 6.2);
         const inShop = candX > -18.9 && candX < -12.3 && candZ > 1.4 && candZ < 7.6;
         const inOffice = candX > 14.7 && candX < 22.3 && candZ > 1.0 && candZ < 7.4;
-        const inMandir = candX > 44.5 && candZ > -14.5 && candZ < -3.5;
+        const inMandir = candX > 25.0 && candX < 32.2 && candZ > 18.8 && candZ < 26.8;
         let inNeighbor = false;
         for (let ni = 0; ni < worldRefs.neighborHouses.length; ni++) {
           const nb = worldRefs.neighborHouses[ni].spec;
@@ -1389,12 +1449,23 @@ export const GameScene: React.FC<GameSceneProps> = ({
         dv.x = candX;
         dv.z = candZ;
         const vFloorY = getNepalSurfaceFloorY(dv.x, dv.z);
+        const fwdSin = Math.sin(dv.yaw);
+        const fwdCos = Math.cos(dv.yaw);
+        const yFront = getNepalSurfaceFloorY(dv.x + fwdSin * 0.9, dv.z + fwdCos * 0.9);
+        const yBack = getNepalSurfaceFloorY(dv.x - fwdSin * 0.9, dv.z - fwdCos * 0.9);
+        const slopePitch = Math.atan2(yBack - yFront, 1.8);
         dv.group.position.set(dv.x, vFloorY, dv.z);
         const targetLeanRoll = dv.kind === 'car' ? dv.crashRoll : -steerLean * Math.min(1, Math.abs(dv.speed) / 8) * 0.24 + dv.crashRoll;
-        dv.group.rotation.set(dv.crashPitch, dv.yaw, targetLeanRoll);
+        dv.group.rotation.set(dv.crashPitch + slopePitch, dv.yaw, targetLeanRoll);
 
         if (dv.carRig) {
-          animateCarWheels(dv.carRig, Math.abs(dv.speed), delta, smoothMins >= 1050 || smoothMins < 390);
+          animateCarWheels(
+            dv.carRig,
+            Math.abs(dv.speed),
+            delta,
+            smoothMins >= 1050 || smoothMins < 390,
+            isBraking
+          );
         } else {
           for (let wi = 0; wi < dv.wheels.length; wi++) {
             dv.wheels[wi].rotation.x += dv.speed * delta * 3.8;
@@ -1402,12 +1473,13 @@ export const GameScene: React.FC<GameSceneProps> = ({
           dv.headlightMat.emissiveIntensity = smoothMins >= 1050 || smoothMins < 390 ? 2.1 : 0.85;
         }
 
-        // Seat Purnima right into the driver seat or bike/scooter saddle!
+        // Seat Purnima right into the driver seat or bike/scooter saddle cleanly inside cabin!
         const cosV = Math.cos(dv.yaw);
         const sinV = Math.sin(dv.yaw);
         const lx = dv.kind === 'car' ? -0.34 : 0;
-        const ly = dv.kind === 'car' ? 0.24 : dv.kind === 'motorbike' ? 0.42 : 0.38;
-        const lz = dv.kind === 'car' ? -0.14 : dv.kind === 'motorbike' ? -0.14 : -0.18;
+        const ly = dv.kind === 'car' ? 0.14 : dv.kind === 'motorbike' ? 0.42 : 0.38;
+        const lz = dv.kind === 'car' ? -0.18 : dv.kind === 'motorbike' ? -0.14 : -0.18;
+        purnima.root.scale.setScalar(dv.kind === 'car' ? 0.68 : 0.75);
         pPos.x = dv.x + lx * cosV + lz * sinV;
         pPos.z = dv.z - lx * sinV + lz * cosV;
         pPos.y = vFloorY + ly;
@@ -1551,8 +1623,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
       // Apply neighborhood world bounds, door-only room wall collisions, furniture & enterable neighbor house collisions
       const prevPlayerZ = pPos.z;
       if (!drivenVehicle || isLiveChore) {
-        nextX = THREE.MathUtils.clamp(nextX, -38.5, 49.2);
-        nextZ = THREE.MathUtils.clamp(nextZ, -15.5, 29.2);
+        isDrivingNow = false;
+        nextX = THREE.MathUtils.clamp(nextX, -114, 114);
+        nextZ = THREE.MathUtils.clamp(nextZ, -60, 58);
         if (!isLiveChore) {
           const wallPass1 = applyRoomWallCollisions(pPos.x, pPos.z, nextX, nextZ);
           const furnPass = resolveObstacleCollisions(wallPass1.x, wallPass1.z);
@@ -1645,6 +1718,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
           jumpVel = 0;
         }
 
+        purnima.root.scale.setScalar(0.75);
         purnima.root.position.set(pPos.x, pPos.y, pPos.z);
         purnima.root.rotation.y = pPos.yaw;
         pShadow.position.set(pPos.x, baseFloorY + 0.02, pPos.z);
@@ -1927,12 +2001,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
         umeshMode = 'drive';
         umesh.root.scale.setScalar(0.66);
         const localX = -0.34;
-        const localZ = -0.14;
+        const localZ = -0.18;
         const cosC = Math.cos(smoothCarPos.yaw);
         const sinC = Math.sin(smoothCarPos.yaw);
         uPos.x = smoothCarPos.x + localX * cosC + localZ * sinC;
         uPos.z = smoothCarPos.z - localX * sinC + localZ * cosC;
-        uPos.y = 0.28;
+        uPos.y = 0.2;
         uPos.yaw = smoothCarPos.yaw;
       } else {
         umesh.root.scale.setScalar(0.78);
@@ -2880,7 +2954,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         container.removeChild(canvasEl);
       }
     };
-  }, [joystickRef, jumpTriggerRef, autoWalkTargetRef, roomCommandRef, brushBurstRef, pasteProgressRef, liveStepCountRef, liveChoreKindRef, cameraZoomCmdRef]);
+  }, [joystickRef, jumpTriggerRef, autoWalkTargetRef, roomCommandRef, vehicleCommandRef, vehicleControlInputRef, brushBurstRef, pasteProgressRef, liveStepCountRef, liveChoreKindRef, cameraZoomCmdRef]);
 
   return (
     <div

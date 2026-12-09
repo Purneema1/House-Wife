@@ -2,7 +2,15 @@ export type WeatherType = 'sunny' | 'sunset' | 'night' | 'rainy';
 
 export type HouseLevel = 1 | 2 | 3 | 4 | 5;
 
-export type ShopCategory = 'groceries' | 'dresses' | 'appliances' | 'furniture' | 'pets' | 'other';
+export type ShopCategory =
+  | 'groceries'
+  | 'dresses'
+  | 'shoes'
+  | 'sunglasses'
+  | 'appliances'
+  | 'furniture'
+  | 'pets'
+  | 'other';
 
 export type GroceryId =
   | 'vegetables'
@@ -41,7 +49,15 @@ export type ShopItemId =
   | 'smartphone'
   | 'ring_light'
   | 'car'
-  | 'better_clothes';
+  | 'better_clothes'
+  | 'shoes_sneakers'
+  | 'shoes_heels'
+  | 'shoes_sandals'
+  | 'shoes_boots'
+  | 'shades_aviator'
+  | 'shades_rose'
+  | 'shades_wayfarer'
+  | 'shades_sport';
 
 export type OutfitId =
   | 'simple'
@@ -51,6 +67,20 @@ export type OutfitId =
   | 'dress_emerald'
   | 'stylish'
   | 'luxury';
+
+export type ShoesId =
+  | 'barefoot'
+  | 'shoes_sneakers'
+  | 'shoes_heels'
+  | 'shoes_sandals'
+  | 'shoes_boots';
+
+export type SunglassesId =
+  | 'none'
+  | 'shades_aviator'
+  | 'shades_rose'
+  | 'shades_wayfarer'
+  | 'shades_sport';
 
 export type TaskId =
   | 'brush_teeth'
@@ -228,6 +258,26 @@ export interface UmeshState {
 
 export type JoystickColorTheme = 'amber' | 'sky' | 'emerald' | 'rose';
 
+export type HudButtonId =
+  | 'joystick'
+  | 'interact'
+  | 'jump'
+  | 'gas'
+  | 'brake'
+  | 'shortcuts'
+  | 'camera';
+
+export interface HudButtonConfig {
+  xPct: number; // 6..94 percentage from left
+  yPct: number; // 8..94 percentage from top
+  scale: number; // 0.75..1.35
+  opacity: number; // 0.45..1.0
+  visible: boolean;
+  freePos?: boolean; // Optional auto-dock vs free screen placement (used by camera bar)
+}
+
+export type HudLayoutMap = Record<HudButtonId, HudButtonConfig>;
+
 export interface GameSettings {
   soundEnabled: boolean;
   soundVolume: number; // 0.25..1
@@ -244,6 +294,13 @@ export interface GameSettings {
   joystickOpacity: number; // 0.45..1
   joystickColor: JoystickColorTheme;
   joystickCustomized?: boolean;
+  actionButtonsScale: number; // 0.8..1.35
+  actionButtonsOffsetY: number; // 0..120 px lift
+  actionButtonsOpacity: number; // 0.5..1
+  shortcutsVisible: boolean;
+  shortcutsScale: number; // 0.8..1.25
+  drivePedalsScale: number; // 0.8..1.35
+  hudLayout?: HudLayoutMap;
 }
 
 export interface GameState {
@@ -261,6 +318,8 @@ export interface GameState {
   groceries: Record<GroceryId, number>;
   ownedItems: ShopItemId[];
   equippedOutfit: OutfitId;
+  equippedShoes: ShoesId;
+  equippedSunglasses: SunglassesId;
   pets: Record<PetType, PetStatus>;
   completedTasksToday: TaskId[];
   dirtSpotsRemaining: number;

@@ -915,13 +915,15 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
 
     return (
       <div
-        onClick={handleLive3DChoreTap}
-        className="fixed inset-0 z-50 flex flex-col justify-between px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:p-4 cursor-pointer select-none"
+        onClick={isOfficeWork ? undefined : handleLive3DChoreTap}
+        className={`fixed inset-0 flex flex-col justify-between px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:p-4 select-none ${
+          isOfficeWork ? 'z-[25] pointer-events-none' : 'z-50 cursor-pointer'
+        }`}
       >
         {/* Top Compact HUD Bar */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="mx-auto w-full max-w-md rounded-2xl bg-slate-900/85 border border-white/20 px-3.5 py-2.5 sm:px-4 sm:py-3 text-white flex items-center justify-between shadow-xl"
+          className="pointer-events-auto mx-auto w-full max-w-md rounded-2xl bg-slate-900/85 border border-white/20 px-3.5 py-2.5 sm:px-4 sm:py-3 text-white flex items-center justify-between shadow-xl"
         >
           <div>
             <div className={`text-[11px] font-semibold ${accentTextClass}`}>
@@ -935,19 +937,23 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
                 : taskDef?.title ?? 'Household Activity'}
             </div>
           </div>
-          <button
-            onClick={onClose}
-            aria-label="Close Activity"
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {!isOfficeWork && (
+            <button
+              onClick={onClose}
+              aria-label="Close Activity"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* Bottom Compact Control Dock — Center Screen Clear for 3D Action */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="mx-auto w-full max-w-md rounded-2xl sm:rounded-3xl bg-white/95 border border-slate-200 p-3 sm:p-4 shadow-2xl space-y-2.5 sm:space-y-3"
+          className={`pointer-events-auto mx-auto w-full max-w-md rounded-2xl sm:rounded-3xl bg-white/95 border border-slate-200 p-3 sm:p-4 shadow-2xl space-y-2.5 sm:space-y-3 ${
+            isOfficeWork ? 'mb-[68px] sm:mb-[76px]' : ''
+          }`}
         >
           {doneBanner ? (
             <div className="py-3 text-center space-y-1">

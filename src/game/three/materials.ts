@@ -42,6 +42,9 @@ function makeCanvasTexture(
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.anisotropy = anisotropy;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
 }
@@ -177,24 +180,40 @@ export function createMaterialLibrary(
     )
   );
 
-  // 4. Rich Emerald Lawn Grass Texture
+  // 4. Smooth Painterly Emerald Meadow Grass Texture (zero moire aliasing)
   const grassTex = trackTex(
     makeCanvasTexture(
       texRes,
       texRes,
       (ctx, w, h) => {
-        ctx.fillStyle = '#389831';
+        ctx.fillStyle = '#409e39';
         ctx.fillRect(0, 0, w, h);
-        for (let i = 0; i < 420; i++) {
-          ctx.fillStyle =
-            i % 4 === 0 ? '#4cb843' : i % 4 === 1 ? '#2e8227' : i % 4 === 2 ? '#59c74c' : '#358c2c';
-          const gx = (i * 73) % w;
-          const gy = (i * 137) % h;
-          ctx.fillRect(gx, gy, 4, 8);
+        for (let i = 0; i < 72; i++) {
+          const cx = ((i * 97 + 31) % w);
+          const cy = ((i * 151 + 19) % h);
+          const rad = 26 + (i % 4) * 14;
+          const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, rad);
+          grad.addColorStop(0, i % 2 === 0 ? 'rgba(92, 194, 78, 0.24)' : 'rgba(46, 132, 41, 0.22)');
+          grad.addColorStop(1, 'rgba(64, 158, 57, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        for (let i = 0; i < 180; i++) {
+          const bx = (i * 89 + 13) % w;
+          const by = (i * 143 + 7) % h;
+          ctx.strokeStyle = i % 3 === 0 ? 'rgba(116, 212, 96, 0.24)' : 'rgba(37, 112, 34, 0.22)';
+          ctx.lineWidth = 2.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(bx, by + 6);
+          ctx.quadraticCurveTo(bx + (i % 2 === 0 ? 3 : -3), by, bx + (i % 2 === 0 ? 5 : -5), by - 5);
+          ctx.stroke();
         }
       },
-      22,
-      22,
+      16,
+      16,
       aniso
     )
   );

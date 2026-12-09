@@ -110,31 +110,36 @@ export function useFullscreen(autoEnter = true) {
     document.addEventListener('mozfullscreenchange', sync);
     window.addEventListener('resize', sync);
 
+    let attemptedFirstGesture = false;
     if (autoEnter) {
       void enterFullscreen();
     }
 
-    // Use HTML5 activation-triggering events (touchend, pointerup, click, keydown).
-    // Chromium/Android rejects pointerdown & touchstart for requestFullscreen().
-    const onActivationGesture = () => {
+    const onFirstGesture = () => {
+      if (attemptedFirstGesture) return;
+      attemptedFirstGesture = true;
       if (autoEnter && !hasFullscreenElement()) {
         void enterFullscreen();
       }
+      document.removeEventListener('touchend', onFirstGesture, { capture: true });
+      document.removeEventListener('pointerup', onFirstGesture, { capture: true });
+      document.removeEventListener('click', onFirstGesture, { capture: true });
+      document.removeEventListener('keydown', onFirstGesture, { capture: true });
     };
-    document.addEventListener('touchend', onActivationGesture, { capture: true, passive: true });
-    document.addEventListener('pointerup', onActivationGesture, { capture: true, passive: true });
-    document.addEventListener('click', onActivationGesture, { capture: true, passive: true });
-    document.addEventListener('keydown', onActivationGesture, { capture: true, passive: true });
+    document.addEventListener('touchend', onFirstGesture, { capture: true, passive: true });
+    document.addEventListener('pointerup', onFirstGesture, { capture: true, passive: true });
+    document.addEventListener('click', onFirstGesture, { capture: true, passive: true });
+    document.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
 
     return () => {
       document.removeEventListener('fullscreenchange', sync);
       document.removeEventListener('webkitfullscreenchange', sync);
       document.removeEventListener('mozfullscreenchange', sync);
       window.removeEventListener('resize', sync);
-      document.removeEventListener('touchend', onActivationGesture, { capture: true });
-      document.removeEventListener('pointerup', onActivationGesture, { capture: true });
-      document.removeEventListener('click', onActivationGesture, { capture: true });
-      document.removeEventListener('keydown', onActivationGesture, { capture: true });
+      document.removeEventListener('touchend', onFirstGesture, { capture: true });
+      document.removeEventListener('pointerup', onFirstGesture, { capture: true });
+      document.removeEventListener('click', onFirstGesture, { capture: true });
+      document.removeEventListener('keydown', onFirstGesture, { capture: true });
     };
   }, [autoEnter, enterFullscreen]);
 
