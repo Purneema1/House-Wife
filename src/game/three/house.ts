@@ -107,6 +107,7 @@ export interface HouseWorldRefs {
   neighborHouses: NeighborHouseRig[];
   nepalWorld: NepalSurroundingsRig;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  updateHouseNightLights: (isNightOrDusk: boolean) => void;
   dispose: () => void;
 }
 
@@ -486,6 +487,51 @@ export function buildHouseWorld(
   const centerX = (bounds.minX + bounds.maxX) / 2;
   const centerZ = (bounds.minZ + bounds.maxZ) / 2;
   const indoorLights: THREE.PointLight[] = [];
+  const createWarmPoolTex = () => {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const g = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+      g.addColorStop(0, 'rgba(255, 247, 204, 0.94)');
+      g.addColorStop(0.35, 'rgba(253, 224, 71, 0.46)');
+      g.addColorStop(0.75, 'rgba(251, 191, 36, 0.14)');
+      g.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+    }
+    const t = new THREE.CanvasTexture(canvas);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const nightPoolTex = createWarmPoolTex();
+  const porchLanternMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xfbbf24,
+    emissiveIntensity: 0.25,
+    roughness: 0.2,
+  });
+  const houseCeilingLedMat = new THREE.MeshStandardMaterial({
+    color: 0xfffbeb,
+    emissive: 0xfde68a,
+    emissiveIntensity: 0.2,
+    roughness: 0.2,
+  });
+  const nightPoolMat = new THREE.MeshBasicMaterial({
+    map: nightPoolTex,
+    color: 0xfde68a,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+  });
+  const nightPoolMeshes: THREE.Mesh[] = [];
+  const housePoolGeoLarge = new THREE.CircleGeometry(2.65, 18);
+  const housePoolGeoSmall = new THREE.CircleGeometry(1.75, 16);
 
   // Shared Framed Couple Portrait Texture (Umesh & Purnima)
   const coupleCanvas = document.createElement('canvas');
@@ -753,7 +799,7 @@ export function buildHouseWorld(
   // Porch Lantern beside Front Door
   const porchLantern = new THREE.Mesh(
     new THREE.BoxGeometry(0.16, 0.24, 0.16),
-    new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 1.1 })
+    porchLanternMat
   );
   porchLantern.position.set(-0.92, 2.0, bounds.maxZ + 0.16);
   root.add(porchLantern);
@@ -906,13 +952,14 @@ export function buildHouseWorld(
   bathroomMirror.position.set(-0.33, 1.46, 0);
   vanityGroup.add(bathroomMirror);
 
+  const bathLampBarMat = new THREE.MeshStandardMaterial({
+    color: 0xfef9c3,
+    emissive: 0xfde047,
+    emissiveIntensity: 1.2,
+  });
   const vanityLampBar = new THREE.Mesh(
     new THREE.BoxGeometry(0.12, 0.07, 0.92),
-    new THREE.MeshStandardMaterial({
-      color: 0xfef9c3,
-      emissive: 0xfde047,
-      emissiveIntensity: 1.2,
-    })
+    bathLampBarMat
   );
   vanityLampBar.position.set(-0.3, 2.13, 0);
   vanityGroup.add(vanityLampBar);
@@ -1186,9 +1233,14 @@ export function buildHouseWorld(
   const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.16, 10), mats.chrome);
   lampBase.position.set(bedW / 2 + 0.32, 0.56, -0.82);
   bedGroup.add(lampBase);
+  const bedLampShadeMat = new THREE.MeshStandardMaterial({
+    color: 0xfef3c7,
+    emissive: 0xfbbf24,
+    emissiveIntensity: 0.6,
+  });
   const lampShade = new THREE.Mesh(
     new THREE.CylinderGeometry(0.11, 0.16, 0.2, 12),
-    new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfbbf24, emissiveIntensity: 0.6 })
+    bedLampShadeMat
   );
   lampShade.position.set(bedW / 2 + 0.32, 0.72, -0.82);
   bedGroup.add(lampShade);
@@ -1884,11 +1936,51 @@ export function buildHouseWorld(
     }
   });
 
-  // Indoor Ceiling Lights + Rotating Ceiling Fan (kept to essential lights for fast 60fps mobile shading)
+  // Indoor Ceiling Lights + Warm Dome Fixtures + Floor Pools + Rotating Ceiling Fan (fast 60fps mobile budget)
   const homeLight = new THREE.PointLight(0xffedd5, 1.65, 28, 1.35);
   homeLight.position.set(0, 2.75, -0.4);
   root.add(homeLight);
   indoorLights.push(homeLight);
+
+  const homeBedKitchenLight = new THREE.PointLight(0xffedd5, 1.25, 18, 1.4);
+  homeBedKitchenLight.position.set(-3.2, 2.65, -2.5);
+  root.add(homeBedKitchenLight);
+  indoorLights.push(homeBedKitchenLight);
+
+  // Indoor Ceiling Dome LED Fixtures across Living Hall, Bedroom, Kitchen & Bathroom
+  [
+    [0.0, 2.94, 0.8],
+    [-5.1, 2.66, -3.0],
+    [4.6, 2.66, -3.0],
+    [-5.1, 2.66, 1.8],
+  ].forEach(([lx, ly, lz]) => {
+    const ledDome = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.06, 12), houseCeilingLedMat);
+    ledDome.position.set(lx, ly, lz);
+    root.add(ledDome);
+  });
+
+  // Warm Indoor & Porch Night Floor Glow Pools (visible & additive only at night/dusk)
+  [
+    [0, 0.158, 0.6, true],
+    [-5.1, 0.158, -3.0, false],
+    [4.6, 0.158, -3.0, false],
+    [-5.1, 0.158, 1.8, false],
+    [0, 0.088, bounds.maxZ + 0.72, false],
+    [-1.2, 0.042, 9.92, false],
+    [1.2, 0.042, 9.92, false],
+    [-18.5, 0.158, 4.3, true],
+    [18.5, 0.158, 4.3, true],
+  ].forEach(([px, py, pz, isLarge]) => {
+    const pMesh = new THREE.Mesh(
+      isLarge ? housePoolGeoLarge : housePoolGeoSmall,
+      nightPoolMat
+    );
+    pMesh.rotation.x = -Math.PI / 2;
+    pMesh.position.set(px as number, py as number, pz as number);
+    pMesh.visible = false;
+    root.add(pMesh);
+    nightPoolMeshes.push(pMesh);
+  });
 
   const ceilingFan = new THREE.Group();
   ceilingFan.position.set(-0.15, 2.85, -1.95);
@@ -3193,18 +3285,22 @@ export function buildHouseWorld(
     sCtx.fillText('GROCERIES • APPLIANCES • PETS', 256, 98);
   }
   const shopSignTex = new THREE.CanvasTexture(shopSignCanvas);
+  const shopSignMat = new THREE.MeshStandardMaterial({
+    map: shopSignTex,
+    emissive: 0xfff7ed,
+    emissiveMap: shopSignTex,
+    emissiveIntensity: 0.45,
+    roughness: 0.3,
+  });
   const shopSignMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(4.4, 0.85),
-    new THREE.MeshStandardMaterial({
-      map: shopSignTex,
-      emissive: 0xfff7ed,
-      emissiveMap: shopSignTex,
-      emissiveIntensity: 0.45,
-      roughness: 0.3,
-    })
+    shopSignMat
   );
   shopSignMesh.position.set(0, 3.05, 2.66);
   shopGroup.add(shopSignMesh);
+  const shopLedDome = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.06, 12), houseCeilingLedMat);
+  shopLedDome.position.set(0, 2.78, 0);
+  shopGroup.add(shopLedDome);
 
   // Outdoor Wooden Fruit & Vegetable Produce Crates flanking entrance
   const produceColors = [0xef4444, 0xf97316, 0xfacc15, 0x22c55e, 0xa855f7];
@@ -3389,18 +3485,22 @@ export function buildHouseWorld(
     oCtx.fillText('UMESH TECH WORKSPACE', 256, 98);
   }
   const officeSignTex = new THREE.CanvasTexture(officeSignCanvas);
+  const officeSignMat = new THREE.MeshStandardMaterial({
+    map: officeSignTex,
+    emissive: 0xe0f2fe,
+    emissiveMap: officeSignTex,
+    emissiveIntensity: 0.45,
+    roughness: 0.25,
+  });
   const officeSignMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(4.6, 0.78),
-    new THREE.MeshStandardMaterial({
-      map: officeSignTex,
-      emissive: 0xe0f2fe,
-      emissiveMap: officeSignTex,
-      emissiveIntensity: 0.45,
-      roughness: 0.25,
-    })
+    officeSignMat
   );
   officeSignMesh.position.set(0, 3.04, 2.71);
   officeGroup.add(officeSignMesh);
+  const officeLedDome = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.06, 12), houseCeilingLedMat);
+  officeLedDome.position.set(0, 2.78, 0);
+  officeGroup.add(officeLedDome);
 
   // Office Woven Floor Mat under Desk & Chair
   const officeRug = new THREE.Mesh(
@@ -4286,7 +4386,7 @@ export function buildHouseWorld(
   // Twin Porch Lantern & House Sign
   const porchLanternRight = new THREE.Mesh(
     new THREE.BoxGeometry(0.16, 0.24, 0.16),
-    new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 1.1 })
+    porchLanternMat
   );
   porchLanternRight.position.set(0.92, 2.0, bounds.maxZ + 0.16);
   houseExteriorGroup.add(porchLanternRight);
@@ -4498,6 +4598,20 @@ export function buildHouseWorld(
     neighborHouses,
     nepalWorld,
     bounds,
+    updateHouseNightLights: (isNightOrDusk: boolean) => {
+      porchLanternMat.emissiveIntensity = isNightOrDusk ? 2.15 : 0.22;
+      lanternGlowMat.emissiveIntensity = isNightOrDusk ? 2.05 : 0.25;
+      extWarmWinMat.emissiveIntensity = isNightOrDusk ? 1.95 : 0.2;
+      houseCeilingLedMat.emissiveIntensity = isNightOrDusk ? 1.85 : 0.15;
+      bathLampBarMat.emissiveIntensity = isNightOrDusk ? 1.85 : 0.45;
+      bedLampShadeMat.emissiveIntensity = isNightOrDusk ? 1.9 : 0.25;
+      shopSignMat.emissiveIntensity = isNightOrDusk ? 1.35 : 0.45;
+      officeSignMat.emissiveIntensity = isNightOrDusk ? 1.35 : 0.45;
+      nightPoolMat.opacity = isNightOrDusk ? 0.36 : 0;
+      for (let i = 0; i < nightPoolMeshes.length; i++) {
+        nightPoolMeshes[i].visible = isNightOrDusk;
+      }
+    },
     dispose: () => {
       isDisposed = true;
       outdoor.dispose();
@@ -4505,6 +4619,16 @@ export function buildHouseWorld(
       nepalWorld.dispose();
       bathroomMirror.dispose();
       raisedTileMat.dispose();
+      nightPoolTex.dispose();
+      porchLanternMat.dispose();
+      houseCeilingLedMat.dispose();
+      nightPoolMat.dispose();
+      housePoolGeoLarge.dispose();
+      housePoolGeoSmall.dispose();
+      bathLampBarMat.dispose();
+      bedLampShadeMat.dispose();
+      shopSignMat.dispose();
+      officeSignMat.dispose();
       tvTexture.dispose();
       analogDialTex?.dispose();
       digitalClockTex?.dispose();

@@ -1870,6 +1870,16 @@ export function animatePurnima(
     rig.bodyGroup.position.y = 0.55;
     rig.leftLeg.rotation.x = 0;
     rig.rightLeg.rotation.x = 0;
+  } else if (action === 'receiveMoney') {
+    rig.leftLeg.rotation.x = 0;
+    rig.rightLeg.rotation.x = 0;
+    rig.leftArm.rotation.x = -0.15;
+    rig.leftArm.rotation.z = -0.12;
+    rig.rightArm.rotation.x = -1.08 + Math.sin(elapsed * 7) * 0.08;
+    rig.rightArm.rotation.z = 0.2;
+    rig.rightArm.rotation.y = 0.12;
+    rig.head.rotation.x = 0.08 + Math.sin(elapsed * 5) * 0.04;
+    rig.head.rotation.y = Math.sin(elapsed * 2.5) * 0.06;
   } else {
     // Natural graceful A-pose matching portrait silhouette
     const sway = Math.sin(elapsed * 2.0) * 0.022;

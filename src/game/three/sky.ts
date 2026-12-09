@@ -411,14 +411,14 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
       _midTarget.setHex(0x0f172a);
       _horTarget.setHex(0x1e293b);
       skyColorOut.setHex(0x0f172a);
-      sunLightColorOut.setHex(0x93c5fd);
-      hemiSkyOut.setHex(0x475569);
-      hemiGroundOut.setHex(0x1e293b);
+      sunLightColorOut.setHex(0xbfdbfe);
+      hemiSkyOut.setHex(0x64748b);
+      hemiGroundOut.setHex(0x334155);
       _sunGlowTarget.setHex(0x93c5fd);
       _cloudTopTarget.setHex(0x334155);
       _cloudBaseTarget.setHex(0x1e293b);
-      sunIntensity = 0.52;
-      hemiIntensity = 0.58;
+      sunIntensity = 0.78;
+      hemiIntensity = 0.76;
       starOpacity = 0.78 + Math.sin(elapsed * 2.2) * 0.14;
       sunGlowStrength = 0.06;
     } else if (hour >= 5.3 && hour < 7.3) {
@@ -451,8 +451,8 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
       _sunGlowTarget.setHex(0xfb923c);
       _cloudTopTarget.setHex(t > 0.65 ? 0x64748b : 0xfed7aa);
       _cloudBaseTarget.setHex(t > 0.65 ? 0x334155 : 0xfb7185);
-      sunIntensity = THREE.MathUtils.lerp(1.26, 0.56, t);
-      hemiIntensity = THREE.MathUtils.lerp(0.7, 0.58, t);
+      sunIntensity = THREE.MathUtils.lerp(1.3, 0.78, t);
+      hemiIntensity = THREE.MathUtils.lerp(0.76, 0.72, t);
       starOpacity = Math.max(0, (t - 0.55) / 0.45) * 0.72;
       sunGlowStrength = THREE.MathUtils.lerp(0.82, 0.12, t);
     } else {

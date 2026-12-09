@@ -43,7 +43,34 @@ export interface NeighborHouseRig {
   frontDoorWorldX: number;
   frontDoorWorldZ: number;
   localObstacles: ObstacleBox[];
+  winGlowMat: THREE.MeshStandardMaterial;
+  porchLanternMat: THREE.MeshStandardMaterial;
+  ceilingLedMat: THREE.MeshStandardMaterial;
+  nLampMat: THREE.MeshStandardMaterial;
+  nightPoolMat: THREE.MeshBasicMaterial;
+  nightPoolMeshes: THREE.Mesh[];
+  sharedPointLight?: THREE.PointLight;
   dispose: () => void;
+}
+
+function createNeighborLightPoolTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, 'rgba(255, 245, 200, 0.92)');
+    grad.addColorStop(0.35, 'rgba(253, 224, 71, 0.45)');
+    grad.addColorStop(0.75, 'rgba(251, 191, 36, 0.14)');
+    grad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 export const NEIGHBOR_SPECS: NeighborHouseSpec[] = [
@@ -326,11 +353,22 @@ function makeNameplateTexture(title: string, accentHex: number): THREE.CanvasTex
 export function buildNeighborHouses(
   root: THREE.Group,
   mats: ProceduralMaterialLibrary,
-  indoorLights: THREE.PointLight[]
+  _indoorLights: THREE.PointLight[]
 ): NeighborHouseRig[] {
   const rigs: NeighborHouseRig[] = [];
   const texturesToDispose: THREE.Texture[] = [];
   const matsToDispose: THREE.Material[] = [];
+  const geosToDispose: THREE.BufferGeometry[] = [];
+  const sharedPoolTex = createNeighborLightPoolTexture();
+  texturesToDispose.push(sharedPoolTex);
+  const sharedPorchPoolGeo = new THREE.CircleGeometry(1.9, 16);
+  const sharedRoomPoolGeo = new THREE.CircleGeometry(2.35, 16);
+  geosToDispose.push(sharedPorchPoolGeo, sharedRoomPoolGeo);
+
+  // 1 shared PointLight dynamically positioned at whichever neighbor house is nearest the player at night
+  const sharedPointLight = new THREE.PointLight(0xffdd9e, 0, 14, 1.45);
+  sharedPointLight.position.set(0, 2.35, 22.8);
+  root.add(sharedPointLight);
 
   const trackMat = <T extends THREE.Material>(m: T): T => {
     matsToDispose.push(m);
@@ -557,10 +595,10 @@ export function buildNeighborHouses(
     const nBox = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.52, 0.48), mats.woodLight);
     nBox.position.y = 0.26;
     nStand.add(nBox);
-    const nLamp = new THREE.Mesh(
-      new THREE.ConeGeometry(0.14, 0.2, 8),
-      trackMat(new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 0.7 }))
+    const nLampMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 0.7 })
     );
+    const nLamp = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.2, 8), nLampMat);
     nLamp.position.y = 0.7;
     nStand.add(nLamp);
     group.add(nStand);
@@ -869,6 +907,68 @@ export function buildNeighborHouses(
       exteriorGroup.add(g);
     });
 
+    // Twin Front Porch Carriage Lanterns, Interior Ceiling LED Domes & Warm Light Pools
+    const porchLanternMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xfbbf24,
+        emissiveIntensity: 0.2,
+        roughness: 0.2,
+      })
+    );
+    [-0.9, 0.9].forEach((lx) => {
+      const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.22, 0.15), porchLanternMat);
+      lantern.position.set(lx, 1.98, HALF_D + 0.14);
+      exteriorGroup.add(lantern);
+    });
+
+    const ceilingLedMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfffbeb,
+        emissive: 0xfde68a,
+        emissiveIntensity: 0.15,
+        roughness: 0.2,
+      })
+    );
+    const livingLed = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.06, 12), ceilingLedMat);
+    livingLed.position.set(0, WALL_H - 0.04, 0);
+    group.add(livingLed);
+    const bedLed = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.06, 12), ceilingLedMat);
+    bedLed.position.set(-3.6, WALL_H - 0.04, -2.0);
+    group.add(bedLed);
+
+    const nightPoolMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: sharedPoolTex,
+        color: 0xfde68a,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+      })
+    );
+    const nightPoolMeshes: THREE.Mesh[] = [];
+    const porchPool = new THREE.Mesh(sharedPorchPoolGeo, nightPoolMat);
+    porchPool.rotation.x = -Math.PI / 2;
+    porchPool.position.set(0, 0.088, HALF_D + 0.72);
+    porchPool.visible = false;
+    group.add(porchPool);
+    nightPoolMeshes.push(porchPool);
+
+    [
+      [0, 0.156, 0],
+      [-3.6, 0.156, -2.0],
+    ].forEach(([rx, ry, rz]) => {
+      const rPool = new THREE.Mesh(sharedRoomPoolGeo, nightPoolMat);
+      rPool.rotation.x = -Math.PI / 2;
+      rPool.position.set(rx, ry, rz);
+      rPool.visible = false;
+      group.add(rPool);
+      nightPoolMeshes.push(rPool);
+    });
+
     // Chimney
     const chim = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.65, 0.62), stoneMat);
     chim.position.set(HALF_W * 0.56, eavesY + 1.18, -HALF_D * 0.32);
@@ -892,12 +992,64 @@ export function buildNeighborHouses(
       frontDoorWorldX: doorWorld.x,
       frontDoorWorldZ: doorWorld.z,
       localObstacles,
+      winGlowMat,
+      porchLanternMat,
+      ceilingLedMat,
+      nLampMat,
+      nightPoolMat,
+      nightPoolMeshes,
+      sharedPointLight,
       dispose: () => {
         texturesToDispose.forEach((t) => t.dispose());
         matsToDispose.forEach((m) => m.dispose());
+        geosToDispose.forEach((g) => g.dispose());
       },
     });
   }
 
   return rigs;
+}
+
+export function updateNeighborNightLights(
+  rigs: NeighborHouseRig[],
+  isNightOrDusk: boolean,
+  playerX: number,
+  playerZ: number
+): void {
+  let nearestRig: NeighborHouseRig | null = null;
+  let nearestDist = Infinity;
+
+  for (let i = 0; i < rigs.length; i++) {
+    const r = rigs[i];
+    r.winGlowMat.emissiveIntensity = isNightOrDusk ? 2.0 : 0.15;
+    r.porchLanternMat.emissiveIntensity = isNightOrDusk ? 2.1 : 0.15;
+    r.ceilingLedMat.emissiveIntensity = isNightOrDusk ? 1.9 : 0.1;
+    r.nLampMat.emissiveIntensity = isNightOrDusk ? 1.85 : 0.25;
+    r.nightPoolMat.opacity = isNightOrDusk ? 0.34 : 0;
+    for (let j = 0; j < r.nightPoolMeshes.length; j++) {
+      r.nightPoolMeshes[j].visible = isNightOrDusk;
+    }
+    if (isNightOrDusk) {
+      const d = Math.hypot(r.spec.centerX - playerX, r.spec.centerZ - playerZ);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearestRig = r;
+      }
+    }
+  }
+
+  const sharedLight = rigs[0]?.sharedPointLight;
+  if (sharedLight) {
+    if (isNightOrDusk && nearestRig) {
+      const porchOffsetZ = nearestRig.spec.rotY === 0 ? 1.5 : -1.5;
+      sharedLight.position.set(
+        nearestRig.spec.centerX,
+        2.35,
+        nearestRig.spec.centerZ + porchOffsetZ
+      );
+      sharedLight.intensity = 2.85;
+    } else {
+      sharedLight.intensity = 0;
+    }
+  }
 }

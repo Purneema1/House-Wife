@@ -98,6 +98,7 @@ export type PurnimaAction =
   | 'drive'
   | 'rideBike'
   | 'stumble'
+  | 'receiveMoney'
   | 'jump';
 
 export type UmeshLocation = 'home' | 'driving_to_office' | 'office' | 'driving_home';

@@ -26,20 +26,8 @@ function getIsFullscreenNow(): boolean {
   return false;
 }
 
-export function useFullscreen() {
+export function useFullscreen(autoEnter = true) {
   const [isFullscreen, setIsFullscreen] = useState<boolean>(getIsFullscreenNow);
-
-  useEffect(() => {
-    const sync = () => setIsFullscreen(getIsFullscreenNow());
-    document.addEventListener('fullscreenchange', sync);
-    document.addEventListener('webkitfullscreenchange', sync);
-    window.addEventListener('resize', sync);
-    return () => {
-      document.removeEventListener('fullscreenchange', sync);
-      document.removeEventListener('webkitfullscreenchange', sync);
-      window.removeEventListener('resize', sync);
-    };
-  }, []);
 
   const enterFullscreen = useCallback(async () => {
     if (typeof document === 'undefined') return;
@@ -55,9 +43,40 @@ export function useFullscreen() {
       }
       setIsFullscreen(getIsFullscreenNow());
     } catch {
-      // Ignore if browser or container disallows programmatic fullscreen
+      // Ignore if browser disallows non-gesture fullscreen
     }
   }, []);
+
+  useEffect(() => {
+    const sync = () => setIsFullscreen(getIsFullscreenNow());
+    document.addEventListener('fullscreenchange', sync);
+    document.addEventListener('webkitfullscreenchange', sync);
+    window.addEventListener('resize', sync);
+
+    if (autoEnter) {
+      void enterFullscreen();
+    }
+
+    const onFirstGesture = () => {
+      if (autoEnter && !getIsFullscreenNow()) {
+        void enterFullscreen();
+      }
+    };
+    document.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+    document.addEventListener('touchstart', onFirstGesture, { capture: true, passive: true });
+    document.addEventListener('click', onFirstGesture, { capture: true, passive: true });
+    document.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
+
+    return () => {
+      document.removeEventListener('fullscreenchange', sync);
+      document.removeEventListener('webkitfullscreenchange', sync);
+      window.removeEventListener('resize', sync);
+      document.removeEventListener('pointerdown', onFirstGesture, { capture: true });
+      document.removeEventListener('touchstart', onFirstGesture, { capture: true });
+      document.removeEventListener('click', onFirstGesture, { capture: true });
+      document.removeEventListener('keydown', onFirstGesture, { capture: true });
+    };
+  }, [autoEnter, enterFullscreen]);
 
   const exitFullscreen = useCallback(async () => {
     if (typeof document === 'undefined') return;

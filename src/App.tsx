@@ -14,10 +14,8 @@ import {
   ListChecks,
   Lock,
   LogOut,
-  Maximize2,
   Menu,
   MessageCircle,
-  Minimize2,
   Moon,
   Pause,
   RotateCcw,
@@ -162,7 +160,7 @@ export default function App() {
   });
 
   const isOnline = useOnlineStatus();
-  const { isFullscreen, enterFullscreen, toggleFullscreen } = useFullscreen();
+  const { enterFullscreen } = useFullscreen();
   const joystickRef = useRef<JoystickInput>({ dx: 0, dy: 0, active: false });
   const jumpTriggerRef = useRef<boolean>(false);
   const autoWalkTargetRef = useRef<{
@@ -189,6 +187,40 @@ export default function App() {
     setToastMessage(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 3200);
+  }, []);
+
+  const handleUmeshDeliverSalary = useCallback(() => {
+    setGameState((prev) => {
+      if (prev.umesh.gaveMoneyToday) return prev;
+      const targetDaily = prev.finances.dailySalaryRate || 280;
+      const payout =
+        prev.umesh.pendingSalary > 0
+          ? prev.umesh.pendingSalary
+          : Math.max(0, targetDaily - prev.umesh.salaryToday);
+      const nextMoney = prev.money + payout;
+      return {
+        ...prev,
+        money: nextMoney,
+        umesh: {
+          ...prev.umesh,
+          salaryToday: Math.max(prev.umesh.salaryToday, payout),
+          pendingSalary: 0,
+          gaveMoneyToday: true,
+          officeProgress: 100,
+          currentActivity: 'Doing own work at home',
+        },
+        finances: {
+          ...prev.finances,
+          salaryEarned: prev.finances.salaryEarned + payout,
+          totalEarned: prev.finances.totalEarned + payout,
+          savings: nextMoney,
+        },
+      };
+    });
+    setActiveAction((prev) => (prev === 'idle' || prev === 'walk' ? 'receiveMoney' : prev));
+    window.setTimeout(() => {
+      setActiveAction((prev) => (prev === 'receiveMoney' ? 'idle' : prev));
+    }, 1150);
   }, []);
 
   // Notify when Umesh walks over in the evening and hands his salary to Purnima
@@ -385,7 +417,7 @@ export default function App() {
           umesh.currentActivity = 'Watching TV';
         } else if (nextMins >= 1280 && nextMins < 1320) {
           umesh.location = 'home';
-          if (nextMins >= 1285 && !umesh.gaveMoneyToday) {
+          if (nextMins >= 1300 && !umesh.gaveMoneyToday) {
             const payout =
               umesh.pendingSalary > 0
                 ? umesh.pendingSalary
@@ -401,7 +433,7 @@ export default function App() {
             umesh.gaveMoneyToday = true;
           }
           umesh.currentActivity = umesh.gaveMoneyToday
-            ? 'Gave salary to Purnima'
+            ? 'Doing own work at home'
             : 'Giving money to Purnima';
         } else {
           umesh.location = 'home';
@@ -1184,6 +1216,7 @@ export default function App() {
         onMinimapUpdate={setMinimapSnap}
         onDrivingChange={setDrivingInfo}
         onWorldToast={showToast}
+        onUmeshDeliverSalary={handleUmeshDeliverSalary}
       />
 
       {/* TOP HUD BAR (Left: Level/Clock/Weather | Right: Money/Happiness/XP) */}
@@ -1449,21 +1482,6 @@ export default function App() {
                 className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
               >
                 <Settings className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-200" />
-              </button>
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  void toggleFullscreen();
-                }}
-                aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                title={isFullscreen ? 'Exit Fullscreen' : 'Full Screen (Hide Status Bar)'}
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
-              >
-                {isFullscreen ? (
-                  <Minimize2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
-                ) : (
-                  <Maximize2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-300" />
-                )}
               </button>
             </div>
             {(currentRoom === 'bathroom' ||
@@ -1889,12 +1907,8 @@ export default function App() {
         <TitleScreen
           gameState={gameState}
           hasSave={hasSave}
-          isFullscreen={isFullscreen}
           onEnterFullscreen={() => {
             void enterFullscreen();
-          }}
-          onToggleFullscreen={() => {
-            void toggleFullscreen();
           }}
           onPlay={() => {
             void enterFullscreen();

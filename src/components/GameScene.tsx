@@ -21,6 +21,7 @@ import { createMaterialLibrary } from '../game/three/materials';
 import {
   applyNeighborHouseCollisions,
   detectActiveNeighborHouse,
+  updateNeighborNightLights,
   worldToNeighborLocal,
 } from '../game/three/neighbors';
 import { getNepalRiverCenterX, getNepalSurfaceFloorY } from '../game/three/nepalWorld';
@@ -120,6 +121,7 @@ interface GameSceneProps {
   onMinimapUpdate: (snap: MinimapSnapshot) => void;
   onDrivingChange?: (info: DrivingHudInfo) => void;
   onWorldToast?: (message: string) => void;
+  onUmeshDeliverSalary?: () => void;
 }
 
 const _camGoal = new THREE.Vector3();
@@ -360,6 +362,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
   onMinimapUpdate,
   onDrivingChange,
   onWorldToast,
+  onUmeshDeliverSalary,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef(gameState);
@@ -394,6 +397,10 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
   const worldToastCallbackRef = useRef(onWorldToast);
   worldToastCallbackRef.current = onWorldToast;
+
+  const deliverSalaryCallbackRef = useRef(onUmeshDeliverSalary);
+  deliverSalaryCallbackRef.current = onUmeshDeliverSalary;
+  const deliveredDayRef = useRef<number>(-1);
 
   const worldKey = `${gameState.level}|${gameState.ownedItems.slice().sort().join(',')}|${gameState.dirtSpotsRemaining}`;
   const worldKeyRef = useRef(worldKey);
@@ -430,7 +437,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = isTouchDevice ? 1.28 : 1.14;
     const initDpr =
       stateRef.current.settings.displayQuality === 'high'
         ? Math.min(window.devicePixelRatio || 1, maxTargetDpr)
@@ -449,10 +456,10 @@ export const GameScene: React.FC<GameSceneProps> = ({
     scene.background = new THREE.Color(0x5bc0f8);
     scene.fog = new THREE.Fog(0x5bc0f8, 82, 245);
 
-    if (!isSoftwareGl && !isTouchDevice) {
+    if (!isSoftwareGl) {
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
       scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-      scene.environmentIntensity = 0.42;
+      scene.environmentIntensity = isTouchDevice ? 0.58 : 0.44;
       pmremGenerator.dispose();
     }
 
@@ -469,7 +476,10 @@ export const GameScene: React.FC<GameSceneProps> = ({
       340
     );
 
-    const hemiLight = new THREE.HemisphereLight(0xbbe8ff, 0x4f7736, 0.84);
+    const ambientFill = new THREE.AmbientLight(0xfff7ed, isTouchDevice ? 0.44 : 0.22);
+    scene.add(ambientFill);
+
+    const hemiLight = new THREE.HemisphereLight(0xbbe8ff, 0x4f7736, 0.86);
     scene.add(hemiLight);
 
     const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.65);
@@ -487,7 +497,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     sunLight.shadow.normalBias = 0.055;
     scene.add(sunLight);
 
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.4);
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, isTouchDevice ? 0.56 : 0.42);
     rimLight.position.set(-16, 12, -18);
     scene.add(rimLight);
 
@@ -916,13 +926,17 @@ export const GameScene: React.FC<GameSceneProps> = ({
       const hour = minutes / 60;
 
       if (hour >= 20.5 || hour < 5.5) {
-        worldRefs.indoorLights.forEach((l) => (l.intensity = 2.6));
+        worldRefs.indoorLights.forEach((l) => (l.intensity = 2.85));
+        ambientFill.intensity = isTouchDevice ? 0.52 : 0.28;
       } else if (hour >= 5.5 && hour < 7.2) {
-        worldRefs.indoorLights.forEach((l) => (l.intensity = 1.25));
+        worldRefs.indoorLights.forEach((l) => (l.intensity = 1.4));
+        ambientFill.intensity = isTouchDevice ? 0.45 : 0.24;
       } else if (hour >= 17.5 && hour < 20.5) {
-        worldRefs.indoorLights.forEach((l) => (l.intensity = 1.9));
+        worldRefs.indoorLights.forEach((l) => (l.intensity = 2.2));
+        ambientFill.intensity = isTouchDevice ? 0.48 : 0.26;
       } else {
-        worldRefs.indoorLights.forEach((l) => (l.intensity = 1.0));
+        worldRefs.indoorLights.forEach((l) => (l.intensity = 1.05));
+        ambientFill.intensity = isTouchDevice ? 0.42 : 0.22;
       }
 
       skyAtmosphere.update(minutes, weather, tElapsed, tDelta, sunLight, hemiLight);
@@ -1792,22 +1806,43 @@ export const GameScene: React.FC<GameSceneProps> = ({
         uIdleYaw = Math.PI;
         umeshMode = 'watchTV';
       } else if (mins >= 1280 && mins < 1320) {
-        // 9:20 PM - 10:00 PM: Walk to wife Purnima and hand her the office salary money!
+        // 9:20 PM - 10:00 PM: Hand salary money to Purnima, then stop following & go do own home tasks
         setUmeshOutfit(umesh, 'sleepwear');
-        showCash = !gs.umesh.gaveMoneyToday || mins < 1304;
-        const pRoom = detectRoom(pPos.x, pPos.z, worldRefs.bounds);
-        if (pRoom === 'bathroom') {
-          uGoalX = -2.45;
-          uGoalZ = 1.8;
-        } else if (pRoom === 'living' || pRoom === 'outdoor') {
-          uGoalX = THREE.MathUtils.clamp(pPos.x, -2.6, 6.0);
-          uGoalZ = pPos.z > 2.4 ? pPos.z - 0.92 : pPos.z + 0.92;
+        if (!gs.umesh.gaveMoneyToday) {
+          showCash = true;
+          const pRoom = detectRoom(pPos.x, pPos.z, worldRefs.bounds);
+          if (pRoom === 'bathroom') {
+            uGoalX = -2.45;
+            uGoalZ = 1.8;
+          } else if (pRoom === 'living' || pRoom === 'outdoor') {
+            uGoalX = THREE.MathUtils.clamp(pPos.x, -2.6, 6.0);
+            uGoalZ = pPos.z > 2.4 ? pPos.z - 0.92 : pPos.z + 0.92;
+          } else {
+            uGoalX = pPos.x;
+            uGoalZ = pPos.z + 0.85;
+          }
+          const distToWife = Math.hypot(pPos.x - uPos.x, pPos.z - uPos.z);
+          uIdleYaw = Math.atan2(pPos.x - uPos.x, pPos.z - uPos.z);
+          umeshMode = distToWife < 1.8 ? 'giveMoney' : 'walk';
+          if ((distToWife < 1.55 || mins >= 1298) && deliveredDayRef.current !== gs.day) {
+            deliveredDayRef.current = gs.day;
+            deliverSalaryCallbackRef.current?.();
+          }
         } else {
-          uGoalX = pPos.x;
-          uGoalZ = pPos.z + 0.85;
+          // Wife already received the money: Umesh does his own work at home and does NOT follow her!
+          showCash = false;
+          if (mins < 1304) {
+            uGoalX = 1.95;
+            uGoalZ = -4.25;
+            uIdleYaw = Math.PI;
+            umeshMode = 'idle';
+          } else {
+            uGoalX = -4.2;
+            uGoalZ = -2.1;
+            uIdleYaw = Math.PI * 0.5;
+            umeshMode = 'getReady';
+          }
         }
-        uIdleYaw = Math.atan2(pPos.x - uPos.x, pPos.z - uPos.z);
-        umeshMode = showCash ? 'giveMoney' : 'idle';
       } else {
         // 10:00 PM - 6:00 AM: Walk into bedroom & sleep in bed
         setUmeshOutfit(umesh, 'sleepwear');
@@ -2388,6 +2423,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
           }
         },
       });
+      worldRefs.updateHouseNightLights(isDuskOrNight);
+      updateNeighborNightLights(worldRefs.neighborHouses, isDuskOrNight, pPos.x, pPos.z);
       worldRefs.nepalWorld.update(elapsed, delta, isDuskOrNight);
 
       // 4. Weather & Day/Night Lighting + Natural Sky/Clouds/Sun/Moon

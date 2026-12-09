@@ -87,15 +87,45 @@ export interface CrashFxParticle {
   maxLife: number;
 }
 
+export interface StreetLampPoolItem {
+  coneMat: THREE.MeshBasicMaterial;
+  coneMesh: THREE.Mesh;
+  poolMat: THREE.MeshBasicMaterial;
+  poolMesh: THREE.Mesh;
+  bulbX: number;
+  bulbZ: number;
+}
+
 export interface OutdoorWorldRig {
   vehicles: StreetVehicleRig[];
   pedestrians: StreetPedestrianRig[];
   butterflies: ButterflyRig[];
   streetLampGlows: THREE.MeshStandardMaterial[];
+  streetLampPools: StreetLampPoolItem[];
   streetLampLights: THREE.PointLight[];
   fxPool: CrashFxParticle[];
   spawnCrashFx: (x: number, y: number, z: number, kind: 'crash' | 'bump') => void;
   dispose: () => void;
+}
+
+function createWarmLightPoolTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, 'rgba(255, 247, 204, 0.95)');
+    grad.addColorStop(0.32, 'rgba(253, 224, 71, 0.52)');
+    grad.addColorStop(0.7, 'rgba(251, 191, 36, 0.16)');
+    grad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 function createRealisticTree(
@@ -944,10 +974,12 @@ export function buildGardenAndStreetWorld(
   hasDog: boolean,
   root: THREE.Group,
   obstacles: ObstacleBox[],
-  indoorLights: THREE.PointLight[]
+  _indoorLights: THREE.PointLight[]
 ): OutdoorWorldRig {
   const streetLampGlows: THREE.MeshStandardMaterial[] = [];
+  const streetLampPools: StreetLampPoolItem[] = [];
   const streetLampLights: THREE.PointLight[] = [];
+  const lampPoolTex = createWarmLightPoolTexture();
   const butterflies: ButterflyRig[] = [];
 
   // A. LUSH 3D GARDEN: FLOWERING TREES, FRUIT TREES, RAISED FLOWER BEDS, BENCH & BUTTERFLIES
@@ -1175,11 +1207,18 @@ export function buildGardenAndStreetWorld(
   farSidewalk.receiveShadow = true;
   root.add(farSidewalk);
 
-  // Decorative Streetlamps along the boulevard
+  // Real-Life Streetlamps along both sides of the boulevard & bridge approaches
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 });
-  [-13.5, -2.6, 11.5, 22.8].forEach((lx) => {
+  const coneGeo = new THREE.CylinderGeometry(0.18, 1.65, 3.15, 12, 1, true);
+  const poolGeo = new THREE.CircleGeometry(2.75, 18);
+  const lampSpecs: { x: number; z: number; yaw: number }[] = [
+    ...[-33.0, -22.5, -13.5, -2.6, 11.5, 22.8, 33.4].map((x) => ({ x, z: 10.72, yaw: 0 })),
+    ...[-28.0, -16.5, -6.5, 4.5, 16.5, 28.5, 51.5].map((x) => ({ x, z: 17.88, yaw: Math.PI })),
+  ];
+  lampSpecs.forEach(({ x: lx, z: lz, yaw }) => {
     const lamp = new THREE.Group();
-    lamp.position.set(lx, 0, 11.15);
+    lamp.position.set(lx, 0, lz);
+    lamp.rotation.y = yaw;
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 3.4, 8), poleMat);
     pole.position.y = 1.7;
     pole.castShadow = true;
@@ -1190,15 +1229,62 @@ export function buildGardenAndStreetWorld(
     const bulbMat = new THREE.MeshStandardMaterial({
       color: 0xfef3c7,
       emissive: 0xfbbf24,
-      emissiveIntensity: 0.35,
-      roughness: 0.25,
+      emissiveIntensity: 0.25,
+      roughness: 0.2,
     });
     streetLampGlows.push(bulbMat);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), bulbMat);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 10), bulbMat);
     bulb.position.set(0, 3.24, 0.58);
     lamp.add(bulb);
+
+    const coneMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const coneMesh = new THREE.Mesh(coneGeo, coneMat);
+    coneMesh.position.set(0, 1.62, 0.58);
+    coneMesh.visible = false;
+    lamp.add(coneMesh);
+
+    const poolMat = new THREE.MeshBasicMaterial({
+      map: lampPoolTex,
+      color: 0xfde68a,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+    });
+    const poolMesh = new THREE.Mesh(poolGeo, poolMat);
+    poolMesh.rotation.x = -Math.PI / 2;
+    poolMesh.position.set(0, 0.032, 0.62);
+    poolMesh.visible = false;
+    lamp.add(poolMesh);
+
+    const dirSign = yaw === 0 ? 1 : -1;
+    streetLampPools.push({
+      coneMat,
+      coneMesh,
+      poolMat,
+      poolMesh,
+      bulbX: lx,
+      bulbZ: lz + dirSign * 0.62,
+    });
     root.add(lamp);
   });
+
+  // 2 pooled dynamic PointLights moved at runtime to the 2 nearest streetlamps for real-life shadowless street glow
+  for (let i = 0; i < 2; i++) {
+    const sl = new THREE.PointLight(0xffcf75, 0, 15, 1.5);
+    sl.position.set(i === 0 ? -2.6 : 11.5, 3.05, 11.4);
+    root.add(sl);
+    streetLampLights.push(sl);
+  }
 
   // Moving 3D Street Vehicles: Cars, Motorbikes & Scooters driving smoothly in separate lanes + GTA hijackable!
   const vehicles: StreetVehicleRig[] = [];
@@ -1430,11 +1516,21 @@ export function buildGardenAndStreetWorld(
     pedestrians,
     butterflies,
     streetLampGlows,
+    streetLampPools,
     streetLampLights,
     fxPool,
     spawnCrashFx,
     dispose: () => {
       Object.values(butterflyTextures).forEach((t) => t.dispose());
+      lampPoolTex.dispose();
+      coneGeo.dispose();
+      poolGeo.dispose();
+      poleMat.dispose();
+      streetLampGlows.forEach((m) => m.dispose());
+      streetLampPools.forEach((p) => {
+        p.coneMat.dispose();
+        p.poolMat.dispose();
+      });
       fxSphereGeo.dispose();
       sparkMat.dispose();
       smokeMat.dispose();
@@ -1974,9 +2070,45 @@ export function updateOutdoorWorld(
     b.rightWingPivot.rotation.z = flap;
   }
 
-  // 4. Streetlamp dusk/night glow
-  const bulbEmissive = isNightOrDusk ? 1.85 : 0.2;
+  // 4. Streetlamp dusk/night glow, warm asphalt light pools & 2 pooled dynamic PointLights
+  const bulbEmissive = isNightOrDusk ? 2.1 : 0.2;
   for (let i = 0; i < rig.streetLampGlows.length; i++) {
     rig.streetLampGlows[i].emissiveIntensity = bulbEmissive;
+  }
+  const px = context?.playerPos?.x ?? 0;
+  const pz = context?.playerPos?.z ?? 12;
+  let nearestIdx1 = -1;
+  let nearestIdx2 = -1;
+  let nearestD1 = Infinity;
+  let nearestD2 = Infinity;
+  for (let i = 0; i < rig.streetLampPools.length; i++) {
+    const item = rig.streetLampPools[i];
+    item.coneMesh.visible = isNightOrDusk;
+    item.poolMesh.visible = isNightOrDusk;
+    item.coneMat.opacity = isNightOrDusk ? 0.16 : 0;
+    item.poolMat.opacity = isNightOrDusk ? 0.44 : 0;
+    if (isNightOrDusk) {
+      const d = Math.hypot(item.bulbX - px, item.bulbZ - pz);
+      if (d < nearestD1) {
+        nearestD2 = nearestD1;
+        nearestIdx2 = nearestIdx1;
+        nearestD1 = d;
+        nearestIdx1 = i;
+      } else if (d < nearestD2) {
+        nearestD2 = d;
+        nearestIdx2 = i;
+      }
+    }
+  }
+  const nearestIndices = [nearestIdx1, nearestIdx2];
+  for (let i = 0; i < rig.streetLampLights.length; i++) {
+    const l = rig.streetLampLights[i];
+    const idx = nearestIndices[i];
+    if (isNightOrDusk && idx >= 0 && rig.streetLampPools[idx]) {
+      l.position.set(rig.streetLampPools[idx].bulbX, 3.05, rig.streetLampPools[idx].bulbZ);
+      l.intensity = 2.85;
+    } else {
+      l.intensity = 0;
+    }
   }
 }

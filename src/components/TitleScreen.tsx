@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Maximize2, Minimize2, RotateCcw, Settings } from 'lucide-react';
+import { Download, RotateCcw, Settings } from 'lucide-react';
 import titleSceneLandscapeImg from '../assets/images/title_scene_landscape.webp';
 import titleScenePortraitImg from '../assets/images/title_scene_portrait.webp';
 import { HOUSE_LEVELS } from '../game/catalog';
@@ -12,7 +12,6 @@ interface TitleScreenProps {
   hasSave: boolean;
   isFullscreen?: boolean;
   onEnterFullscreen?: () => void;
-  onToggleFullscreen?: () => void;
   onPlay: () => void;
   onNewGame: () => void;
   onOpenSettings: () => void;
@@ -23,7 +22,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   hasSave,
   isFullscreen = false,
   onEnterFullscreen,
-  onToggleFullscreen,
   onPlay,
   onNewGame,
   onOpenSettings,
@@ -57,27 +55,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       }}
       className="fixed inset-0 w-full h-[100dvh] z-40 overflow-hidden select-none bg-gradient-to-b from-sky-400 via-amber-200 to-emerald-600"
     >
-      {/* Top-right Fullscreen Toggle so status bar & navigation bar hide cleanly */}
-      {onToggleFullscreen && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            sound.unlockAudio();
-            sound.playTap();
-            onToggleFullscreen();
-          }}
-          aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-          title={isFullscreen ? 'Exit Fullscreen' : 'Full Screen (Hide Status Bar)'}
-          className="fixed top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 w-11 h-11 rounded-2xl bg-slate-900/60 hover:bg-slate-900/80 border border-white/25 text-white shadow-lg backdrop-blur-sm flex items-center justify-center active:scale-90 transition"
-        >
-          {isFullscreen ? (
-            <Minimize2 className="w-5 h-5 text-amber-300" />
-          ) : (
-            <Maximize2 className="w-5 h-5 text-white" />
-          )}
-        </button>
-      )}
 
       {/* Fast WebP full-bleed animated illustrated scene featuring the House, Purnima & Umesh */}
       {!imageFailed && (
