@@ -1187,7 +1187,7 @@ export default function App() {
   );
 
   return (
-    <div className="relative w-full h-[100dvh] overflow-hidden bg-slate-950 select-none">
+    <div className="fixed inset-0 w-full h-full overflow-hidden bg-slate-950 select-none">
       {/* 3D Interactive World */}
       <GameScene
         gameState={gameState}

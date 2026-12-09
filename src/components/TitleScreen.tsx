@@ -53,7 +53,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       onClick={() => {
         if (!isFullscreen) onEnterFullscreen?.();
       }}
-      className="fixed inset-0 w-full h-[100dvh] z-40 overflow-hidden select-none bg-gradient-to-b from-sky-400 via-amber-200 to-emerald-600"
+      className="fixed inset-0 w-full h-full z-40 overflow-hidden select-none bg-gradient-to-b from-sky-400 via-amber-200 to-emerald-600"
     >
 
       {/* Fast WebP full-bleed animated illustrated scene featuring the House, Purnima & Umesh */}
