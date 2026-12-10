@@ -1918,13 +1918,13 @@ export function buildHouseWorld(
     root.add(fr);
   });
 
-  // Decorative Roof Trim / Overhang
+  // Decorative Roof Cornice Trim (sits neatly flush under exterior roof eaves with zero protrusion)
   const trimMat =
     level >= 5
       ? new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3, metalness: 0.6 })
       : mats.roofTile;
-  const northRoofTrim = new THREE.Mesh(new THREE.BoxGeometry(houseW + 0.8, 0.35, 0.9), trimMat);
-  northRoofTrim.position.set(centerX, wallH + 0.28, bounds.minZ - 0.15);
+  const northRoofTrim = new THREE.Mesh(new THREE.BoxGeometry(houseW + 0.24, 0.1, 0.26), trimMat);
+  northRoofTrim.position.set(centerX, wallH + 0.06, bounds.minZ - 0.03);
   northRoofTrim.castShadow = true;
   root.add(northRoofTrim);
 
@@ -4475,7 +4475,7 @@ export function buildHouseWorld(
     houseExteriorGroup.add(railTop);
   });
 
-  // Front Porch Pitched Canopy Roof + Gable Pediment
+  // Front Porch Pitched Canopy Roof + Flashing Trim + Columns Beam
   const porchRoofLen = 3.45;
   const porchSlope = new THREE.Mesh(new THREE.BoxGeometry(porchRoofLen, 0.12, 1.38), extRoofMat);
   porchSlope.position.set(0, 2.72, bounds.maxZ + 0.58);
@@ -4483,9 +4483,13 @@ export function buildHouseWorld(
   porchSlope.castShadow = true;
   houseExteriorGroup.add(porchSlope);
 
-  const porchBeam = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.16, 0.16), extFasciaMat);
+  const porchBeam = new THREE.Mesh(new THREE.BoxGeometry(3.12, 0.16, 0.16), extFasciaMat);
   porchBeam.position.set(0, 2.52, bounds.maxZ + 0.96);
   houseExteriorGroup.add(porchBeam);
+
+  const porchWallFlash = new THREE.Mesh(new THREE.BoxGeometry(porchRoofLen + 0.04, 0.1, 0.1), extFasciaMat);
+  porchWallFlash.position.set(0, 2.91, bounds.maxZ - 0.04);
+  houseExteriorGroup.add(porchWallFlash);
 
   // Twin Porch Lantern & House Sign
   const porchLanternRight = new THREE.Mesh(
@@ -4495,7 +4499,7 @@ export function buildHouseWorld(
   porchLanternRight.position.set(0.92, 2.0, bounds.maxZ + 0.16);
   houseExteriorGroup.add(porchLanternRight);
 
-  // E. Full Realistic Pitched Gable Roof + Gable End Walls + Front Cross-Gable + Chimney + Rain Gutters
+  // E. Full Realistic Pitched Gable Roof + Flush Pentagon Gable Walls + Front Cross-Gable + Chimney + Gutters
   const eavesY = wallH + 0.14; // 3.04m
   const roofRise = 2.35;
   const halfSpanZ = (houseD + 1.05) / 2;
@@ -4503,7 +4507,7 @@ export function buildHouseWorld(
   const slopeAng = Math.atan2(roofRise, halfSpanZ);
   const roofFullW = houseW + 1.15;
 
-  // Front & Back Main Roof Slopes
+  // Front & Back Main Roof Slopes + Tilted Eaves Fascia + Rake Trim
   [-1, 1].forEach((side) => {
     const slope = new THREE.Mesh(new THREE.BoxGeometry(roofFullW, 0.16, slopeLen), extRoofMat);
     slope.position.set(centerX, eavesY + roofRise / 2, centerZ + side * (halfSpanZ / 2));
@@ -4512,9 +4516,22 @@ export function buildHouseWorld(
     slope.receiveShadow = true;
     houseExteriorGroup.add(slope);
 
-    const eavesFascia = new THREE.Mesh(new THREE.BoxGeometry(roofFullW + 0.04, 0.16, 0.08), extFasciaMat);
-    eavesFascia.position.set(centerX, eavesY - 0.02, centerZ + side * halfSpanZ);
+    const eavesFascia = new THREE.Mesh(new THREE.BoxGeometry(roofFullW + 0.06, 0.14, 0.08), extFasciaMat);
+    eavesFascia.position.set(centerX, eavesY - 0.03, centerZ + side * halfSpanZ);
+    eavesFascia.rotation.x = side * slopeAng;
     houseExteriorGroup.add(eavesFascia);
+
+    // Side Rake Fascia Boards along West & East roof edges
+    [-1, 1].forEach((xSide) => {
+      const rake = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.15, slopeLen), extFasciaMat);
+      rake.position.set(
+        centerX + xSide * (roofFullW / 2 - 0.02),
+        eavesY + roofRise / 2 - 0.01,
+        centerZ + side * (halfSpanZ / 2)
+      );
+      rake.rotation.x = side * slopeAng;
+      houseExteriorGroup.add(rake);
+    });
   });
 
   // Top Roof Ridge Cap
@@ -4523,59 +4540,98 @@ export function buildHouseWorld(
   ridgeCap.position.set(centerX, eavesY + roofRise + 0.04, centerZ);
   houseExteriorGroup.add(ridgeCap);
 
-  // Left & Right Gable End Triangles (closes both ends flush!)
+  // Left & Right Gable End Pentagon Walls (exact roof slope match -> zero corner/eave gaps!)
+  const gableBaseY = wallH + 0.08;
+  const eaveWallTopY = eavesY - gableBaseY + roofRise * (0.525 / halfSpanZ) - 0.03;
+  const peakWallTopY = eavesY - gableBaseY + roofRise - 0.03;
   const gableShape = new THREE.Shape();
   gableShape.moveTo(-houseD / 2, 0);
   gableShape.lineTo(houseD / 2, 0);
-  gableShape.lineTo(0, roofRise);
+  gableShape.lineTo(houseD / 2, eaveWallTopY);
+  gableShape.lineTo(0, peakWallTopY);
+  gableShape.lineTo(-houseD / 2, eaveWallTopY);
   gableShape.closePath();
   const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.24, bevelEnabled: false });
   gableGeo.rotateY(Math.PI / 2);
 
   [bounds.minX - 0.12, bounds.maxX - 0.12].forEach((gx) => {
     const gable = new THREE.Mesh(gableGeo, wallMat);
-    gable.position.set(gx, eavesY - 0.04, centerZ);
+    gable.position.set(gx, gableBaseY, centerZ);
     gable.castShadow = true;
     houseExteriorGroup.add(gable);
   });
 
-  // Front Center Cross-Gable Dormer Peak with Arched Attic Window & Flower Box!
-  const crossGableW = 4.6;
-  const crossGableRise = 1.95;
+  // Front Center Cross-Gable Dormer Peak (valley-trimmed so back NEVER pokes past main ridge/slope!)
+  const crossGableW = 4.3;
+  const cgHalfW = crossGableW / 2;
+  const crossGableRise = 1.68;
+  const zRidgeMeet = centerZ + halfSpanZ * (1 - crossGableRise / roofRise);
+  const cgFrontZ = bounds.maxZ + 0.02;
+  const cgWallDepth = Math.max(1.2, cgFrontZ - zRidgeMeet);
+
   const cgShape = new THREE.Shape();
-  cgShape.moveTo(-crossGableW / 2, 0);
-  cgShape.lineTo(crossGableW / 2, 0);
-  cgShape.lineTo(0, crossGableRise);
+  cgShape.moveTo(-cgHalfW, 0);
+  cgShape.lineTo(cgHalfW, 0);
+  cgShape.lineTo(0, crossGableRise - 0.02);
   cgShape.closePath();
-  const cgGeo = new THREE.ExtrudeGeometry(cgShape, { depth: houseD * 0.52, bevelEnabled: false });
+  const cgGeo = new THREE.ExtrudeGeometry(cgShape, { depth: cgWallDepth, bevelEnabled: false });
   const crossGableBody = new THREE.Mesh(cgGeo, wallMat);
-  crossGableBody.position.set(0, eavesY - 0.05, bounds.maxZ - houseD * 0.52);
+  crossGableBody.position.set(0, gableBaseY, zRidgeMeet);
   crossGableBody.castShadow = true;
   houseExteriorGroup.add(crossGableBody);
 
-  const cgSlopeLen = Math.hypot(crossGableW / 2 + 0.35, crossGableRise);
-  const cgSlopeAng = Math.atan2(crossGableRise, crossGableW / 2 + 0.35);
+  const cgRoofOverhangX = 0.32;
+  const cgSpanX = cgHalfW + cgRoofOverhangX;
+  const cgSlopeLen = Math.hypot(cgSpanX, crossGableRise);
+  const cgSlopeAng = Math.atan2(crossGableRise, cgSpanX);
+  const cgRoofFrontZ = bounds.maxZ + 0.42;
+  const cgRoofBackZ = zRidgeMeet - 0.14;
+  const cgRoofDepth = Math.max(1.4, cgRoofFrontZ - cgRoofBackZ);
+  const cgRoofCenterZ = (cgRoofFrontZ + cgRoofBackZ) / 2;
+
   [-1, 1].forEach((side) => {
     const cgRoof = new THREE.Mesh(
-      new THREE.BoxGeometry(cgSlopeLen, 0.14, houseD * 0.56 + 0.4),
+      new THREE.BoxGeometry(cgSlopeLen, 0.14, cgRoofDepth),
       extRoofMat
     );
     cgRoof.position.set(
-      side * ((crossGableW / 2 + 0.35) / 2),
-      eavesY + crossGableRise / 2 + 0.04,
-      bounds.maxZ - houseD * 0.26 + 0.15
+      side * (cgSpanX / 2),
+      eavesY + crossGableRise / 2 + 0.02,
+      cgRoofCenterZ
     );
     cgRoof.rotation.z = -side * cgSlopeAng;
     cgRoof.castShadow = true;
+    cgRoof.receiveShadow = true;
     houseExteriorGroup.add(cgRoof);
+
+    // Front Cross-Gable Bargeboard Fascia
+    const cgBarge = new THREE.Mesh(
+      new THREE.BoxGeometry(cgSlopeLen + 0.06, 0.13, 0.08),
+      extFasciaMat
+    );
+    cgBarge.position.set(
+      side * (cgSpanX / 2),
+      eavesY + crossGableRise / 2 + 0.01,
+      cgRoofFrontZ - 0.02
+    );
+    cgBarge.rotation.z = -side * cgSlopeAng;
+    houseExteriorGroup.add(cgBarge);
   });
+
+  const cgRidgeCap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.11, cgRoofDepth + 0.04, 10),
+    extRoofMat
+  );
+  cgRidgeCap.rotation.x = Math.PI / 2;
+  cgRidgeCap.position.set(0, eavesY + crossGableRise + 0.04, cgRoofCenterZ);
+  houseExteriorGroup.add(cgRidgeCap);
 
   // Arched Attic Window on Cross-Gable Front Face
   const atticWinFrame = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.88, 0.08), extFasciaMat);
-  atticWinFrame.position.set(0, eavesY + 0.72, bounds.maxZ + 0.03);
+  atticWinFrame.position.set(0, eavesY + 0.64, bounds.maxZ + 0.03);
   houseExteriorGroup.add(atticWinFrame);
   const atticWinGlass = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.72, 0.095), extWarmWinMat);
-  atticWinGlass.position.set(0, eavesY + 0.72, bounds.maxZ + 0.035);
+  atticWinGlass.position.set(0, eavesY + 0.64, bounds.maxZ + 0.035);
   houseExteriorGroup.add(atticWinGlass);
   const atticWinTop = new THREE.Mesh(
     new THREE.CylinderGeometry(0.42, 0.42, 0.095, 16, 1, false, 0, Math.PI),
@@ -4583,27 +4639,33 @@ export function buildHouseWorld(
   );
   atticWinTop.rotation.x = Math.PI / 2;
   atticWinTop.rotation.z = Math.PI / 2;
-  atticWinTop.position.set(0, eavesY + 1.06, bounds.maxZ + 0.035);
+  atticWinTop.position.set(0, eavesY + 0.98, bounds.maxZ + 0.035);
   houseExteriorGroup.add(atticWinTop);
   const atticCrossV = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.9, 0.11), extFasciaMat);
-  atticCrossV.position.set(0, eavesY + 0.78, bounds.maxZ + 0.04);
+  atticCrossV.position.set(0, eavesY + 0.7, bounds.maxZ + 0.04);
   houseExteriorGroup.add(atticCrossV);
   const atticCrossH = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.045, 0.11), extFasciaMat);
-  atticCrossH.position.set(0, eavesY + 0.75, bounds.maxZ + 0.04);
+  atticCrossH.position.set(0, eavesY + 0.67, bounds.maxZ + 0.04);
   houseExteriorGroup.add(atticCrossH);
 
-  // Brick Chimney Stack + Terracotta Flue Pots
+  // Brick Chimney Stack + Roof Flashing Apron + Terracotta Flue Pots
   const chimney = new THREE.Group();
-  chimney.position.set(centerX + houseW * 0.28, eavesY + 1.45, centerZ - houseD * 0.18);
-  const chimShaft = new THREE.Mesh(new THREE.BoxGeometry(0.76, 2.05, 0.76), extStoneMat);
+  const chimZ = centerZ - houseD * 0.18;
+  const chimRoofY = eavesY + roofRise * (1 - Math.abs(chimZ - centerZ) / halfSpanZ);
+  chimney.position.set(centerX + houseW * 0.28, chimRoofY + 0.45, chimZ);
+  const chimFlash = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.22, 0.94), extGutterMat);
+  chimFlash.position.y = -0.48;
+  chimFlash.rotation.x = -slopeAng;
+  chimney.add(chimFlash);
+  const chimShaft = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.9, 0.76), extStoneMat);
   chimShaft.castShadow = true;
   chimney.add(chimShaft);
   const chimCrown = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.14, 0.9), extFasciaMat);
-  chimCrown.position.y = 1.05;
+  chimCrown.position.y = 0.98;
   chimney.add(chimCrown);
   [-0.18, 0.18].forEach((px) => {
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.28, 10), extRoofMat);
-    pot.position.set(px, 1.24, 0);
+    pot.position.set(px, 1.17, 0);
     chimney.add(pot);
   });
   houseExteriorGroup.add(chimney);

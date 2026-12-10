@@ -222,6 +222,7 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
           voiceName: currentTarget.voiceName,
           voiceStyle: currentTarget.voiceStyle,
           message: trimmed,
+          languageHint: speechLang,
           history: prevMessages.slice(-8).map((m) => ({ role: m.role, text: m.text })),
           worldContext,
         }),
@@ -252,8 +253,14 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
         [currentTarget.id]: [...(prev[currentTarget.id] ?? []), modelMsg],
       }));
 
-      if (soundEnabled && data.audioBase64) {
-        await playAndTrackVoice(modelMsg.id, data.audioBase64, data.mimeType || 'audio/wav', true);
+      if (soundEnabled) {
+        if (data.audioBase64) {
+          await playAndTrackVoice(modelMsg.id, data.audioBase64, data.mimeType || 'audio/wav', true);
+        } else {
+          setSpeakingId(modelMsg.id);
+          await sound.speakTextFallback(data.reply, speechLang);
+          setSpeakingId((prev) => (prev === modelMsg.id ? null : prev));
+        }
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to reach AI conversation server.');

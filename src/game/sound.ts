@@ -10,8 +10,10 @@ export interface AmbientAudioState {
   riverProximity?: number; // 0..1
   playerDriveActive?: boolean;
   playerDriveSpeed?: number;
-  playerDriveKind?: 'car' | 'motorbike' | 'scooter' | 'plane' | null;
+  playerDriveKind?: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter' | null;
   playerTurbo?: boolean;
+  policeChaseActive?: boolean;
+  policeProximity?: number; // 0..1
   isPaused: boolean;
 }
 
@@ -24,6 +26,7 @@ class SoundEngine {
 
   private activeVoiceUrl: string | null = null;
   private audioPrimed = false;
+  private voiceDucking = false;
 
   // Continuous ambient node graphs (lazily created on first user-unlocked AudioContext)
   private ambientReady = false;
@@ -43,6 +46,12 @@ class SoundEngine {
   private planeWhineOsc: OscillatorNode | null = null;
   private planeJetFilter: BiquadFilterNode | null = null;
   private planeJetGain: GainNode | null = null;
+  private heliBladeOsc: OscillatorNode | null = null;
+  private heliPulseLfo: OscillatorNode | null = null;
+  private heliWashFilter: BiquadFilterNode | null = null;
+  private heliGain: GainNode | null = null;
+  private sirenOsc: OscillatorNode | null = null;
+  private sirenGain: GainNode | null = null;
   private riverGain: GainNode | null = null;
   private nextRainDropAt = 0;
   private nextThunderAt = 0;
@@ -256,6 +265,57 @@ class SoundEngine {
     this.planeJetFilter = planeJetFilter;
     this.planeJetGain = planeJetGain;
 
+    // 3c. Helicopter Rhythmic Rotor Chop + Turbine Downwash
+    const heliBladeOsc = ctx.createOscillator();
+    heliBladeOsc.type = 'sawtooth';
+    heliBladeOsc.frequency.value = 54;
+    const heliWashSrc = ctx.createBufferSource();
+    heliWashSrc.buffer = pinkBuf;
+    heliWashSrc.loop = true;
+    const heliWashFilter = ctx.createBiquadFilter();
+    heliWashFilter.type = 'lowpass';
+    heliWashFilter.frequency.value = 340;
+    const heliPulseMod = ctx.createGain();
+    heliPulseMod.gain.value = 0.65;
+    const heliPulseLfo = ctx.createOscillator();
+    heliPulseLfo.type = 'sine';
+    heliPulseLfo.frequency.value = 13.5;
+    const heliLfoDepth = ctx.createGain();
+    heliLfoDepth.gain.value = 0.35;
+    heliPulseLfo.connect(heliLfoDepth);
+    heliLfoDepth.connect(heliPulseMod.gain);
+    const heliGain = ctx.createGain();
+    heliGain.gain.value = 0;
+    heliBladeOsc.connect(heliWashFilter);
+    heliWashSrc.connect(heliWashFilter);
+    heliWashFilter.connect(heliPulseMod);
+    heliPulseMod.connect(heliGain);
+    heliGain.connect(ctx.destination);
+    heliBladeOsc.start();
+    heliWashSrc.start();
+    heliPulseLfo.start();
+    this.heliBladeOsc = heliBladeOsc;
+    this.heliPulseLfo = heliPulseLfo;
+    this.heliWashFilter = heliWashFilter;
+    this.heliGain = heliGain;
+
+    // 3d. Police Cruiser Two-Tone Emergency Siren
+    const sirenOsc = ctx.createOscillator();
+    sirenOsc.type = 'triangle';
+    sirenOsc.frequency.value = 660;
+    const sirenFilter = ctx.createBiquadFilter();
+    sirenFilter.type = 'bandpass';
+    sirenFilter.frequency.value = 820;
+    sirenFilter.Q.value = 1.4;
+    const sirenGain = ctx.createGain();
+    sirenGain.gain.value = 0;
+    sirenOsc.connect(sirenFilter);
+    sirenFilter.connect(sirenGain);
+    sirenGain.connect(ctx.destination);
+    sirenOsc.start();
+    this.sirenOsc = sirenOsc;
+    this.sirenGain = sirenGain;
+
     // 4. Mountain River (Khola) Gentle Rushing Water
     const riverSrc = ctx.createBufferSource();
     riverSrc.buffer = pinkBuf;
@@ -276,6 +336,10 @@ class SoundEngine {
     this.nextThunderAt = ctx.currentTime + 8;
   }
 
+  public setVoiceDucking(active: boolean) {
+    this.voiceDucking = active;
+  }
+
   public updateAmbient(state: AmbientAudioState) {
     if (!this.enabled || typeof window === 'undefined') {
       if (this.ctx && this.ambientReady) {
@@ -287,6 +351,8 @@ class SoundEngine {
         this.carTireGain?.gain.setTargetAtTime(0, now, 0.05);
         this.bikeGain?.gain.setTargetAtTime(0, now, 0.05);
         this.planeJetGain?.gain.setTargetAtTime(0, now, 0.05);
+        this.heliGain?.gain.setTargetAtTime(0, now, 0.05);
+        this.sirenGain?.gain.setTargetAtTime(0, now, 0.05);
         this.riverGain?.gain.setTargetAtTime(0, now, 0.05);
       }
       return;
@@ -298,7 +364,8 @@ class SoundEngine {
     this.ensureAmbientNodes(ctx);
 
     const now = ctx.currentTime;
-    const master = state.isPaused ? 0 : this.volume;
+    const duckMult = this.voiceDucking ? 0.14 : 1.0;
+    const master = state.isPaused ? 0 : this.volume * duckMult;
 
     // Rain levels
     const rainFactor = state.raining ? state.outdoorFactor : 0;
@@ -418,6 +485,28 @@ class SoundEngine {
       this.planeJetGain?.gain.setTargetAtTime(0, now, 0.12);
     }
 
+    // Helicopter Main Rotor Chop + Turbine Downwash
+    if (state.playerDriveActive && state.playerDriveKind === 'helicopter') {
+      const spd = Math.max(0, state.playerDriveSpeed ?? 0);
+      const chopNorm = Math.min(1.2, spd / 22 + (state.playerTurbo ? 0.35 : 0.25));
+      this.heliBladeOsc?.frequency.setTargetAtTime(48 + chopNorm * 24, now, 0.08);
+      this.heliPulseLfo?.frequency.setTargetAtTime(12.5 + chopNorm * 6.5, now, 0.08);
+      this.heliWashFilter?.frequency.setTargetAtTime(280 + chopNorm * 380, now, 0.08);
+      this.heliGain?.gain.setTargetAtTime((0.085 + chopNorm * 0.08) * master, now, 0.08);
+    } else {
+      this.heliGain?.gain.setTargetAtTime(0, now, 0.12);
+    }
+
+    // Police Two-Tone Emergency Siren
+    if (state.policeChaseActive && !state.isPaused) {
+      const prox = Math.max(0.2, Math.min(1.0, state.policeProximity ?? 0.5));
+      const hi = Math.floor(now * 2.4) % 2 === 0;
+      this.sirenOsc?.frequency.setTargetAtTime(hi ? 880 : 655, now, 0.035);
+      this.sirenGain?.gain.setTargetAtTime(prox * 0.13 * master, now, 0.06);
+    } else {
+      this.sirenGain?.gain.setTargetAtTime(0, now, 0.1);
+    }
+
     // Himalayan river flow ambience
     const riverLevel = (state.riverProximity ?? 0) * state.outdoorFactor * master;
     this.riverGain?.gain.setTargetAtTime(riverLevel * 0.145, now, 0.14);
@@ -446,6 +535,14 @@ class SoundEngine {
   }
 
   public stopVoiceAudio() {
+    this.voiceDucking = false;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
     if (this.activeVoiceSource) {
       try {
         this.activeVoiceSource.stop();
@@ -474,6 +571,26 @@ class SoundEngine {
     }
   }
 
+  private normalizeVoiceBuffer(buf: AudioBuffer) {
+    let peak = 0;
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+      const data = buf.getChannelData(ch);
+      for (let i = 0; i < data.length; i++) {
+        const a = Math.abs(data[i]);
+        if (a > peak) peak = a;
+      }
+    }
+    if (peak > 0.004 && peak < 0.88) {
+      const scale = Math.min(4.2, 0.9 / peak);
+      for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+        const data = buf.getChannelData(ch);
+        for (let i = 0; i < data.length; i++) {
+          data[i] *= scale;
+        }
+      }
+    }
+  }
+
   public async playVoiceBase64(
     base64Wav: string,
     mimeType = 'audio/wav',
@@ -481,6 +598,7 @@ class SoundEngine {
   ): Promise<void> {
     if ((!this.enabled && !forcePlay) || !base64Wav) return;
     this.stopVoiceAudio();
+    this.voiceDucking = true;
 
     const bin = window.atob(base64Wav);
     const bytes = new Uint8Array(bin.length);
@@ -495,16 +613,42 @@ class SoundEngine {
           await ctx.resume();
         }
         const audioBuf = await ctx.decodeAudioData(bytes.buffer.slice(0));
+        this.normalizeVoiceBuffer(audioBuf);
         if (ctx.state === 'running') {
           const src = ctx.createBufferSource();
           src.buffer = audioBuf;
+
+          // Voice Clarity Chain: Rumble cut -> Presence boost (2.4kHz) -> Soft-knee Compressor -> 3.0x Gain Boost
+          const hp = ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.value = 90;
+
+          const presence = ctx.createBiquadFilter();
+          presence.type = 'peaking';
+          presence.frequency.value = 2400;
+          presence.Q.value = 1.0;
+          presence.gain.value = 3.5;
+
+          const comp = ctx.createDynamicsCompressor();
+          comp.threshold.value = -20;
+          comp.knee.value = 12;
+          comp.ratio.value = 5.5;
+          comp.attack.value = 0.004;
+          comp.release.value = 0.16;
+
           const gain = ctx.createGain();
-          gain.gain.value = Math.min(1.25, Math.max(0.25, this.volume));
-          src.connect(gain);
+          gain.gain.value = Math.min(3.4, Math.max(1.8, this.volume * 3.0));
+
+          src.connect(hp);
+          hp.connect(presence);
+          presence.connect(comp);
+          comp.connect(gain);
           gain.connect(ctx.destination);
+
           this.activeVoiceSource = src;
           await new Promise<void>((resolve) => {
             src.onended = () => {
+              this.voiceDucking = false;
               if (this.activeVoiceSource === src) {
                 this.activeVoiceSource = null;
               }
@@ -523,11 +667,12 @@ class SoundEngine {
     const blobUrl = URL.createObjectURL(blob);
     this.activeVoiceUrl = blobUrl;
     const audio = new Audio(blobUrl);
-    audio.volume = Math.min(1, Math.max(0.25, this.volume));
+    audio.volume = 1.0;
     this.activeVoiceAudio = audio;
 
     await new Promise<void>((resolve, reject) => {
       const cleanup = () => {
+        this.voiceDucking = false;
         if (this.activeVoiceUrl === blobUrl) {
           try {
             URL.revokeObjectURL(blobUrl);
@@ -556,6 +701,32 @@ class SoundEngine {
             : new Error('Tap "Play AI Voice" to listen.')
         );
       });
+    });
+  }
+
+  public async speakTextFallback(text: string, lang = 'ne-NP'): Promise<void> {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return;
+    this.stopVoiceAudio();
+    this.voiceDucking = true;
+    await new Promise<void>((resolve) => {
+      try {
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = lang;
+        utter.volume = 1.0;
+        utter.rate = 0.96;
+        utter.onend = () => {
+          this.voiceDucking = false;
+          resolve();
+        };
+        utter.onerror = () => {
+          this.voiceDucking = false;
+          resolve();
+        };
+        window.speechSynthesis.speak(utter);
+      } catch {
+        this.voiceDucking = false;
+        resolve();
+      }
     });
   }
 
@@ -864,6 +1035,16 @@ class SoundEngine {
       volume: 0.12,
       delay: 0.06,
     });
+  }
+
+  playPoliceAlert() {
+    this.playTone(880, 660, 0.18, 'triangle', 0.16, 0);
+    this.playTone(660, 920, 0.2, 'triangle', 0.16, 0.18);
+  }
+
+  playPoliceFine() {
+    this.playTone(440, 310, 0.18, 'sawtooth', 0.13, 0);
+    this.playTone(310, 210, 0.28, 'sawtooth', 0.13, 0.16);
   }
 
   playCameraClick() {

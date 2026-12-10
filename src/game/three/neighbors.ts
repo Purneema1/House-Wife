@@ -851,15 +851,18 @@ export function buildNeighborHouses(
       col.position.set(cx, 1.25, HALF_D + 0.88);
       exteriorGroup.add(col);
     });
+    const porchBeam = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.14, 0.14), trimMat);
+    porchBeam.position.set(0, 2.35, HALF_D + 0.88);
+    exteriorGroup.add(porchBeam);
     const porchCanopy = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.12, 1.24), roofMat);
-    porchCanopy.position.set(0, 2.52, HALF_D + 0.52);
+    porchCanopy.position.set(0, 2.54, HALF_D + 0.52);
     porchCanopy.rotation.x = 0.25;
     exteriorGroup.add(porchCanopy);
 
     const signTex = makeNameplateTexture(spec.houseTitle, spec.roofHex);
     texturesToDispose.push(signTex);
     const nameplate = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.15, 0.44),
+      new THREE.PlaneGeometry(2.05, 0.4),
       trackMat(
         new THREE.MeshStandardMaterial({
           map: signTex,
@@ -870,10 +873,10 @@ export function buildNeighborHouses(
         })
       )
     );
-    nameplate.position.set(0, 2.72, HALF_D + 1.05);
+    nameplate.position.set(0, 2.38, HALF_D + 0.98);
     exteriorGroup.add(nameplate);
 
-    // Full Pitched Gable Roof + Front Cross-Gable + Chimney
+    // Full Pitched Gable Roof + Flush Pentagon Gable Walls + Eaves Fascia + Chimney
     const eavesY = WALL_H + 0.14;
     const roofRise = 1.95;
     const halfSpanZ = HALF_D + 0.48;
@@ -887,6 +890,11 @@ export function buildNeighborHouses(
       slope.rotation.x = side * slopeAng;
       slope.receiveShadow = true;
       exteriorGroup.add(slope);
+
+      const eaveTrim = new THREE.Mesh(new THREE.BoxGeometry(roofW + 0.04, 0.12, 0.07), trimMat);
+      eaveTrim.position.set(0, eavesY - 0.02, side * halfSpanZ);
+      eaveTrim.rotation.x = side * slopeAng;
+      exteriorGroup.add(eaveTrim);
     });
 
     const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, roofW + 0.04, 10), roofMat);
@@ -894,18 +902,31 @@ export function buildNeighborHouses(
     ridge.position.set(0, eavesY + roofRise + 0.03, 0);
     exteriorGroup.add(ridge);
 
+    const gableBaseY = WALL_H + 0.06;
+    const eaveWallTop = eavesY - gableBaseY + roofRise * (0.48 / halfSpanZ) - 0.02;
+    const peakWallTop = eavesY - gableBaseY + roofRise - 0.02;
     const gableShape = new THREE.Shape();
     gableShape.moveTo(-HALF_D, 0);
     gableShape.lineTo(HALF_D, 0);
-    gableShape.lineTo(0, roofRise);
+    gableShape.lineTo(HALF_D, eaveWallTop);
+    gableShape.lineTo(0, peakWallTop);
+    gableShape.lineTo(-HALF_D, eaveWallTop);
     gableShape.closePath();
     const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.22, bevelEnabled: false });
     gableGeo.rotateY(Math.PI / 2);
     [-HALF_W - 0.1, HALF_W - 0.1].forEach((gx) => {
       const g = new THREE.Mesh(gableGeo, wallMat);
-      g.position.set(gx, eavesY - 0.04, 0);
+      g.position.set(gx, gableBaseY, 0);
       exteriorGroup.add(g);
     });
+
+    // Neat Neighbor Brick Chimney
+    const nChim = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.35, 0.56), stoneMat);
+    nChim.position.set(HALF_W * 0.55, eavesY + roofRise * 0.65, -HALF_D * 0.35);
+    exteriorGroup.add(nChim);
+    const nChimCap = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.1, 0.68), trimMat);
+    nChimCap.position.set(HALF_W * 0.55, eavesY + roofRise * 0.65 + 0.72, -HALF_D * 0.35);
+    exteriorGroup.add(nChimCap);
 
     // Twin Front Porch Carriage Lanterns, Interior Ceiling LED Domes & Warm Light Pools
     const porchLanternMat = trackMat(

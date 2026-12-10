@@ -78,6 +78,55 @@ export interface ButterflyRig {
   phase: number;
 }
 
+export type BirdSpecies = 'dove' | 'swallow' | 'bulbul' | 'eagle';
+
+export interface BirdRig {
+  root: THREE.Group;
+  bodyGroup: THREE.Group;
+  headGroup: THREE.Group;
+  tailPivot: THREE.Group;
+  leftInnerWing: THREE.Group;
+  leftOuterWing: THREE.Group;
+  rightInnerWing: THREE.Group;
+  rightOuterWing: THREE.Group;
+  legsGroup: THREE.Group;
+  mode: 'sky' | 'ground';
+  species: BirdSpecies;
+  centerX: number;
+  centerZ: number;
+  baseY: number;
+  radiusX: number;
+  radiusZ: number;
+  speed: number;
+  phase: number;
+  flapRate: number;
+  flapSeed: number;
+  groundHomeX: number;
+  groundHomeZ: number;
+  fleeTimer: number;
+  fleeAngle: number;
+}
+
+export interface PoliceChaseRig {
+  group: THREE.Group;
+  carRig: CarRig;
+  redBeaconMat: THREE.MeshStandardMaterial;
+  blueBeaconMat: THREE.MeshStandardMaterial;
+  redHalo: THREE.Mesh;
+  blueHalo: THREE.Mesh;
+  x: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  homeX: number;
+  homeZ: number;
+  homeYaw: number;
+  wantedTimer: number;
+  caughtCooldown: number;
+  targetX: number;
+  targetZ: number;
+}
+
 export interface CrashFxParticle {
   mesh: THREE.Mesh;
   isSpark: boolean;
@@ -101,6 +150,8 @@ export interface OutdoorWorldRig {
   vehicles: StreetVehicleRig[];
   pedestrians: StreetPedestrianRig[];
   butterflies: ButterflyRig[];
+  birds: BirdRig[];
+  police: PoliceChaseRig;
   streetLampGlows: THREE.MeshStandardMaterial[];
   streetLampPools: StreetLampPoolItem[];
   streetLampLights: THREE.PointLight[];
@@ -1611,6 +1662,391 @@ export function buildGardenAndStreetWorld(
   ];
   pedestrians.forEach((ped) => root.add(ped.root));
 
+  // =========================================================================
+  // 2C. DETAILED COMPOSITE 3D BIRDS (SKY SOARING FLOCKS & GROUND COURTYARD BIRDS)
+  // =========================================================================
+  const birds: BirdRig[] = [];
+  const birdDisposables: { dispose: () => void }[] = [];
+  const trackBird = <T extends { dispose: () => void }>(res: T): T => {
+    birdDisposables.push(res);
+    return res;
+  };
+
+  const birdBeakMat = trackBird(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45 }));
+  const birdEyeWhiteMat = trackBird(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 }));
+  const birdEyeBlackMat = trackBird(new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.12 }));
+  const birdLegMat = trackBird(new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.7 }));
+
+  const birdPalettes: Record<
+    BirdSpecies,
+    { body: number; belly: number; wing: number; tip: number; tail: number; scale: number; hasCrest: boolean }
+  > = {
+    dove: { body: 0xf8fafc, belly: 0xf1f5f9, wing: 0xe2e8f0, tip: 0x94a3b8, tail: 0xcbd5e1, scale: 1.05, hasCrest: false },
+    swallow: { body: 0x1e3a8a, belly: 0xfef3c7, wing: 0x1d4ed8, tip: 0x0f172a, tail: 0x1e293b, scale: 0.85, hasCrest: false },
+    bulbul: { body: 0x451a03, belly: 0xfef08a, wing: 0x78350f, tip: 0x292524, tail: 0xdc2626, scale: 0.94, hasCrest: true },
+    eagle: { body: 0x713f12, belly: 0xd6d3d1, wing: 0x57300d, tip: 0x1c1917, tail: 0xfafaf9, scale: 1.85, hasCrest: false },
+  };
+
+  const birdSpeciesMats: Record<
+    BirdSpecies,
+    {
+      bodyMat: THREE.MeshStandardMaterial;
+      bellyMat: THREE.MeshStandardMaterial;
+      wingMat: THREE.MeshStandardMaterial;
+      tipMat: THREE.MeshStandardMaterial;
+      tailMat: THREE.MeshStandardMaterial;
+    }
+  > = {
+    dove: {
+      bodyMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.dove.body, roughness: 0.7 })),
+      bellyMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.dove.belly, roughness: 0.75 })),
+      wingMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.dove.wing, roughness: 0.65 })),
+      tipMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.dove.tip, roughness: 0.65 })),
+      tailMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.dove.tail, roughness: 0.68 })),
+    },
+    swallow: {
+      bodyMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.swallow.body, roughness: 0.55 })),
+      bellyMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.swallow.belly, roughness: 0.7 })),
+      wingMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.swallow.wing, roughness: 0.5 })),
+      tipMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.swallow.tip, roughness: 0.55 })),
+      tailMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.swallow.tail, roughness: 0.55 })),
+    },
+    bulbul: {
+      bodyMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.bulbul.body, roughness: 0.72 })),
+      bellyMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.bulbul.belly, roughness: 0.74 })),
+      wingMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.bulbul.wing, roughness: 0.68 })),
+      tipMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.bulbul.tip, roughness: 0.68 })),
+      tailMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.bulbul.tail, roughness: 0.66 })),
+    },
+    eagle: {
+      bodyMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.eagle.body, roughness: 0.76 })),
+      bellyMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.eagle.belly, roughness: 0.78 })),
+      wingMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.eagle.wing, roughness: 0.72 })),
+      tipMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.eagle.tip, roughness: 0.68 })),
+      tailMat: trackBird(new THREE.MeshStandardMaterial({ color: birdPalettes.eagle.tail, roughness: 0.72 })),
+    },
+  };
+
+  const bTorsoGeo = trackBird(new THREE.SphereGeometry(0.11, 12, 10));
+  const bBellyGeo = trackBird(new THREE.SphereGeometry(0.095, 10, 8));
+  const bHeadGeo = trackBird(new THREE.SphereGeometry(0.068, 12, 10));
+  const bBeakGeo = trackBird(new THREE.ConeGeometry(0.022, 0.085, 7));
+  const bEyeGeo = trackBird(new THREE.SphereGeometry(0.015, 7, 7));
+  const bEyeGlintGeo = trackBird(new THREE.SphereGeometry(0.0055, 5, 5));
+  const bCrestGeo = trackBird(new THREE.ConeGeometry(0.022, 0.075, 6));
+  const bTailFeatherGeo = trackBird(new THREE.BoxGeometry(0.055, 0.014, 0.19));
+  const bInnerWingGeo = trackBird(new THREE.BoxGeometry(0.22, 0.02, 0.14));
+  const bOuterWingGeo = trackBird(new THREE.BoxGeometry(0.24, 0.015, 0.11));
+  const bTipFeatherGeo = trackBird(new THREE.BoxGeometry(0.11, 0.012, 0.042));
+  const bLegGeo = trackBird(new THREE.CylinderGeometry(0.009, 0.008, 0.09, 6));
+  const bFootGeo = trackBird(new THREE.BoxGeometry(0.032, 0.008, 0.045));
+
+  const createBirdRig = (
+    species: BirdSpecies,
+    mode: 'sky' | 'ground',
+    centerX: number,
+    centerZ: number,
+    baseY: number,
+    radiusX: number,
+    radiusZ: number,
+    speed: number,
+    phase: number
+  ): BirdRig => {
+    const pal = birdPalettes[species];
+    const m = birdSpeciesMats[species];
+    const bRoot = new THREE.Group();
+    bRoot.scale.setScalar(pal.scale);
+
+    const bodyGroup = new THREE.Group();
+    bRoot.add(bodyGroup);
+
+    // Sculpted Feathered Torso + Chest Breast
+    const torso = new THREE.Mesh(bTorsoGeo, m.bodyMat);
+    torso.scale.set(0.88, 0.85, 1.55);
+    torso.castShadow = true;
+    bodyGroup.add(torso);
+
+    const belly = new THREE.Mesh(bBellyGeo, m.bellyMat);
+    belly.scale.set(0.86, 0.72, 1.38);
+    belly.position.set(0, -0.028, 0.02);
+    bodyGroup.add(belly);
+
+    // Head + Crown Crest + Eyes + Pointed Beak (forward = +Z)
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.078, 0.145);
+    const headMesh = new THREE.Mesh(bHeadGeo, m.bodyMat);
+    headMesh.castShadow = true;
+    headGroup.add(headMesh);
+
+    if (pal.hasCrest) {
+      const crest = new THREE.Mesh(bCrestGeo, m.tipMat);
+      crest.position.set(0, 0.072, -0.01);
+      crest.rotation.x = -0.35;
+      headGroup.add(crest);
+    }
+
+    [-1, 1].forEach((side) => {
+      const eye = new THREE.Mesh(bEyeGeo, birdEyeBlackMat);
+      eye.position.set(side * 0.048, 0.012, 0.036);
+      headGroup.add(eye);
+      const glint = new THREE.Mesh(bEyeGlintGeo, birdEyeWhiteMat);
+      glint.position.set(side * 0.056, 0.018, 0.042);
+      headGroup.add(glint);
+    });
+
+    const beak = new THREE.Mesh(bBeakGeo, birdBeakMat);
+    beak.rotation.x = Math.PI / 2;
+    beak.position.set(0, -0.008, 0.088);
+    headGroup.add(beak);
+    bodyGroup.add(headGroup);
+
+    // Fanned 3-Feather Tail Pivot
+    const tailPivot = new THREE.Group();
+    tailPivot.position.set(0, 0.015, -0.155);
+    [-0.24, 0, 0.24].forEach((ang, ti) => {
+      const tf = new THREE.Mesh(bTailFeatherGeo, ti === 1 ? m.tailMat : m.tipMat);
+      tf.position.set(Math.sin(ang) * 0.05, 0, -0.085);
+      tf.rotation.y = ang;
+      tailPivot.add(tf);
+    });
+    bodyGroup.add(tailPivot);
+
+    // Articulated 2-Segment Wings (inner covert + outer primary + fanned primary wingtips)
+    const buildWing = (side: -1 | 1) => {
+      const inner = new THREE.Group();
+      inner.position.set(side * 0.082, 0.038, 0.035);
+      const iMesh = new THREE.Mesh(bInnerWingGeo, m.wingMat);
+      iMesh.position.set(side * 0.11, 0, -0.015);
+      iMesh.castShadow = true;
+      inner.add(iMesh);
+
+      const outer = new THREE.Group();
+      outer.position.set(side * 0.215, 0, -0.01);
+      const oMesh = new THREE.Mesh(bOuterWingGeo, m.tipMat);
+      oMesh.position.set(side * 0.115, 0, -0.02);
+      oMesh.castShadow = true;
+      outer.add(oMesh);
+
+      // 2 fanned outer primary feathers at wingtip
+      [-0.14, 0.06].forEach((fAng, fi) => {
+        const pf = new THREE.Mesh(bTipFeatherGeo, m.tipMat);
+        pf.position.set(side * 0.245, 0, -0.028 - fi * 0.03);
+        pf.rotation.y = side * fAng;
+        outer.add(pf);
+      });
+
+      inner.add(outer);
+      bodyGroup.add(inner);
+      return { inner, outer };
+    };
+
+    const leftW = buildWing(-1);
+    const rightW = buildWing(1);
+
+    // Slender Legs & Claws
+    const legsGroup = new THREE.Group();
+    legsGroup.position.set(0, -0.082, -0.01);
+    [-0.036, 0.036].forEach((lx) => {
+      const leg = new THREE.Mesh(bLegGeo, birdLegMat);
+      leg.position.set(lx, -0.03, 0);
+      legsGroup.add(leg);
+      const foot = new THREE.Mesh(bFootGeo, birdLegMat);
+      foot.position.set(lx, -0.072, 0.014);
+      legsGroup.add(foot);
+    });
+    bodyGroup.add(legsGroup);
+
+    bRoot.position.set(centerX, baseY, centerZ);
+    root.add(bRoot);
+
+    return {
+      root: bRoot,
+      bodyGroup,
+      headGroup,
+      tailPivot,
+      leftInnerWing: leftW.inner,
+      leftOuterWing: leftW.outer,
+      rightInnerWing: rightW.inner,
+      rightOuterWing: rightW.outer,
+      legsGroup,
+      mode,
+      species,
+      centerX,
+      centerZ,
+      baseY,
+      radiusX,
+      radiusZ,
+      speed,
+      phase,
+      flapRate: species === 'eagle' ? 6.2 : species === 'swallow' ? 12.5 : 9.4,
+      flapSeed: phase * 3.1,
+      groundHomeX: centerX,
+      groundHomeZ: centerZ,
+      fleeTimer: 0,
+      fleeAngle: phase,
+    };
+  };
+
+  const skyBirdSpecs: [BirdSpecies, number, number, number, number, number, number, number][] = [
+    ['dove', 0, 5, 11.5, 16, 9, 0.42, 0.2],
+    ['dove', 3, 7, 12.2, 15, 8.5, 0.41, 0.65],
+    ['swallow', -14, 10, 9.8, 14, 7.5, 0.64, 1.4],
+    ['swallow', 28, 19, 10.6, 12, 8.5, 0.62, 2.5],
+    ['bulbul', 56, 8, 10.2, 11, 7.0, 0.52, 3.3],
+    ['eagle', -20, -14, 21.0, 44, 20, 0.24, 0.9],
+    ['eagle', 44, -8, 22.8, 48, 22, 0.22, 3.8],
+    ['dove', 132, 22, 14.5, 22, 12, 0.36, 4.9],
+    ['swallow', 72, 26, 11.2, 18, 10, 0.56, 5.6],
+  ];
+  skyBirdSpecs.forEach(([sp, cx, cz, by, rx, rz, spd, ph]) => {
+    birds.push(createBirdRig(sp, 'sky', cx, cz, by, rx, rz, spd, ph));
+  });
+
+  const groundBirdSpecs: [BirdSpecies, number, number, number][] = [
+    ['dove', 1.8, 7.6, 0.3],
+    ['dove', -4.2, 7.9, 1.8],
+    ['bulbul', -15.4, 9.6, 3.1],
+    ['bulbul', 27.6, 20.6, 4.4],
+    ['dove', 55.2, 6.4, 5.2],
+    ['swallow', 4.6, 8.2, 2.3],
+  ];
+  groundBirdSpecs.forEach(([sp, gx, gz, ph]) => {
+    birds.push(
+      createBirdRig(sp, 'ground', gx, gz, getNepalSurfaceFloorY(gx, gz) + 0.14, 1.2, 0.9, 0.85, ph)
+    );
+  });
+
+  // =========================================================================
+  // 2D. DETAILED NEPAL POLICE PATROL CRUISER (CHASES ON PEDESTRIAN HIT)
+  // =========================================================================
+  const policeHomeX = 52.0;
+  const policeHomeZ = 9.45;
+  const policeHomeYaw = -Math.PI / 2;
+  const policeCarRig = createCarModel(0x0f172a, false, true);
+  const policeGroup = policeCarRig.group;
+
+  // Crisp White Police Door Panels + Reflective Police Decal Strips + Front Push Bullbar
+  const pWhiteMat = trackBird(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.15 }));
+  const pChromeMat = trackBird(new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.22, metalness: 0.82 }));
+  const policeSignCanvas = document.createElement('canvas');
+  policeSignCanvas.width = 256;
+  policeSignCanvas.height = 64;
+  const psCtx = policeSignCanvas.getContext('2d');
+  if (psCtx) {
+    psCtx.fillStyle = '#f8fafc';
+    psCtx.fillRect(0, 0, 256, 64);
+    psCtx.fillStyle = '#1d4ed8';
+    psCtx.fillRect(0, 0, 256, 12);
+    psCtx.fillRect(0, 52, 256, 12);
+    psCtx.fillStyle = '#0f172a';
+    psCtx.font = 'bold 34px sans-serif';
+    psCtx.textAlign = 'center';
+    psCtx.textBaseline = 'middle';
+    psCtx.fillText('POLICE', 128, 33);
+  }
+  const policeDecalTex = trackBird(new THREE.CanvasTexture(policeSignCanvas));
+  policeDecalTex.colorSpace = THREE.SRGBColorSpace;
+  const policeDecalMat = trackBird(new THREE.MeshStandardMaterial({ map: policeDecalTex, roughness: 0.35 }));
+
+  [-0.95, 0.95].forEach((px) => {
+    const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.36, 1.48), pWhiteMat);
+    doorPanel.position.set(px, 0.56, 0.05);
+    policeGroup.add(doorPanel);
+    const decal = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.28), policeDecalMat);
+    decal.rotation.y = px > 0 ? Math.PI / 2 : -Math.PI / 2;
+    decal.position.set(px + (px > 0 ? 0.025 : -0.025), 0.58, 0.05);
+    policeGroup.add(decal);
+  });
+
+  // White cruiser roof cap + Push Bumper Bullbar
+  const pRoofCap = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.05, 1.32), pWhiteMat);
+  pRoofCap.position.set(0, 1.34, -0.1);
+  policeGroup.add(pRoofCap);
+  const pBullbar = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.24, 0.14), pChromeMat);
+  pBullbar.position.set(0, 0.42, 2.08);
+  policeGroup.add(pBullbar);
+
+  // Roof Emergency Strobe Lightbar (Red Left + Blue Right + Additive Halos)
+  const lightbarRail = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.07, 0.24), pChromeMat);
+  lightbarRail.position.set(0, 1.4, 0.05);
+  policeGroup.add(lightbarRail);
+
+  const redBeaconMat = trackBird(
+    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.2, roughness: 0.15 })
+  );
+  const blueBeaconMat = trackBird(
+    new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x2563eb, emissiveIntensity: 0.2, roughness: 0.15 })
+  );
+  const redPod = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.13, 0.24), redBeaconMat);
+  redPod.position.set(-0.3, 1.46, 0.05);
+  policeGroup.add(redPod);
+  const bluePod = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.13, 0.24), blueBeaconMat);
+  bluePod.position.set(0.3, 1.46, 0.05);
+  policeGroup.add(bluePod);
+
+  const haloGeo = trackBird(new THREE.SphereGeometry(0.55, 10, 10));
+  const redHaloMat = trackBird(
+    new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const blueHaloMat = trackBird(
+    new THREE.MeshBasicMaterial({
+      color: 0x3b82f6,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const redHalo = new THREE.Mesh(haloGeo, redHaloMat);
+  redHalo.position.set(-0.3, 1.5, 0.05);
+  redHalo.visible = false;
+  policeGroup.add(redHalo);
+  const blueHalo = new THREE.Mesh(haloGeo, blueHaloMat);
+  blueHalo.position.set(0.3, 1.5, 0.05);
+  blueHalo.visible = false;
+  policeGroup.add(blueHalo);
+
+  // Uniformed Officer inside Police Car
+  const officer = createCuteCarOccupant({
+    role: 'driver',
+    style: 'boy',
+    shirtHex: 0x1e3a8a,
+    hairHex: 0x0f172a,
+    hairStyle: 'short',
+  });
+  officer.root.position.set(-0.36, 0.48, 0.18);
+  policeGroup.add(officer.root);
+
+  policeGroup.position.set(policeHomeX, getNepalSurfaceFloorY(policeHomeX, policeHomeZ), policeHomeZ);
+  policeGroup.rotation.y = policeHomeYaw;
+  root.add(policeGroup);
+
+  const police: PoliceChaseRig = {
+    group: policeGroup,
+    carRig: policeCarRig,
+    redBeaconMat,
+    blueBeaconMat,
+    redHalo,
+    blueHalo,
+    x: policeHomeX,
+    z: policeHomeZ,
+    yaw: policeHomeYaw,
+    speed: 0,
+    homeX: policeHomeX,
+    homeZ: policeHomeZ,
+    homeYaw: policeHomeYaw,
+    wantedTimer: 0,
+    caughtCooldown: 0,
+    targetX: policeHomeX,
+    targetZ: policeHomeZ,
+  };
+
   // Pre-allocated Crash Sparks & Smoke FX Pool (zero runtime allocations!)
   const fxPool: CrashFxParticle[] = [];
   const fxSphereGeo = new THREE.SphereGeometry(0.14, 6, 6);
@@ -1659,6 +2095,8 @@ export function buildGardenAndStreetWorld(
     vehicles,
     pedestrians,
     butterflies,
+    birds,
+    police,
     streetLampGlows,
     streetLampPools,
     streetLampLights,
@@ -1666,6 +2104,7 @@ export function buildGardenAndStreetWorld(
     spawnCrashFx,
     dispose: () => {
       Object.values(butterflyTextures).forEach((t) => t.dispose());
+      birdDisposables.forEach((d) => d.dispose());
       lampPoolTex.dispose();
       coneGeo.dispose();
       poolGeo.dispose();
@@ -1682,13 +2121,21 @@ export function buildGardenAndStreetWorld(
   };
 }
 
+export function triggerPoliceChase(rig: OutdoorWorldRig, targetX: number, targetZ: number) {
+  if (rig.police.caughtCooldown > 0.5) return;
+  rig.police.wantedTimer = 26.0;
+  rig.police.targetX = targetX;
+  rig.police.targetZ = targetZ;
+}
+
 export interface OutdoorUpdateContext {
   umeshCar?: { active: boolean; x: number; z: number };
-  playerPos?: { x: number; z: number };
+  playerPos?: { x: number; y?: number; z: number };
   playerSpeed?: number;
   isDriving?: boolean;
   onAccident?: (severity: 'major' | 'minor', x: number, z: number) => void;
-  onPedestrianFall?: (byVehicle: boolean, x: number, z: number) => void;
+  onPedestrianFall?: (byVehicle: boolean, byPlayer: boolean, x: number, z: number) => void;
+  onPoliceCatchPlayer?: (x: number, z: number) => void;
   onPlayerHitByVehicle?: (
     knockX: number,
     knockZ: number,
@@ -2000,11 +2447,12 @@ export function updateOutdoorWorld(
 
     // Check collisions when standing
     if (p.fallTimer <= 0 && p.hitCooldown <= 0) {
-      // 2a. Vehicle hitting pedestrian (real-speed impact only: > 2.3 m/s)
+      // 2a. Vehicle hitting pedestrian (player vehicles trigger Police chase at >= 1.8 m/s)
       for (let vi = 0; vi < rig.vehicles.length; vi++) {
         const v = rig.vehicles[vi];
         const impactSpeed = Math.abs(v.speed);
-        if (impactSpeed < 2.3 && Math.hypot(v.vx, v.vz) < 1.5) continue;
+        const minSpeed = v.hijacked ? 1.7 : 2.3;
+        if (impactSpeed < minSpeed && Math.hypot(v.vx, v.vz) < 1.5) continue;
         const cosY = Math.cos(v.yaw);
         const sinY = Math.sin(v.yaw);
         const rx = p.x - v.x;
@@ -2012,8 +2460,8 @@ export function updateOutdoorWorld(
         const localLat = rx * cosY - rz * sinY;
         const localFwd = rx * sinY + rz * cosY;
         if (
-          Math.abs(localFwd) < v.length * 0.48 + 0.28 &&
-          Math.abs(localLat) < v.width * 0.5 + 0.3
+          Math.abs(localFwd) < v.length * 0.48 + 0.3 &&
+          Math.abs(localLat) < v.width * 0.5 + 0.32
         ) {
           const side: 1 | -1 = localLat >= 0 ? 1 : -1;
           p.vx = cosY * side * 3.1 + sinY * 1.2;
@@ -2024,13 +2472,13 @@ export function updateOutdoorWorld(
           p.fallDir = side;
           p.hitCooldown = 5.0;
           rig.spawnCrashFx(p.x, getNepalSurfaceFloorY(p.x, p.z) + 0.48, p.z, 'bump');
-          context?.onPedestrianFall?.(true, p.x, p.z);
+          context?.onPedestrianFall?.(true, Boolean(v.hijacked), p.x, p.z);
           break;
         }
       }
 
       // 2b. Walking/running Purnima bumping into pedestrian:
-      // Gentle walk -> realistic shoulder nudge & step aside; fast sprint -> brief stumble/fall!
+      // Gentle walk -> realistic shoulder nudge & step aside; fast sprint -> brief stumble/fall + Police alert!
       if (
         p.fallTimer <= 0 &&
         !context?.isDriving &&
@@ -2051,7 +2499,7 @@ export function updateOutdoorWorld(
           p.hitCooldown = 4.5;
           if (hardDash) {
             rig.spawnCrashFx(p.x, getNepalSurfaceFloorY(p.x, p.z) + 0.4, p.z, 'bump');
-            context?.onPedestrianFall?.(false, p.x, p.z);
+            context?.onPedestrianFall?.(false, true, p.x, p.z);
           }
         }
       }
@@ -2215,6 +2663,189 @@ export function updateOutdoorWorld(
     b.leftWingPivot.rotation.z = -flap;
     b.rightWingPivot.rotation.z = flap;
   }
+
+  // 3b. Animate Detailed 3D Birds (Soaring Valley Flocks + Hopping Courtyard Birds)
+  const birdPlayerX = context?.playerPos?.x ?? 999;
+  const birdPlayerZ = context?.playerPos?.z ?? 999;
+  for (let i = 0; i < rig.birds.length; i++) {
+    const bd = rig.birds[i];
+    if (bd.mode === 'sky') {
+      const t = elapsed * bd.speed + bd.phase;
+      const nx = bd.centerX + Math.sin(t) * bd.radiusX;
+      const nz = bd.centerZ + Math.sin(t * 2.0) * (bd.radiusZ * 0.52);
+      const ny = bd.baseY + Math.sin(t * 1.6) * 1.1;
+      const vx = Math.cos(t) * bd.radiusX;
+      const vz = Math.cos(t * 2.0) * (bd.radiusZ * 1.04);
+      bd.root.position.set(nx, ny, nz);
+      bd.root.rotation.y = Math.atan2(vx, vz);
+      bd.root.rotation.z = Math.sin(t * 2.0) * 0.24;
+      bd.root.rotation.x = -0.06 + Math.cos(t * 1.6) * 0.08;
+      bd.legsGroup.rotation.x = 1.05;
+
+      // Alternate active flap bursts & smooth thermal gliding
+      const burstWave = Math.sin(elapsed * 0.85 + bd.flapSeed);
+      const flapAmp = burstWave > -0.25 ? 0.62 : 0.08;
+      const beat = Math.sin(elapsed * bd.flapRate + bd.flapSeed) * flapAmp;
+      bd.leftInnerWing.rotation.z = -beat + 0.06;
+      bd.rightInnerWing.rotation.z = beat - 0.06;
+      bd.leftOuterWing.rotation.z = -beat * 0.65 - 0.08;
+      bd.rightOuterWing.rotation.z = beat * 0.65 + 0.08;
+      bd.tailPivot.rotation.x = 0.08 + Math.sin(elapsed * 2 + i) * 0.06;
+    } else {
+      const pDist = Math.hypot(birdPlayerX - bd.root.position.x, birdPlayerZ - bd.root.position.z);
+      if (pDist < 2.9 && bd.fleeTimer <= 0) {
+        bd.fleeTimer = 3.2;
+        bd.fleeAngle = Math.atan2(
+          bd.root.position.z - birdPlayerZ,
+          bd.root.position.x - birdPlayerX
+        );
+      }
+      if (bd.fleeTimer > 0) {
+        bd.fleeTimer = Math.max(0, bd.fleeTimer - delta);
+        const arcPhase = 1 - bd.fleeTimer / 3.2;
+        const arcY = Math.sin(arcPhase * Math.PI) * 3.4;
+        const cx = bd.groundHomeX + Math.cos(bd.fleeAngle + arcPhase * 2.1) * (2.6 * arcY * 0.35 + 0.6);
+        const cz = bd.groundHomeZ + Math.sin(bd.fleeAngle + arcPhase * 2.1) * (2.6 * arcY * 0.35 + 0.6);
+        const surfY = getNepalSurfaceFloorY(cx, cz) + 0.14;
+        bd.root.position.set(cx, surfY + arcY, cz);
+        bd.root.rotation.y = bd.fleeAngle + arcPhase * 2.1 + Math.PI / 2;
+        bd.legsGroup.rotation.x = arcY > 0.4 ? 0.9 : 0;
+        const panicFlap = Math.sin(elapsed * 22 + i) * 0.72;
+        bd.leftInnerWing.rotation.z = -panicFlap;
+        bd.rightInnerWing.rotation.z = panicFlap;
+        bd.leftOuterWing.rotation.z = -panicFlap * 0.55;
+        bd.rightOuterWing.rotation.z = panicFlap * 0.55;
+      } else {
+        const hopT = elapsed * bd.speed + bd.phase;
+        const hx = bd.groundHomeX + Math.sin(hopT * 0.7) * 0.65;
+        const hz = bd.groundHomeZ + Math.cos(hopT * 0.55) * 0.55;
+        const hopBounce = Math.max(0, Math.sin(elapsed * 5.2 + i)) > 0.78 ? Math.sin(elapsed * 16 + i) * 0.08 : 0;
+        bd.root.position.set(hx, getNepalSurfaceFloorY(hx, hz) + 0.14 + Math.max(0, hopBounce), hz);
+        bd.root.rotation.y = Math.atan2(Math.cos(hopT * 0.7) * 0.7, -Math.sin(hopT * 0.55) * 0.55);
+        bd.root.rotation.x = 0;
+        bd.root.rotation.z = 0;
+        bd.legsGroup.rotation.x = 0;
+        const peck = Math.sin(elapsed * 3.8 + bd.flapSeed);
+        bd.headGroup.rotation.x = peck > 0.35 ? (peck - 0.35) * 0.95 : 0;
+        // Fold wings neatly against back while hopping/pecking
+        bd.leftInnerWing.rotation.z = 0.78;
+        bd.rightInnerWing.rotation.z = -0.78;
+        bd.leftOuterWing.rotation.z = -0.35;
+        bd.rightOuterWing.rotation.z = 0.35;
+      }
+    }
+  }
+
+  // 3c. Animate Nepal Police Patrol Cruiser (Lights, Siren State, Bridge-Smart Chase AI & Capture)
+  const pol = rig.police;
+  if (pol.caughtCooldown > 0) pol.caughtCooldown = Math.max(0, pol.caughtCooldown - delta);
+  const pX = context?.playerPos?.x ?? pol.homeX;
+  const pY = context?.playerPos?.y ?? 0;
+  const pZ = context?.playerPos?.z ?? pol.homeZ;
+  const riverMidX = 42.0;
+
+  if (pol.wantedTimer > 0) {
+    const distToPlayer = Math.hypot(pX - pol.x, pZ - pol.z);
+    const farOrFlying = pY > 5.5 || distToPlayer > 56;
+    pol.wantedTimer = Math.max(0, pol.wantedTimer - delta * (farOrFlying ? 2.0 : 1.0));
+
+    // Strobe Red/Blue Police Lightbar alternating rapidly
+    const strobeSign = Math.sin(elapsed * 20) >= 0;
+    pol.redBeaconMat.emissiveIntensity = strobeSign ? 3.5 : 0.25;
+    pol.blueBeaconMat.emissiveIntensity = strobeSign ? 0.25 : 3.5;
+    pol.redHalo.visible = strobeSign;
+    pol.blueHalo.visible = !strobeSign;
+
+    // Wait cleanly outside main front gate if player hides indoors
+    const insideHouse = Math.abs(pX) < 8.5 && pZ > -6.5 && pZ < 5.0;
+    let aimX = insideHouse ? 0 : pX;
+    let aimZ = insideHouse ? 10.6 : pZ;
+
+    // Route neatly across the Khola River highway bridge (x=42, z=13.8) when crossing banks
+    const polEastOfRiver = pol.x > riverMidX + 2.5;
+    const aimEastOfRiver = aimX > riverMidX + 2.5;
+    const polWestOfRiver = pol.x < riverMidX - 2.5;
+    const aimWestOfRiver = aimX < riverMidX - 2.5;
+    if ((polEastOfRiver && aimWestOfRiver) || (polWestOfRiver && aimEastOfRiver)) {
+      aimX = riverMidX;
+      aimZ = 13.8;
+    }
+
+    const dx = aimX - pol.x;
+    const dz = aimZ - pol.z;
+    const wpDist = Math.hypot(dx, dz);
+    const desiredYaw = Math.atan2(dx, dz);
+    let diffYaw = desiredYaw - pol.yaw;
+    while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+    while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+
+    if (wpDist > 1.2) {
+      pol.yaw += THREE.MathUtils.clamp(diffYaw, -delta * 3.4, delta * 3.4);
+      const maxChaseSpd = wpDist > 10 ? 13.2 : wpDist > 4 ? 9.5 : 5.4;
+      pol.speed = THREE.MathUtils.damp(pol.speed, maxChaseSpd, 4.0, delta);
+    } else {
+      pol.speed = THREE.MathUtils.damp(pol.speed, 0, 6.0, delta);
+    }
+
+    const nextPX = THREE.MathUtils.clamp(pol.x + Math.sin(pol.yaw) * pol.speed * delta, -96, 152);
+    const nextPZ = THREE.MathUtils.clamp(pol.z + Math.cos(pol.yaw) * pol.speed * delta, -20, 40);
+    // Keep police cruiser from driving straight inside house/shop/office walls
+    const blockedInsideHouse = Math.abs(nextPX) < 9.5 && nextPZ > -7.2 && nextPZ < 5.8;
+    if (!blockedInsideHouse) {
+      pol.x = nextPX;
+      pol.z = nextPZ;
+    } else {
+      pol.speed = 0;
+    }
+
+    // Check Police Capture (on ground near cruiser & not hiding inside house)
+    if (
+      !insideHouse &&
+      pol.caughtCooldown <= 0 &&
+      distToPlayer < 2.45 &&
+      pY < 2.0 &&
+      (context?.playerSpeed ?? 0) < 5.2
+    ) {
+      pol.wantedTimer = 0;
+      pol.caughtCooldown = 5.5;
+      pol.speed = 0;
+      context?.onPoliceCatchPlayer?.(pol.x, pol.z);
+    }
+  } else {
+    pol.redBeaconMat.emissiveIntensity = isNightOrDusk ? 0.55 : 0.2;
+    pol.blueBeaconMat.emissiveIntensity = isNightOrDusk ? 0.55 : 0.2;
+    pol.redHalo.visible = false;
+    pol.blueHalo.visible = false;
+
+    const homeDist = Math.hypot(pol.homeX - pol.x, pol.homeZ - pol.z);
+    if (homeDist > 1.2 && pol.caughtCooldown <= 2.5) {
+      let retX = pol.homeX;
+      let retZ = pol.homeZ;
+      if (pol.x < riverMidX - 2.5 && pol.homeX > riverMidX + 2.5) {
+        retX = riverMidX;
+        retZ = 13.8;
+      }
+      const dx = retX - pol.x;
+      const dz = retZ - pol.z;
+      const desiredYaw = Math.atan2(dx, dz);
+      let diffYaw = desiredYaw - pol.yaw;
+      while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+      while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+      pol.yaw += THREE.MathUtils.clamp(diffYaw, -delta * 2.8, delta * 2.8);
+      pol.speed = THREE.MathUtils.damp(pol.speed, 6.2, 3.0, delta);
+      pol.x += Math.sin(pol.yaw) * pol.speed * delta;
+      pol.z += Math.cos(pol.yaw) * pol.speed * delta;
+    } else {
+      pol.speed = THREE.MathUtils.damp(pol.speed, 0, 6.0, delta);
+      let diffYaw = pol.homeYaw - pol.yaw;
+      while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+      while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+      pol.yaw += THREE.MathUtils.clamp(diffYaw, -delta * 2.4, delta * 2.4);
+    }
+  }
+  pol.group.position.set(pol.x, getNepalSurfaceFloorY(pol.x, pol.z), pol.z);
+  pol.group.rotation.y = pol.yaw;
+  animateCarWheels(pol.carRig, pol.speed, delta, isNightOrDusk || pol.wantedTimer > 0);
 
   // 4. Streetlamp dusk/night glow, warm asphalt light pools & 2 pooled dynamic PointLights
   const bulbEmissive = isNightOrDusk ? 2.1 : 0.2;

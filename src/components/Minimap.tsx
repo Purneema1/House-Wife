@@ -32,6 +32,8 @@ const NEIGHBORHOOD_LANDMARKS: Array<{
   { label: 'East Dhadha Peak', x: 86.0, z: -28.0, room: 'outdoor', color: 'bg-green-600' },
   { label: 'Surya Jungle', x: 76.0, z: 34.0, room: 'outdoor', color: 'bg-emerald-700' },
   { label: 'West Forest Trail', x: -76.0, z: 34.0, room: 'outdoor', color: 'bg-teal-700' },
+  { label: 'Tribhuvan Airport', x: 136.0, z: 21.0, room: 'outdoor', color: 'bg-sky-600' },
+  { label: 'Helipad (H)', x: 148.0, z: 19.4, room: 'outdoor', color: 'bg-rose-600' },
 ];
 
 export const Minimap: React.FC<MinimapProps> = ({
@@ -49,7 +51,7 @@ export const Minimap: React.FC<MinimapProps> = ({
     const H = large ? 200 : 82;
 
     const worldMinX = indoorZoom ? bounds.minX - 0.9 : Math.min(-116, bounds.minX - 2.0);
-    const worldMaxX = indoorZoom ? bounds.maxX + 0.9 : Math.max(116, bounds.maxX + 4.0);
+    const worldMaxX = indoorZoom ? bounds.maxX + 0.9 : Math.max(242, bounds.maxX + 4.0);
     const worldMinZ = indoorZoom ? bounds.minZ - 0.8 : Math.min(-62, bounds.minZ - 1.2);
     const worldMaxZ = indoorZoom ? bounds.maxZ + 1.0 : Math.max(60, bounds.maxZ + 12.0);
 
@@ -69,7 +71,7 @@ export const Minimap: React.FC<MinimapProps> = ({
       const svgY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * H;
       const wx = worldMinX + (svgX - offsetX) / scale;
       const wz = worldMinZ + (svgY - offsetY) / scale;
-      const clampedX = Math.max(-112, Math.min(112, wx));
+      const clampedX = Math.max(-112, Math.min(236, wx));
       const clampedZ = Math.max(-58, Math.min(56, wz));
 
       let targetRoom: RoomId = 'outdoor';
@@ -439,6 +441,70 @@ export const Minimap: React.FC<MinimapProps> = ({
               stroke="#fde047"
               strokeWidth="0.9"
             />
+
+            {/* Tribhuvan Int'l Airport Apron, Terminal & Runway 02/20 */}
+            <rect
+              x={toMapX(118)}
+              y={toMapY(16.6)}
+              width={Math.max(6, toMapX(154) - toMapX(118))}
+              height={Math.max(4, toMapY(38.4) - toMapY(16.6))}
+              rx="1.5"
+              fill="#475569"
+              fillOpacity="0.72"
+              stroke="#94a3b8"
+              strokeWidth="0.6"
+            />
+            <rect
+              x={toMapX(126)}
+              y={toMapY(0)}
+              width={Math.max(4, toMapX(146) - toMapX(126))}
+              height={Math.max(3, toMapY(7.6) - toMapY(0))}
+              rx="1.2"
+              fill="#0284c7"
+              fillOpacity="0.65"
+              stroke="#7dd3fc"
+              strokeWidth="0.9"
+            />
+            <rect
+              x={toMapX(122)}
+              y={toMapY(23)}
+              width={Math.max(14, toMapX(234) - toMapX(122))}
+              height={Math.max(4, toMapY(35) - toMapY(23))}
+              rx="1.2"
+              fill="#0f172a"
+              stroke="#e2e8f0"
+              strokeWidth="0.8"
+            />
+            <line
+              x1={toMapX(125)}
+              y1={toMapY(29)}
+              x2={toMapX(231)}
+              y2={toMapY(29)}
+              stroke="#f8fafc"
+              strokeWidth="0.9"
+              strokeDasharray="3 2"
+            />
+            <circle
+              cx={toMapX(148)}
+              cy={toMapY(19.4)}
+              r={large ? 5 : 2.2}
+              fill="#dc2626"
+              fillOpacity="0.82"
+              stroke="#facc15"
+              strokeWidth="0.8"
+            />
+            {large && (
+              <text
+                x={toMapX(148)}
+                y={toMapY(19.4) + 2.4}
+                fontSize={fs * 0.72}
+                fontWeight="bold"
+                textAnchor="middle"
+                fill="#fef08a"
+              >
+                H
+              </text>
+            )}
             {large && (
               <>
                 <text
@@ -510,6 +576,26 @@ export const Minimap: React.FC<MinimapProps> = ({
                   fill="#86efac"
                 >
                   SURYA JUNGLE
+                </text>
+                <text
+                  x={toMapX(136)}
+                  y={toMapY(4.2) + fs * 0.3}
+                  fontSize={fs * 0.8}
+                  fontWeight="bold"
+                  textAnchor="middle"
+                  fill="#e0f2fe"
+                >
+                  TERMINAL
+                </text>
+                <text
+                  x={toMapX(178)}
+                  y={toMapY(29) - 8}
+                  fontSize={fs * 0.85}
+                  fontWeight="bold"
+                  textAnchor="middle"
+                  fill="#fef08a"
+                >
+                  AIRPORT · 02/20
                 </text>
               </>
             )}

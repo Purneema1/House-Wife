@@ -18,8 +18,10 @@ import {
   MessageCircle,
   Moon,
   Pause,
+  Plane,
   RotateCcw,
   Settings,
+  ShieldAlert,
   ShoppingBag,
   Sparkles,
   Sun,
@@ -186,13 +188,22 @@ export default function App() {
   } | null>(null);
   const roomCommandRef = useRef<RoomCommand | null>(null);
   const vehicleCommandRef = useRef<VehicleCommand | null>(null);
-  const vehicleControlInputRef = useRef<{ gas: boolean; brake: boolean }>({
+  const vehicleControlInputRef = useRef<{
+    gas: boolean;
+    brake: boolean;
+    climb: boolean;
+    descend: boolean;
+  }>({
     gas: false,
     brake: false,
+    climb: false,
+    descend: false,
   });
   const [largeMapOpen, setLargeMapOpen] = useState<boolean>(false);
   const [gasActive, setGasActive] = useState<boolean>(false);
   const [brakeActive, setBrakeActive] = useState<boolean>(false);
+  const [climbActive, setClimbActive] = useState<boolean>(false);
+  const [descendActive, setDescendActive] = useState<boolean>(false);
   const [drivingInfo, setDrivingInfo] = useState<DrivingHudInfo>({
     drivingKind: null,
     speedKmh: 0,
@@ -227,6 +238,69 @@ export default function App() {
   const cameraZoomCmdRef = useRef<{ delta?: number; reset?: boolean } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const prevGaveMoneyRef = useRef<boolean>(gameState.umesh.gaveMoneyToday);
+
+  // Intercept Android / Browser Back button so it never exits the game or leaves fullscreen stuck off
+  const backOverlayStateRef = useRef({
+    activeMiniGame,
+    activeModal,
+    chatTarget,
+    largeMapOpen,
+    stationChooser,
+    customizingHud,
+  });
+  backOverlayStateRef.current = {
+    activeMiniGame,
+    activeModal,
+    chatTarget,
+    largeMapOpen,
+    stationChooser,
+    customizingHud,
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const ensureBackGuard = () => {
+      try {
+        const st = window.history.state as { __dreamLifeBackGuard?: boolean } | null;
+        if (!st?.__dreamLifeBackGuard) {
+          window.history.pushState({ __dreamLifeBackGuard: true }, '');
+        }
+      } catch {
+        // ignore
+      }
+    };
+    ensureBackGuard();
+
+    const handlePopState = () => {
+      // Re-arm guard immediately so pressing Back never leaves the app
+      try {
+        window.history.pushState({ __dreamLifeBackGuard: true }, '');
+      } catch {
+        // ignore
+      }
+      const cur = backOverlayStateRef.current;
+      if (cur.customizingHud) {
+        setCustomizingHud(false);
+        setHudDraft(null);
+      } else if (cur.largeMapOpen) {
+        setLargeMapOpen(false);
+      } else if (cur.chatTarget) {
+        setChatTarget(null);
+      } else if (cur.stationChooser) {
+        setStationChooser(null);
+      } else if (cur.activeMiniGame) {
+        setActiveMiniGame(null);
+      } else if (cur.activeModal) {
+        setActiveModal(null);
+      }
+      void enterFullscreen();
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [enterFullscreen]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -289,13 +363,17 @@ export default function App() {
     sound.volume = gameState.settings.soundVolume ?? 0.9;
   }, [gameState.settings.soundEnabled, gameState.settings.soundVolume]);
 
-  // Clear pedal holds when exiting a vehicle
+  // Clear pedal & flight holds when exiting a vehicle or plane
   useEffect(() => {
     if (!drivingInfo.drivingKind) {
       vehicleControlInputRef.current.gas = false;
       vehicleControlInputRef.current.brake = false;
+      vehicleControlInputRef.current.climb = false;
+      vehicleControlInputRef.current.descend = false;
       setGasActive(false);
       setBrakeActive(false);
+      setClimbActive(false);
+      setDescendActive(false);
     }
   }, [drivingInfo.drivingKind]);
 
@@ -1390,7 +1468,7 @@ export default function App() {
   );
 
   return (
-    <div className="fixed inset-0 w-full h-full overflow-hidden bg-slate-950 select-none">
+    <div className="fixed inset-0 w-full h-[100dvh] overflow-hidden bg-slate-950 select-none">
       {/* 3D Interactive World */}
       <GameScene
         gameState={
@@ -1425,10 +1503,17 @@ export default function App() {
         onDrivingChange={setDrivingInfo}
         onWorldToast={showToast}
         onUmeshDeliverSalary={handleUmeshDeliverSalary}
+        onPoliceFine={(fineAmount) => {
+          setGameState((prev) => ({
+            ...prev,
+            money: Math.max(0, prev.money - fineAmount),
+            happiness: Math.max(0, prev.happiness - 6),
+          }));
+        }}
       />
 
       {/* TOP HUD BAR (Left: Level/Clock/Weather | Right: Money/Happiness/XP) */}
-      {!showTitleScreen && (
+      {!showTitleScreen && activeMiniGame !== 'umesh_office' && (
       <div
         className={`pointer-events-none fixed top-0 inset-x-0 z-20 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:p-4 flex items-start justify-between gap-1.5 sm:gap-2 transition-opacity ${
           customizingHud ? 'opacity-35' : ''
@@ -1778,21 +1863,100 @@ export default function App() {
         </div>
       )}
 
-      {/* Driving Speedometer Readout */}
-      {!showTitleScreen && !customizingHud && drivingInfo.drivingKind && (
+      {/* Police Wanted Chase Alert Banner (solid high-contrast static badge) */}
+      {!showTitleScreen && !customizingHud && activeMiniGame !== 'umesh_office' && drivingInfo.policeChasing && (
+        <div className="pointer-events-none fixed top-14 sm:top-14 left-1/2 -translate-x-1/2 z-20 rounded-xl bg-slate-950/95 border-2 border-rose-500 px-3 py-1 text-[11px] font-bold text-white shadow-xl flex items-center gap-1.5">
+          <ShieldAlert className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+          <span className="text-rose-200">Police Chasing!</span>
+          <span className="text-sky-300 font-mono-num">
+            {drivingInfo.wantedSecondsLeft ?? 0}s
+          </span>
+        </div>
+      )}
+
+      {/* Driving / Flight Speedometer Readout */}
+      {!showTitleScreen && !customizingHud && activeMiniGame !== 'umesh_office' && drivingInfo.drivingKind && (
         <div className="pointer-events-none fixed top-24 sm:top-4 left-1/2 -translate-x-1/2 z-20 rounded-xl bg-slate-900/90 border border-amber-400/40 px-3 py-1 text-[11px] font-mono-num text-amber-200 shadow-lg flex items-center gap-1.5">
-          {drivingInfo.drivingKind === 'car' ? (
+          {drivingInfo.drivingKind === 'plane' || drivingInfo.drivingKind === 'helicopter' ? (
+            <Plane className="w-3.5 h-3.5 text-sky-300" />
+          ) : drivingInfo.drivingKind === 'car' ? (
             <Car className="w-3.5 h-3.5 text-amber-300" />
           ) : (
             <Bike className="w-3.5 h-3.5 text-amber-300" />
           )}
           <span className="font-bold text-white">{drivingInfo.speedKmh} km/h</span>
+          {(drivingInfo.drivingKind === 'plane' || drivingInfo.drivingKind === 'helicopter') && (
+            <span className="font-bold text-sky-300">· ALT {drivingInfo.altitudeM ?? 0}m</span>
+          )}
           <span className="text-slate-300 hidden sm:inline">· {drivingInfo.drivingLabel}</span>
         </div>
       )}
 
+      {/* Touch Flight Climb / Descend Controls when Flying the Airplane or Helicopter */}
+      {!showTitleScreen &&
+        !customizingHud &&
+        activeMiniGame !== 'umesh_office' &&
+        (drivingInfo.drivingKind === 'plane' || drivingInfo.drivingKind === 'helicopter') && (
+        <div className="fixed right-3 sm:right-5 bottom-48 sm:bottom-52 z-30 flex items-center gap-2 pointer-events-auto">
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              vehicleControlInputRef.current.descend = true;
+              setDescendActive(true);
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              vehicleControlInputRef.current.descend = false;
+              setDescendActive(false);
+            }}
+            onPointerCancel={() => {
+              vehicleControlInputRef.current.descend = false;
+              setDescendActive(false);
+            }}
+            aria-label="Descend Aircraft"
+            className={`min-w-[60px] h-12 px-2.5 rounded-2xl border-2 font-display font-extrabold text-[11px] shadow-xl select-none touch-none flex flex-col items-center justify-center transition-transform ${
+              descendActive
+                ? 'bg-indigo-400 border-white text-slate-950 scale-95'
+                : 'bg-indigo-600/90 border-indigo-200 text-white'
+            }`}
+          >
+            <span>DN ↓</span>
+            <span className="text-[8px] font-normal opacity-90">Key C</span>
+          </button>
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              vehicleControlInputRef.current.climb = true;
+              setClimbActive(true);
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              vehicleControlInputRef.current.climb = false;
+              setClimbActive(false);
+            }}
+            onPointerCancel={() => {
+              vehicleControlInputRef.current.climb = false;
+              setClimbActive(false);
+            }}
+            aria-label="Climb Aircraft"
+            className={`min-w-[60px] h-12 px-2.5 rounded-2xl border-2 font-display font-extrabold text-[11px] shadow-xl select-none touch-none flex flex-col items-center justify-center transition-transform ${
+              climbActive
+                ? 'bg-sky-300 border-white text-slate-950 scale-95'
+                : 'bg-sky-500/95 border-sky-200 text-white'
+            }`}
+          >
+            <span>UP ↑</span>
+            <span className="text-[8px] font-normal opacity-90">Space</span>
+          </button>
+        </div>
+      )}
+
       {/* ALL INDIVIDUALLY CUSTOMIZABLE HUD BUTTONS & JOYSTICK */}
-      {!showTitleScreen && (
+      {!showTitleScreen && activeMiniGame !== 'umesh_office' && (
         <>
           {/* 1. Virtual Movement Joystick */}
           <div
@@ -1817,7 +1981,7 @@ export default function App() {
           </div>
 
           {/* 2. Shortcuts Bar (Desktop labeled bar + Mobile compact icons) */}
-          {(activeHudLayout.shortcuts.visible || customizingHud || activeMiniGame === 'umesh_office') && (
+          {(activeHudLayout.shortcuts.visible || customizingHud) && (
             <div
               {...getHudDragHandlers('shortcuts')}
               className={`fixed z-30 pointer-events-auto ${getHudPosClasses(activeHudLayout.shortcuts)} ${getHudOpacityClass(activeHudLayout.shortcuts.opacity)} ${getEditHighlightCls('shortcuts', activeHudLayout.shortcuts)}`}
@@ -1853,19 +2017,11 @@ export default function App() {
                   <button
                     onClick={() => {
                       sound.playTap();
-                      setActiveMiniGame((cur) => (cur === 'umesh_office' ? null : 'umesh_office'));
+                      setActiveMiniGame('umesh_office');
                     }}
-                    className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] transition ${
-                      activeMiniGame === 'umesh_office'
-                        ? 'bg-rose-600 hover:bg-rose-500 text-white border border-rose-200 ring-2 ring-amber-300 shadow-lg'
-                        : 'bg-white/10 hover:bg-white/20 text-white'
-                    }`}
+                    className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px] transition"
                   >
-                    <Briefcase
-                      className={`w-4 h-4 ${
-                        activeMiniGame === 'umesh_office' ? 'text-white' : 'text-sky-400'
-                      }`}
-                    />
+                    <Briefcase className="w-4 h-4 text-sky-400" />
                     <span>Office</span>
                   </button>
                   <button
@@ -1945,14 +2101,10 @@ export default function App() {
                   <button
                     onClick={() => {
                       sound.playTap();
-                      setActiveMiniGame((cur) => (cur === 'umesh_office' ? null : 'umesh_office'));
+                      setActiveMiniGame('umesh_office');
                     }}
-                    aria-label={activeMiniGame === 'umesh_office' ? 'Cancel Office Work' : 'Umesh Office Work'}
-                    className={`w-10 h-10 rounded-xl border flex items-center justify-center shadow-lg transition ${
-                      activeMiniGame === 'umesh_office'
-                        ? 'bg-rose-600 border-rose-200 text-white ring-2 ring-amber-300 scale-105'
-                        : 'bg-slate-900/85 border-white/20 text-sky-400'
-                    }`}
+                    aria-label="Umesh Office Work"
+                    className="w-10 h-10 rounded-xl border bg-slate-900/85 border-white/20 text-sky-400 flex items-center justify-center shadow-lg transition"
                   >
                     <Briefcase className="w-4 h-4" />
                   </button>
@@ -2002,7 +2154,11 @@ export default function App() {
                   }`}
                 >
                   <span className="tracking-wider">BREK</span>
-                  <span className="text-[9px] font-normal opacity-85">Stop / Rev</span>
+                  <span className="text-[9px] font-normal opacity-85">
+                    {drivingInfo.drivingKind === 'plane' || drivingInfo.drivingKind === 'helicopter'
+                      ? 'Airbrake'
+                      : 'Stop / Rev'}
+                  </span>
                 </button>
               </div>
             </div>
@@ -2049,7 +2205,11 @@ export default function App() {
                   }`}
                 >
                   <span className="tracking-wider">GAS</span>
-                  <span className="text-[9px] font-normal opacity-90">Speed+</span>
+                  <span className="text-[9px] font-normal opacity-90">
+                    {drivingInfo.drivingKind === 'plane' || drivingInfo.drivingKind === 'helicopter'
+                      ? 'Thrust+'
+                      : 'Speed+'}
+                  </span>
                 </button>
               </div>
             </div>
@@ -2085,7 +2245,11 @@ export default function App() {
                     : 'bg-slate-900/80 border-white/30 text-white'
                 }`}
               >
-                {drivingInfo.drivingKind ? 'Horn' : 'Jump'}
+                {drivingInfo.drivingKind === 'plane' || drivingInfo.drivingKind === 'helicopter'
+                  ? 'Chime'
+                  : drivingInfo.drivingKind
+                    ? 'Horn'
+                    : 'Jump'}
               </button>
             </div>
           </div>
@@ -2123,21 +2287,36 @@ export default function App() {
                   {drivingInfo.drivingKind ? (
                     <>
                       <LogOut className="w-3.5 h-3.5 shrink-0" />
-                      <span>{drivingInfo.drivingKind === 'car' ? 'Exit Car' : 'Get Off'}</span>
+                      <span>
+                        {drivingInfo.drivingKind === 'plane'
+                          ? 'Exit Plane'
+                          : drivingInfo.drivingKind === 'helicopter'
+                            ? 'Exit Heli'
+                            : drivingInfo.drivingKind === 'car'
+                              ? 'Exit Car'
+                              : 'Get Off'}
+                      </span>
                     </>
                   ) : drivingInfo.nearbyVehicle ? (
                     <>
-                      {drivingInfo.nearbyVehicle.kind === 'car' ? (
+                      {drivingInfo.nearbyVehicle.kind === 'plane' ||
+                      drivingInfo.nearbyVehicle.kind === 'helicopter' ? (
+                        <Plane className="w-3.5 h-3.5 shrink-0" />
+                      ) : drivingInfo.nearbyVehicle.kind === 'car' ? (
                         <Car className="w-3.5 h-3.5 shrink-0" />
                       ) : (
                         <Bike className="w-3.5 h-3.5 shrink-0" />
                       )}
                       <span>
-                        {drivingInfo.nearbyVehicle.kind === 'car'
-                          ? 'Drive Car'
-                          : drivingInfo.nearbyVehicle.kind === 'motorbike'
-                            ? 'Ride Bike'
-                            : 'Ride Scoot'}
+                        {drivingInfo.nearbyVehicle.kind === 'plane'
+                          ? 'Fly Plane'
+                          : drivingInfo.nearbyVehicle.kind === 'helicopter'
+                            ? 'Fly Heli'
+                            : drivingInfo.nearbyVehicle.kind === 'car'
+                              ? 'Drive Car'
+                              : drivingInfo.nearbyVehicle.kind === 'motorbike'
+                                ? 'Ride Bike'
+                                : 'Ride Scoot'}
                       </span>
                     </>
                   ) : (

@@ -59,7 +59,7 @@ async function generateDialogueText(
   const attempts: Array<{ model: string; thinking?: boolean }> = [
     { model: 'gemini-4-hydrogen', thinking: true },
     { model: 'gemini-4-hydrogen', thinking: true },
-    { model: 'gemini-3.1-flash-lite', thinking: false },
+    { model: 'gemini-3.5-flash-lite', thinking: false },
   ];
   let lastErr: unknown;
   for (let i = 0; i < attempts.length; i++) {
@@ -72,7 +72,11 @@ async function generateDialogueText(
           ? { systemInstruction, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
           : { systemInstruction },
       });
-      const text = (resp.text ?? '').trim();
+      const text = (resp.text ?? '')
+        .replace(/[*_#`~]/g, '')
+        .replace(/\([^)]*\)/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
       if (text) return text;
     } catch (err) {
       lastErr = err;
@@ -87,44 +91,57 @@ async function generateDialogueText(
   throw lastErr instanceof Error ? lastErr : new Error('Failed to generate AI conversation reply');
 }
 
+function sanitizeForTts(raw: string): string {
+  return raw
+    .replace(/[*_#`~]/g, '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/[।|]+/g, '। ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 async function synthesizeSpeechWav(
   ttsAi: GoogleGenAI,
   text: string,
   voiceName: string,
   voiceStyle: string
 ): Promise<string> {
+  const cleanText = sanitizeForTts(text);
+  const models = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
   let lastErr: unknown;
-  for (let i = 0; i < 2; i++) {
-    try {
-      const ttsResp = await ttsAi.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text,
-                speechMetadata: { style: voiceStyle },
-              },
-            ],
+  for (const modelName of models) {
+    for (let i = 0; i < 2; i++) {
+      try {
+        const ttsResp = await ttsAi.models.generateContent({
+          model: modelName,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: cleanText,
+                  speechMetadata: { style: `${voiceStyle}; clear crisp diction at natural speaking speed` },
+                },
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+            },
           },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: { prebuiltVoiceConfig: { voiceName } },
-          },
-        },
-      });
-      const parts = ttsResp.candidates?.[0]?.content?.parts ?? [];
-      const audioBase64 = parts.find((p) => Boolean(p.inlineData?.data))?.inlineData?.data ?? '';
-      if (audioBase64) return audioBase64;
-      lastErr = new Error('Speech audio was empty from Gemini TTS.');
-    } catch (err) {
-      lastErr = err;
-      if (!isTransientError(err)) throw err;
+        });
+        const parts = ttsResp.candidates?.[0]?.content?.parts ?? [];
+        const audioBase64 = parts.find((p) => Boolean(p.inlineData?.data))?.inlineData?.data ?? '';
+        if (audioBase64) return audioBase64;
+        lastErr = new Error('Speech audio was empty from Gemini TTS.');
+      } catch (err) {
+        lastErr = err;
+        if (!isTransientError(err)) break;
+      }
+      if (i === 0) await new Promise((r) => setTimeout(r, 250));
     }
-    if (i === 0) await new Promise((r) => setTimeout(r, 300));
   }
   throw lastErr instanceof Error ? lastErr : new Error('Speech synthesis failed');
 }
@@ -153,6 +170,7 @@ async function startServer() {
       voiceName?: string;
       voiceStyle?: string;
       message?: string;
+      languageHint?: string;
       history?: ChatTurn[];
       worldContext?: string;
     };
@@ -179,6 +197,7 @@ async function startServer() {
         : 'Warm, friendly, natural conversational tone';
     const worldContext =
       typeof body.worldContext === 'string' ? body.worldContext.trim().slice(0, 260) : '';
+    const langHint = typeof body.languageHint === 'string' ? body.languageHint : 'ne-NP';
 
     const rawHistory = Array.isArray(body.history) ? body.history.slice(-8) : [];
     const transcript = rawHistory
@@ -190,9 +209,20 @@ async function startServer() {
       ? `Recent conversation:\n${transcript}\nPurnima says: "${userMsg}"\nReply as ${speakerName}.`
       : `Purnima says: "${userMsg}"\nReply as ${speakerName}.`;
 
-    const systemInstruction = `You are ${speakerName} (${speakerRole}) inside a cozy neighborhood life game with Purnima and Umesh. ${
-      worldContext ? `Current context: ${worldContext}. ` : ''
-    }Speak directly to Purnima in 1 to 2 short, warm, friendly spoken sentences (under 28 words total, plain text only, no markdown, no emojis, no asterisks). If Purnima writes in Nepali or Romanized Nepali, reply naturally in friendly Romanized Nepali or Nepali matching her language; if she writes in English, reply in warm natural English.`;
+    const hasDevanagari = /[\u0900-\u097F]/.test(userMsg);
+    const hasRomanNepaliHint =
+      /\b(kasto|chha|cha|khana|khayo|ramro|sanchai|ke|garne|ghar|paisa|mero|timro|tapai|tapai|hunchha|hosh|aaunu|jaanu|kaha|kata|kati|ho|haina|hajur|namaste|didi|bhai|buhari|sathi|khel|gadhi|bato)\b/i.test(
+        userMsg
+      );
+    const preferNepali = hasDevanagari || hasRomanNepaliHint || langHint === 'ne-NP';
+
+    const systemInstruction = `You are ${speakerName} (${speakerRole}) talking directly with Purnima in a cozy Nepali family & neighborhood life game. ${
+      worldContext ? `Current situation: ${worldContext}. ` : ''
+    }Speak directly in 1 to 2 short, warm, clear spoken sentences (under 24 words total). ${
+      preferNepali
+        ? 'IMPORTANT: Because Purnima is conversing in Nepali (even if typed in Roman Nepali letters), write your Nepali reply ONLY in simple, clear Nepali Devanagari script (सरल, स्वाभाविक र मीठो नेपाली देवनागरी लिपिमा) using everyday spoken Nepali words and clear punctuation so voice synthesis pronounces every word accurately! Do NOT output Romanized English-letter Nepali.'
+        : 'Reply in warm, clear natural English.'
+    } Never include markdown symbols, asterisks, hashtags, emojis, brackets, or speaker prefixes.`;
 
     try {
       const replyText = await generateDialogueText(clients.ai, promptText, systemInstruction);

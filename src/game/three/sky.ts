@@ -185,7 +185,8 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
     `,
   });
 
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(210, 32, 20), skyDomeMat);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(520, 32, 20), skyDomeMat);
+  skyDome.position.set(45, 0, 0);
   skyDome.renderOrder = -10;
   group.add(skyDome);
 
@@ -195,8 +196,8 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
   for (let i = 0; i < starCount; i++) {
     const theta = Math.random() * Math.PI * 2;
     const phi = Math.acos(0.14 + Math.random() * 0.86);
-    const r = 192;
-    starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+    const r = 470;
+    starPos[i * 3] = 45 + r * Math.sin(phi) * Math.cos(theta);
     starPos[i * 3 + 1] = r * Math.cos(phi);
     starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
   }
@@ -301,7 +302,9 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
     [-12, 25, -45, 1.45, 0.62],
     [12, 31, -56, 1.8, 0.48],
     [34, 26, -44, 1.5, 0.58],
-    [56, 28, -48, 1.4, 0.45],
+    [76, 28, -48, 1.5, 0.45],
+    [124, 30, -34, 1.7, 0.52],
+    [168, 32, 18, 1.6, 0.46],
     [-46, 24, -22, 1.15, 0.68],
     [-20, 28, -28, 1.25, 0.52],
     [18, 25, -24, 1.2, 0.64],
@@ -498,7 +501,7 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
     for (let i = 0; i < clouds.length; i++) {
       const c = clouds[i];
       c.x += c.speed * (isRain ? 1.8 : 1.0) * delta;
-      if (c.x > 72) c.x = -72;
+      if (c.x > 220) c.x = -95;
       c.group.position.set(c.x, c.baseY + Math.sin(elapsed * 0.35 + c.phase) * 0.38, c.z);
     }
 

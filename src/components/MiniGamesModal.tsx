@@ -129,7 +129,6 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
   }, [taskDef, gameState.groceries]);
 
   const officeLevel = Math.max(1, gameState.umesh.officeLevel ?? 1);
-  const officeXp = Math.max(0, gameState.umesh.officeXp ?? 0);
   const officeCareer = useMemo(() => getUmeshCareerInfo(officeLevel), [officeLevel]);
   const officePrompts = useMemo(
     () => (miniGameId === 'umesh_office' ? generateOfficeQuestionsForLevel(officeLevel) : []),
@@ -916,8 +915,8 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
     return (
       <div
         onClick={isOfficeWork ? undefined : handleLive3DChoreTap}
-        className={`fixed inset-0 flex flex-col justify-between px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:p-4 select-none ${
-          isOfficeWork ? 'z-[25] pointer-events-none' : 'z-50 cursor-pointer'
+        className={`fixed inset-0 z-50 flex flex-col justify-between px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:p-4 select-none ${
+          isOfficeWork ? 'pointer-events-none' : 'cursor-pointer'
         }`}
       >
         {/* Top Compact HUD Bar */}
@@ -925,35 +924,56 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
           onClick={(e) => e.stopPropagation()}
           className="pointer-events-auto mx-auto w-full max-w-md rounded-2xl bg-slate-900/85 border border-white/20 px-3.5 py-2.5 sm:px-4 sm:py-3 text-white flex items-center justify-between shadow-xl"
         >
-          <div>
-            <div className={`text-[11px] font-semibold ${accentTextClass}`}>
-              {isOfficeWork
-                ? `Skyline Office · Lv.${officeLevel} ${officeCareer.title}`
-                : `${roomTag} · ${taskDef?.timeLabel ?? 'Daily Chore'}`}
-            </div>
-            <div className="font-display text-sm sm:text-base font-bold">
-              {isOfficeWork
-                ? `Workstation Terminal (${officeCareer.difficultyLabel})`
-                : taskDef?.title ?? 'Household Activity'}
-            </div>
-          </div>
-          {!isOfficeWork && (
-            <button
-              onClick={onClose}
-              aria-label="Close Activity"
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white"
-            >
-              <X className="w-4 h-4" />
-            </button>
+          {isOfficeWork ? (
+            <>
+              <div className="flex items-center gap-2">
+                <Briefcase className="w-4 h-4 text-sky-400 shrink-0" />
+                <div>
+                  <div className="text-[11px] font-semibold text-cyan-300">
+                    Office Level {officeLevel}
+                  </div>
+                  <div className="font-display text-sm sm:text-base font-bold leading-tight">
+                    {officeCareer.title}
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  onClose();
+                }}
+                aria-label="Cancel Office"
+                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 border border-rose-300/60 text-white text-xs font-bold flex items-center gap-1 shadow active:scale-95 transition shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Cancel</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <div>
+                <div className={`text-[11px] font-semibold ${accentTextClass}`}>
+                  {`${roomTag} · ${taskDef?.timeLabel ?? 'Daily Chore'}`}
+                </div>
+                <div className="font-display text-sm sm:text-base font-bold">
+                  {taskDef?.title ?? 'Household Activity'}
+                </div>
+              </div>
+              <button
+                onClick={onClose}
+                aria-label="Close Activity"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </>
           )}
         </div>
 
         {/* Bottom Compact Control Dock — Center Screen Clear for 3D Action */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className={`pointer-events-auto mx-auto w-full max-w-md rounded-2xl sm:rounded-3xl bg-white/95 border border-slate-200 p-3 sm:p-4 shadow-2xl space-y-2.5 sm:space-y-3 ${
-            isOfficeWork ? 'mb-[68px] sm:mb-[76px]' : ''
-          }`}
+          className="pointer-events-auto mx-auto w-full max-w-md rounded-2xl sm:rounded-3xl bg-white/95 border border-slate-200 p-3 sm:p-4 shadow-2xl space-y-2.5 sm:space-y-3"
         >
           {doneBanner ? (
             <div className="py-3 text-center space-y-1">
@@ -1374,33 +1394,16 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
 
               {isOfficeWork && officePrompts[officePromptIdx] && (
                 <>
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold bg-slate-100 rounded-xl px-2.5 py-1.5 border border-slate-200">
-                    <span className="flex items-center gap-1.5 text-sky-700 font-bold">
-                      <Briefcase className="w-3.5 h-3.5 shrink-0" />
-                      Lv.{officeLevel} · {officeCareer.difficultyLabel}
-                    </span>
-                    <span className="text-emerald-700 font-bold">
-                      Pay ${officeCareer.sessionBasePay}+ · Score {officeCorrectCount}/{officePrompts.length}
-                    </span>
-                    <span className="font-mono-num text-indigo-700 font-bold">
-                      XP {officeXp}/{officeCareer.xpForNextLevel}
-                    </span>
-                  </div>
-                  <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-indigo-500 rounded-full transition-all"
-                      style={{
-                        width: `${Math.min(100, Math.round((officeXp / officeCareer.xpForNextLevel) * 100))}%`,
-                      }}
-                    />
-                  </div>
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 font-bold text-[10px] shrink-0">
-                      Q{officePromptIdx + 1}/{officePrompts.length} · {officePrompts[officePromptIdx].category}
+                    <span className="px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 font-bold text-[11px] shrink-0">
+                      Question {officePromptIdx + 1}/{officePrompts.length}
                     </span>
-                    <span className="text-slate-900 font-bold text-right leading-snug">
-                      {officePrompts[officePromptIdx].q}
+                    <span className="text-[11px] font-bold text-indigo-700 shrink-0">
+                      Lv.{officeLevel}
                     </span>
+                  </div>
+                  <div className="text-slate-900 font-bold text-sm leading-snug">
+                    {officePrompts[officePromptIdx].q}
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     {officePrompts[officePromptIdx].options.map((opt) => {

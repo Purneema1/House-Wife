@@ -22,15 +22,39 @@ export interface PlaneRig {
   homeYaw: number;
 }
 
+export interface HelicopterRig {
+  group: THREE.Group;
+  bodyGroup: THREE.Group;
+  mainRotorPivot: THREE.Group;
+  tailRotorPivot: THREE.Group;
+  beaconMat: THREE.MeshStandardMaterial;
+  searchlightCone: THREE.Mesh;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  speed: number;
+  vy: number;
+  rotorRpm: number;
+  homeX: number;
+  homeZ: number;
+  homeYaw: number;
+}
+
 export interface AirportRig {
   group: THREE.Group;
   plane: PlaneRig;
+  helicopter: HelicopterRig;
   update: (
     elapsed: number,
     delta: number,
     isNightOrDusk: boolean,
     planeDriven: boolean,
-    planeBoost: boolean
+    planeBoost: boolean,
+    heliDriven?: boolean,
+    heliBoost?: boolean
   ) => void;
   dispose: () => void;
 }
@@ -833,12 +857,261 @@ export function createAirportComplex(
     homeYaw,
   };
 
+  // =========================================================================
+  // 6. MARKED ILLUMINATED HELIPAD ('H') & DETAILED COMPOSITE 3D HELICOPTER
+  // =========================================================================
+  const heliHomeX = 148.0;
+  const heliHomeZ = 19.4;
+  const heliHomeYaw = -Math.PI / 2;
+
+  const helipadCanvas = document.createElement('canvas');
+  helipadCanvas.width = 256;
+  helipadCanvas.height = 256;
+  const hpCtx = helipadCanvas.getContext('2d');
+  if (hpCtx) {
+    hpCtx.fillStyle = '#334155';
+    hpCtx.fillRect(0, 0, 256, 256);
+    hpCtx.strokeStyle = '#facc15';
+    hpCtx.lineWidth = 10;
+    hpCtx.beginPath();
+    hpCtx.arc(128, 128, 108, 0, Math.PI * 2);
+    hpCtx.stroke();
+    hpCtx.strokeStyle = '#f8fafc';
+    hpCtx.lineWidth = 5;
+    hpCtx.setLineDash([16, 12]);
+    hpCtx.beginPath();
+    hpCtx.arc(128, 128, 86, 0, Math.PI * 2);
+    hpCtx.stroke();
+    hpCtx.setLineDash([]);
+    hpCtx.fillStyle = '#facc15';
+    hpCtx.fillRect(82, 70, 20, 116);
+    hpCtx.fillRect(154, 70, 20, 116);
+    hpCtx.fillRect(92, 117, 72, 22);
+  }
+  const helipadTex = track(new THREE.CanvasTexture(helipadCanvas));
+  helipadTex.colorSpace = THREE.SRGBColorSpace;
+  const helipadMat = track(
+    new THREE.MeshStandardMaterial({
+      map: helipadTex,
+      roughness: 0.78,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    })
+  );
+  const helipadBase = new THREE.Mesh(new THREE.CylinderGeometry(3.45, 3.65, 0.08, 24), concreteMat);
+  helipadBase.position.set(heliHomeX, 0.04, heliHomeZ);
+  helipadBase.receiveShadow = true;
+  group.add(helipadBase);
+  const helipadCircle = new THREE.Mesh(new THREE.CircleGeometry(3.25, 24), helipadMat);
+  helipadCircle.rotation.x = -Math.PI / 2;
+  helipadCircle.position.set(heliHomeX, 0.084, heliHomeZ);
+  helipadCircle.receiveShadow = true;
+  group.add(helipadCircle);
+
+  for (let p = 0; p < 8; p++) {
+    const a = (p / 8) * Math.PI * 2;
+    const hpLed = new THREE.Mesh(ledGeo, greenThreshMat);
+    hpLed.position.set(heliHomeX + Math.cos(a) * 3.35, 0.14, heliHomeZ + Math.sin(a) * 3.35);
+    group.add(hpLed);
+  }
+
+  // Composite Helicopter Model ("Himalayan Rescue Heli")
+  const heliRoot = new THREE.Group();
+  const heliBody = new THREE.Group();
+  heliRoot.add(heliBody);
+
+  // 6A. Landing Skids + 4 Angled Support Struts
+  [-0.78, 0.78].forEach((sx) => {
+    const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 2.55, 8), darkMetalMat);
+    skid.rotation.x = Math.PI / 2;
+    skid.position.set(sx, 0.06, 0.08);
+    skid.castShadow = true;
+    heliBody.add(skid);
+
+    const skidTip = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, 0.42, 8), darkMetalMat);
+    skidTip.position.set(sx, 0.17, 1.48);
+    skidTip.rotation.x = 0.88;
+    heliBody.add(skidTip);
+
+    [-0.55, 0.65].forEach((sz) => {
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.04, 0.62, 8), darkMetalMat);
+      strut.position.set(sx * 0.78, 0.34, sz);
+      strut.rotation.z = sx > 0 ? 0.42 : -0.42;
+      heliBody.add(strut);
+    });
+  });
+
+  // 6B. Main Sculpted Cabin Tub, Lower Belly, Gold Stripe & Turbine Engine Cowling
+  const heliTub = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.62, 2.25), airlineCrimsonMat);
+  heliTub.position.set(0, 0.82, 0.2);
+  heliTub.castShadow = true;
+  heliBody.add(heliTub);
+
+  const heliNoseCone = new THREE.Mesh(
+    new THREE.SphereGeometry(0.72, 16, 12),
+    airlineCrimsonMat
+  );
+  heliNoseCone.scale.set(0.96, 0.62, 1.25);
+  heliNoseCone.position.set(0, 0.82, 1.28);
+  heliNoseCone.castShadow = true;
+  heliBody.add(heliNoseCone);
+
+  const heliGoldStripe = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.14, 2.18), airlineGoldMat);
+  heliGoldStripe.position.set(0, 0.78, 0.22);
+  heliBody.add(heliGoldStripe);
+
+  // Rear Cargo/Passenger Fuselage Bulkhead + Side Doors
+  const heliRearCabin = new THREE.Mesh(new THREE.BoxGeometry(1.36, 1.12, 1.05), fuseWhiteMat);
+  heliRearCabin.position.set(0, 1.22, -0.35);
+  heliRearCabin.castShadow = true;
+  heliBody.add(heliRearCabin);
+
+  // Engine Turbine Cowling Pod + Twin Exhausts
+  const cowling = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.46, 0.56, 1.75, 14),
+    airlineCrimsonMat
+  );
+  cowling.rotation.x = Math.PI / 2;
+  cowling.position.set(0, 1.72, -0.15);
+  cowling.castShadow = true;
+  heliBody.add(cowling);
+
+  [-0.22, 0.22].forEach((ex) => {
+    const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.45, 10), darkMetalMat);
+    exhaust.rotation.x = Math.PI / 2;
+    exhaust.position.set(ex, 1.72, -1.08);
+    heliBody.add(exhaust);
+  });
+
+  // 6C. Panoramic Bubble Canopy + Interior Pilot Seat + Avionics Glow
+  const heliSeat = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.55, 0.42), darkMetalMat);
+  heliSeat.position.set(0, 0.92, 0.42);
+  heliBody.add(heliSeat);
+  const heliConsole = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.34, 0.26),
+    track(new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x38bdf8, emissiveIntensity: 0.75 }))
+  );
+  heliConsole.position.set(0, 0.98, 1.12);
+  heliBody.add(heliConsole);
+
+  const heliCanopy = new THREE.Mesh(
+    new THREE.SphereGeometry(0.76, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    cockpitGlassMat
+  );
+  heliCanopy.scale.set(0.92, 0.96, 1.48);
+  heliCanopy.position.set(0, 1.06, 0.85);
+  heliCanopy.renderOrder = 3;
+  heliBody.add(heliCanopy);
+
+  // 6D. Tapered Tail Boom, Stabilizers, Vertical Fin & Tail Stinger
+  const tailBoom = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.28, 2.75, 12),
+    fuseWhiteMat
+  );
+  tailBoom.rotation.x = Math.PI / 2;
+  tailBoom.position.set(0, 1.38, -2.18);
+  tailBoom.castShadow = true;
+  heliBody.add(tailBoom);
+
+  const hStab = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.06, 0.36), airlineCrimsonMat);
+  hStab.position.set(0, 1.38, -2.75);
+  heliBody.add(hStab);
+
+  const vFin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.96, 0.52), airlineCrimsonMat);
+  vFin.position.set(0, 1.72, -3.48);
+  vFin.rotation.x = -0.32;
+  heliBody.add(vFin);
+
+  const heliBeaconMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1.5 })
+  );
+  const heliBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), heliBeaconMat);
+  heliBeacon.position.set(0, 2.22, -3.55);
+  heliBody.add(heliBeacon);
+
+  // 6E. Articulated 4-Blade Main Rotor + 2-Blade Tail Rotor
+  const rotorMast = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.11, 0.44, 10), darkMetalMat);
+  rotorMast.position.set(0, 2.08, -0.05);
+  heliBody.add(rotorMast);
+
+  const mainRotorPivot = new THREE.Group();
+  mainRotorPivot.position.set(0, 2.3, -0.05);
+  const rotorHub = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.14, 12), darkMetalMat);
+  mainRotorPivot.add(rotorHub);
+  for (let b = 0; b < 4; b++) {
+    const bladeGrp = new THREE.Group();
+    bladeGrp.rotation.y = (b / 4) * Math.PI * 2;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.028, 2.88), darkMetalMat);
+    blade.position.z = 1.52;
+    blade.castShadow = true;
+    bladeGrp.add(blade);
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.162, 0.03, 0.28), yellowPaintMat);
+    tip.position.z = 2.86;
+    bladeGrp.add(tip);
+    mainRotorPivot.add(bladeGrp);
+  }
+  heliBody.add(mainRotorPivot);
+
+  const tailRotorPivot = new THREE.Group();
+  tailRotorPivot.position.set(0.14, 1.78, -3.55);
+  for (let b = 0; b < 2; b++) {
+    const tBlade = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.78, 0.09), yellowPaintMat);
+    tBlade.rotation.x = (b / 2) * Math.PI;
+    tailRotorPivot.add(tBlade);
+  }
+  heliBody.add(tailRotorPivot);
+
+  const heliSearchCone = new THREE.Mesh(
+    new THREE.ConeGeometry(1.35, 6.5, 14, 1, true),
+    track(
+      new THREE.MeshBasicMaterial({
+        color: 0xfef9c3,
+        transparent: true,
+        opacity: 0.16,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    )
+  );
+  heliSearchCone.rotation.x = 0.55;
+  heliSearchCone.position.set(0, -1.8, 3.1);
+  heliSearchCone.visible = false;
+  heliBody.add(heliSearchCone);
+
+  heliRoot.position.set(heliHomeX, 0.08, heliHomeZ);
+  heliRoot.rotation.y = heliHomeYaw;
+  group.add(heliRoot);
+
+  const helicopter: HelicopterRig = {
+    group: heliRoot,
+    bodyGroup: heliBody,
+    mainRotorPivot,
+    tailRotorPivot,
+    beaconMat: heliBeaconMat,
+    searchlightCone: heliSearchCone,
+    x: heliHomeX,
+    y: 0.08,
+    z: heliHomeZ,
+    yaw: heliHomeYaw,
+    pitch: 0,
+    roll: 0,
+    speed: 0,
+    vy: 0,
+    rotorRpm: 0.18,
+    homeX: heliHomeX,
+    homeZ: heliHomeZ,
+    homeYaw: heliHomeYaw,
+  };
+
   const update = (
     elapsed: number,
     delta: number,
     isNightOrDusk: boolean,
     planeDriven: boolean,
-    planeBoost: boolean
+    planeBoost: boolean,
+    heliDriven = false,
+    heliBoost = false
   ) => {
     // Rotate ATC Radar Dish & Blink Obstruction Beacon
     radarPivot.rotation.y += delta * 1.45;
@@ -872,11 +1145,26 @@ export function createAirportComplex(
 
     strobeMat.emissiveIntensity = (elapsed * 1.6) % 1 < 0.14 ? 3.2 : 0.35;
     landingBeamMesh.visible = (planeDriven || isNightOrDusk) && plane.y < 14;
+
+    // Helicopter Main & Tail Rotor Kinematics + Beacon
+    const targetRpm = heliDriven
+      ? heliBoost
+        ? 1.35
+        : helicopter.y > 0.35 || Math.abs(helicopter.speed) > 0.5
+          ? 1.1
+          : 0.85
+      : 0.14;
+    helicopter.rotorRpm = THREE.MathUtils.damp(helicopter.rotorRpm, targetRpm, 3.2, delta);
+    mainRotorPivot.rotation.y += delta * (helicopter.rotorRpm * 24);
+    tailRotorPivot.rotation.x += delta * (helicopter.rotorRpm * 34);
+    heliBeaconMat.emissiveIntensity = (elapsed * 2.2) % 1 < 0.2 ? 3.2 : 0.35;
+    heliSearchCone.visible = (heliDriven || isNightOrDusk) && helicopter.y < 18;
   };
 
   return {
     group,
     plane,
+    helicopter,
     update,
     dispose: () => {
       disposables.forEach((d) => d.dispose());

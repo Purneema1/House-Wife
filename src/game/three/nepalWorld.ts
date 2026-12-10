@@ -20,7 +20,9 @@ export interface NepalSurroundingsRig {
     delta: number,
     isNightOrDusk: boolean,
     planeDriven?: boolean,
-    planeBoost?: boolean
+    planeBoost?: boolean,
+    heliDriven?: boolean,
+    heliBoost?: boolean
   ) => void;
   dispose: () => void;
 }
@@ -835,7 +837,7 @@ export function createNepalSurroundings(
   ];
   const hutCount = isSoftwareGl ? 6 : hutSpecs.length;
   const hutWallGeo = track(new THREE.BoxGeometry(2.8, 1.8, 2.2));
-  const hutRoofGeo = track(new THREE.ConeGeometry(2.35, 1.15, 4));
+  const hutRoofGeo = track(new THREE.ConeGeometry(2.55, 1.25, 4));
   const hutWallMat = track(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.85 }));
   const hutRoofMat = track(new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.72 }));
   const hutWalls = new THREE.InstancedMesh(hutWallGeo, hutWallMat, hutCount);
@@ -849,7 +851,7 @@ export function createNepalSurroundings(
     dummy.updateMatrix();
     hutWalls.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(hx, hy + 1.42, hz);
+    dummy.position.set(hx, hy + 1.48, hz);
     dummy.rotation.set(0, hrot + Math.PI / 4, 0);
     dummy.updateMatrix();
     hutRoofs.setMatrixAt(i, dummy.matrix);
@@ -1947,7 +1949,9 @@ export function createNepalSurroundings(
     delta: number,
     isNightOrDusk: boolean,
     planeDriven = false,
-    planeBoost = false
+    planeBoost = false,
+    heliDriven = false,
+    heliBoost = false
   ) => {
     // 1. Continuous downstream Himalayan Khola water animation
     waterTexture.offset.y -= delta * 0.42;
@@ -1991,8 +1995,8 @@ export function createNepalSurroundings(
       bellPivot.rotation.x = THREE.MathUtils.damp(bellPivot.rotation.x, 0, 8, delta);
     }
 
-    // 6. Airport ATC Radar, Windsock, Runway Lights & Flyable Jet Rotors
-    airport.update(elapsed, delta, isNightOrDusk, planeDriven, planeBoost);
+    // 6. Airport ATC Radar, Windsock, Runway Lights & Flyable Jet/Heli Rotors
+    airport.update(elapsed, delta, isNightOrDusk, planeDriven, planeBoost, heliDriven, heliBoost);
   };
 
   return {
