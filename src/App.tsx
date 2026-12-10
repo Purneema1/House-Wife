@@ -178,7 +178,7 @@ export default function App() {
   });
 
   const isOnline = useOnlineStatus();
-  const { enterFullscreen } = useFullscreen();
+  const { isFullscreen, enterFullscreen } = useFullscreen();
   const joystickRef = useRef<JoystickInput>({ dx: 0, dy: 0, active: false });
   const jumpTriggerRef = useRef<boolean>(false);
   const autoWalkTargetRef = useRef<{
@@ -293,12 +293,20 @@ export default function App() {
       } else if (cur.activeModal) {
         setActiveModal(null);
       }
-      void enterFullscreen();
+      enterFullscreen();
+    };
+
+    const armOnGesture = () => {
+      ensureBackGuard();
     };
 
     window.addEventListener('popstate', handlePopState);
+    document.addEventListener('pointerdown', armOnGesture, { capture: true, passive: true });
+    document.addEventListener('keydown', armOnGesture, { capture: true, passive: true });
     return () => {
       window.removeEventListener('popstate', handlePopState);
+      document.removeEventListener('pointerdown', armOnGesture, { capture: true });
+      document.removeEventListener('keydown', armOnGesture, { capture: true });
     };
   }, [enterFullscreen]);
 
@@ -2553,16 +2561,17 @@ export default function App() {
         <TitleScreen
           gameState={gameState}
           hasSave={hasSave}
+          isFullscreen={isFullscreen}
           onEnterFullscreen={() => {
-            void enterFullscreen();
+            enterFullscreen();
           }}
           onPlay={() => {
-            void enterFullscreen();
+            enterFullscreen();
             setGameState((p) => ({ ...p, started: true }));
             setShowTitleScreen(false);
           }}
           onNewGame={() => {
-            void enterFullscreen();
+            enterFullscreen();
             const fresh = resetSavedGame();
             setHasSave(false);
             setGameState({ ...fresh, started: true });
@@ -2570,7 +2579,7 @@ export default function App() {
             showToast('Fresh life started on Day 1!');
           }}
           onOpenSettings={() => {
-            void enterFullscreen();
+            enterFullscreen();
             setActiveModal('settings');
           }}
         />

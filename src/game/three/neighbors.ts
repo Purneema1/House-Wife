@@ -83,9 +83,9 @@ export const NEIGHBOR_SPECS: NeighborHouseSpec[] = [
     centerX: 0.0,
     centerZ: 22.8,
     rotY: Math.PI,
-    wallHex: 0xfff1dc,
-    roofHex: 0xd94826,
-    shutterHex: 0x1e3a8a,
+    wallHex: 0xec8668,
+    roofHex: 0xb9381f,
+    shutterHex: 0x0f766e,
     rugHex: 0xf43f5e,
     npcStyle: 'girl',
     npcShirtHex: 0xfb7185,
@@ -101,9 +101,9 @@ export const NEIGHBOR_SPECS: NeighborHouseSpec[] = [
     centerX: -16.0,
     centerZ: 22.8,
     rotY: Math.PI,
-    wallHex: 0xdbf3e8,
-    roofHex: 0x2563eb,
-    shutterHex: 0x0f766e,
+    wallHex: 0x5abfa4,
+    roofHex: 0x1d4ed8,
+    shutterHex: 0x1e3a8a,
     rugHex: 0x0ea5e9,
     npcStyle: 'girl',
     npcShirtHex: 0xfacc15,
@@ -119,8 +119,8 @@ export const NEIGHBOR_SPECS: NeighborHouseSpec[] = [
     centerX: 16.0,
     centerZ: 22.8,
     rotY: Math.PI,
-    wallHex: 0xfeead6,
-    roofHex: 0x059669,
+    wallHex: 0xebb149,
+    roofHex: 0x047857,
     shutterHex: 0x7c2d12,
     rugHex: 0xa855f7,
     npcStyle: 'girl',
@@ -137,9 +137,9 @@ export const NEIGHBOR_SPECS: NeighborHouseSpec[] = [
     centerX: -28.6,
     centerZ: 3.4,
     rotY: 0,
-    wallHex: 0xfef5d4,
-    roofHex: 0x9333ea,
-    shutterHex: 0xbe185d,
+    wallHex: 0xad8ade,
+    roofHex: 0x7e22ce,
+    shutterHex: 0x9d174d,
     rugHex: 0xf59e0b,
     npcStyle: 'girl',
     npcShirtHex: 0xc084fc,
@@ -155,9 +155,9 @@ export const NEIGHBOR_SPECS: NeighborHouseSpec[] = [
     centerX: 30.2,
     centerZ: 3.4,
     rotY: 0,
-    wallHex: 0xe8f1fc,
-    roofHex: 0xea580c,
-    shutterHex: 0x1e40af,
+    wallHex: 0x67a4df,
+    roofHex: 0xc2410c,
+    shutterHex: 0x1e3a8a,
     rugHex: 0x14b8a6,
     npcStyle: 'girl',
     npcShirtHex: 0x38bdf8,
@@ -397,7 +397,7 @@ export function buildNeighborHouses(
       new THREE.MeshStandardMaterial({ color: spec.shutterHex, roughness: 0.58 })
     );
     const trimMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.6 }));
-    const stoneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.84 }));
+    const stoneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.86 }));
     const winGlowMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xfef3c7,
@@ -434,7 +434,7 @@ export function buildNeighborHouses(
     group.add(kitchenFloor);
 
     // Walkway connecting front door (lz = +3.9) out to public sidewalk (+Z in local = 3.9..5.9)
-    const walkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.72 }));
+    const walkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7b6d60, roughness: 0.86 }));
     const walkway = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.036, 2.3), walkMat);
     walkway.position.set(0, 0.018, HALF_D + 1.12);
     walkway.receiveShadow = true;

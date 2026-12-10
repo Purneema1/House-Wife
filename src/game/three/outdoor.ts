@@ -8,6 +8,12 @@ import {
 import { ObstacleBox } from './house';
 import { getNepalSurfaceFloorY } from './nepalWorld';
 import { CarRig, animateCarWheels, createCarModel } from './pets';
+import {
+  PoliceStationRig,
+  buildNepalPoliceStation,
+  createDetailedPoliceCar,
+  updateNepalPoliceStation,
+} from './policeStation';
 
 export interface StreetVehicleRig {
   id: number;
@@ -39,6 +45,13 @@ export interface StreetVehicleRig {
   crashRoll: number;
   crashPitch: number;
   aggressivePhase: number;
+  fireHeat: number;
+  explodedTimer: number;
+  fireImpactCooldown: number;
+  fxSpawnAcc: number;
+  fireGroup?: THREE.Group;
+  sootMesh?: THREE.Mesh;
+  sootMat?: THREE.MeshStandardMaterial;
 }
 
 export interface StreetPedestrianRig {
@@ -105,6 +118,11 @@ export interface BirdRig {
   groundHomeZ: number;
   fleeTimer: number;
   fleeAngle: number;
+  flightDuration: number;
+  flightCooldown: number;
+  wingFold: number;
+  sitBlend: number;
+  walkPhase: number;
 }
 
 export interface PoliceChaseRig {
@@ -112,8 +130,11 @@ export interface PoliceChaseRig {
   carRig: CarRig;
   redBeaconMat: THREE.MeshStandardMaterial;
   blueBeaconMat: THREE.MeshStandardMaterial;
+  grilleRedMat: THREE.MeshStandardMaterial;
+  grilleBlueMat: THREE.MeshStandardMaterial;
   redHalo: THREE.Mesh;
   blueHalo: THREE.Mesh;
+  driverHead: THREE.Group;
   x: number;
   z: number;
   yaw: number;
@@ -129,10 +150,22 @@ export interface PoliceChaseRig {
 
 export interface CrashFxParticle {
   mesh: THREE.Mesh;
-  isSpark: boolean;
+  kind: 'spark' | 'smoke' | 'fire';
   vx: number;
   vy: number;
   vz: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface BlastShockwaveFx {
+  group: THREE.Group;
+  fireballMesh: THREE.Mesh;
+  fireballMat: THREE.MeshBasicMaterial;
+  ringMesh: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  haloMesh: THREE.Mesh;
+  haloMat: THREE.MeshBasicMaterial;
   life: number;
   maxLife: number;
 }
@@ -152,11 +185,15 @@ export interface OutdoorWorldRig {
   butterflies: ButterflyRig[];
   birds: BirdRig[];
   police: PoliceChaseRig;
+  policeStation: PoliceStationRig;
   streetLampGlows: THREE.MeshStandardMaterial[];
   streetLampPools: StreetLampPoolItem[];
   streetLampLights: THREE.PointLight[];
   fxPool: CrashFxParticle[];
-  spawnCrashFx: (x: number, y: number, z: number, kind: 'crash' | 'bump') => void;
+  blastPool: BlastShockwaveFx[];
+  spawnCrashFx: (x: number, y: number, z: number, kind: 'crash' | 'bump' | 'blast') => void;
+  spawnSmokePuff: (x: number, y: number, z: number, heavy?: boolean) => void;
+  spawnBlastShockwave: (x: number, y: number, z: number) => void;
   dispose: () => void;
 }
 
@@ -208,6 +245,40 @@ function getBarkTexture(): THREE.CanvasTexture {
   tex.repeat.set(2, 3);
   cachedBarkTexture = tex;
   return tex;
+}
+
+function applyBirdWingPose(
+  bd: BirdRig,
+  fold: number,
+  flap: number,
+  outerWhip: number,
+  sweep: number
+) {
+  const f = THREE.MathUtils.clamp(fold, 0, 1);
+  const open = 1 - f;
+  const iScaleX = 1 - f * 0.46;
+  const iScaleZ = 1 - f * 0.24;
+  const oScaleX = 1 - f * 0.34;
+  const oScaleZ = 1 - f * 0.22;
+
+  bd.leftInnerWing.scale.set(iScaleX, 1, iScaleZ);
+  bd.rightInnerWing.scale.set(iScaleX, 1, iScaleZ);
+  bd.leftOuterWing.scale.set(oScaleX, 1, oScaleZ);
+  bd.rightOuterWing.scale.set(oScaleX, 1, oScaleZ);
+
+  bd.leftInnerWing.position.set(-0.082 - f * 0.008, 0.038 - f * 0.004, 0.035 + f * 0.008);
+  bd.rightInnerWing.position.set(0.082 + f * 0.008, 0.038 - f * 0.004, 0.035 + f * 0.008);
+
+  const rx = f * 1.24;
+  const ryMag = f * 1.5 + open * sweep;
+  const rzMag = open * flap - f * 0.14;
+  bd.leftInnerWing.rotation.set(rx, -ryMag, -rzMag);
+  bd.rightInnerWing.rotation.set(rx, ryMag, rzMag);
+
+  const oRy = open * 0.08;
+  const oRzMag = open * outerWhip - f * 0.16;
+  bd.leftOuterWing.rotation.set(0, -oRy, -oRzMag);
+  bd.rightOuterWing.rotation.set(0, oRy, oRzMag);
 }
 
 export function createRealisticTree(
@@ -723,6 +794,10 @@ function createMotorbikeRig(
     crashRoll: 0,
     crashPitch: 0,
     aggressivePhase: 0,
+    fireHeat: 0,
+    explodedTimer: 0,
+    fireImpactCooldown: 0,
+    fxSpawnAcc: 0,
   };
 }
 
@@ -944,6 +1019,10 @@ function createScooterRig(
     crashRoll: 0,
     crashPitch: 0,
     aggressivePhase: 0,
+    fireHeat: 0,
+    explodedTimer: 0,
+    fireImpactCooldown: 0,
+    fxSpawnAcc: 0,
   };
 }
 
@@ -1366,7 +1445,7 @@ export function buildGardenAndStreetWorld(
   }
 
   // Far-side paved sidewalk along opposite edge of road (west & east of river bridge)
-  const farSidewalkMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.75 });
+  const farSidewalkMat = new THREE.MeshStandardMaterial({ color: 0x82513e, roughness: 0.88, metalness: 0.02 });
   const farSidewalk = new THREE.Mesh(new THREE.BoxGeometry(186, 0.032, 1.3), farSidewalkMat);
   farSidewalk.position.set(-57.0, 0.016, 17.2);
   farSidewalk.receiveShadow = true;
@@ -1530,6 +1609,10 @@ export function buildGardenAndStreetWorld(
       crashRoll: 0,
       crashPitch: 0,
       aggressivePhase,
+      fireHeat: 0,
+      explodedTimer: 0,
+      fireImpactCooldown: 0,
+      fxSpawnAcc: 0,
     });
   };
 
@@ -1755,7 +1838,9 @@ export function buildGardenAndStreetWorld(
     const pal = birdPalettes[species];
     const m = birdSpeciesMats[species];
     const bRoot = new THREE.Group();
-    bRoot.scale.setScalar(pal.scale);
+    bRoot.rotation.order = 'YXZ';
+    const skyVisScale = mode === 'sky' ? (species === 'eagle' ? 1.32 : 1.52) : 1.0;
+    bRoot.scale.setScalar(pal.scale * skyVisScale);
 
     const bodyGroup = new THREE.Group();
     bRoot.add(bodyGroup);
@@ -1814,6 +1899,7 @@ export function buildGardenAndStreetWorld(
     // Articulated 2-Segment Wings (inner covert + outer primary + fanned primary wingtips)
     const buildWing = (side: -1 | 1) => {
       const inner = new THREE.Group();
+      inner.rotation.order = 'YXZ';
       inner.position.set(side * 0.082, 0.038, 0.035);
       const iMesh = new THREE.Mesh(bInnerWingGeo, m.wingMat);
       iMesh.position.set(side * 0.11, 0, -0.015);
@@ -1821,6 +1907,7 @@ export function buildGardenAndStreetWorld(
       inner.add(iMesh);
 
       const outer = new THREE.Group();
+      outer.rotation.order = 'YXZ';
       outer.position.set(side * 0.215, 0, -0.01);
       const oMesh = new THREE.Mesh(bOuterWingGeo, m.tipMat);
       oMesh.position.set(side * 0.115, 0, -0.02);
@@ -1859,7 +1946,7 @@ export function buildGardenAndStreetWorld(
     bRoot.position.set(centerX, baseY, centerZ);
     root.add(bRoot);
 
-    return {
+    const rig: BirdRig = {
       root: bRoot,
       bodyGroup,
       headGroup,
@@ -1884,19 +1971,34 @@ export function buildGardenAndStreetWorld(
       groundHomeZ: centerZ,
       fleeTimer: 0,
       fleeAngle: phase,
+      flightDuration: 3.2,
+      flightCooldown: 4.5 + (birds.length % 5) * 2.6,
+      wingFold: mode === 'ground' ? 1 : 0,
+      sitBlend: mode === 'ground' ? 1 : 0,
+      walkPhase: phase,
     };
+    if (mode === 'ground') {
+      bodyGroup.position.y = -0.052;
+      bodyGroup.rotation.x = 0.05;
+      legsGroup.position.y = -0.038;
+      legsGroup.rotation.x = 0.48;
+      applyBirdWingPose(rig, 1, 0, 0, 0);
+    }
+    return rig;
   };
 
   const skyBirdSpecs: [BirdSpecies, number, number, number, number, number, number, number][] = [
-    ['dove', 0, 5, 11.5, 16, 9, 0.42, 0.2],
-    ['dove', 3, 7, 12.2, 15, 8.5, 0.41, 0.65],
-    ['swallow', -14, 10, 9.8, 14, 7.5, 0.64, 1.4],
-    ['swallow', 28, 19, 10.6, 12, 8.5, 0.62, 2.5],
-    ['bulbul', 56, 8, 10.2, 11, 7.0, 0.52, 3.3],
-    ['eagle', -20, -14, 21.0, 44, 20, 0.24, 0.9],
-    ['eagle', 44, -8, 22.8, 48, 22, 0.22, 3.8],
-    ['dove', 132, 22, 14.5, 22, 12, 0.36, 4.9],
-    ['swallow', 72, 26, 11.2, 18, 10, 0.56, 5.6],
+    ['dove', 0, 5, 9.2, 18, 10, 0.36, 0.2],
+    ['dove', 2, 6, 9.8, 17, 9.5, 0.36, 0.52],
+    ['dove', -2, 8, 10.4, 16, 9.0, 0.36, 0.85],
+    ['swallow', -12, 11, 8.2, 15, 8.5, 0.54, 1.4],
+    ['swallow', -10, 12, 8.7, 14, 8.0, 0.54, 1.75],
+    ['swallow', 28, 19, 9.4, 15, 9.5, 0.52, 2.5],
+    ['bulbul', 42, 10, 8.6, 13, 8.5, 0.44, 3.3],
+    ['eagle', -18, -12, 18.5, 42, 20, 0.21, 0.9],
+    ['eagle', 44, -8, 20.5, 46, 22, 0.19, 3.8],
+    ['dove', 110, 20, 12.8, 24, 12, 0.34, 4.9],
+    ['swallow', 72, 24, 9.8, 20, 11, 0.48, 5.6],
   ];
   skyBirdSpecs.forEach(([sp, cx, cz, by, rx, rz, spd, ph]) => {
     birds.push(createBirdRig(sp, 'sky', cx, cz, by, rx, rz, spd, ph));
@@ -1909,6 +2011,8 @@ export function buildGardenAndStreetWorld(
     ['bulbul', 27.6, 20.6, 4.4],
     ['dove', 55.2, 6.4, 5.2],
     ['swallow', 4.6, 8.2, 2.3],
+    ['bulbul', -10.2, 6.8, 0.9],
+    ['dove', 9.6, 2.2, 4.1],
   ];
   groundBirdSpecs.forEach(([sp, gx, gz, ph]) => {
     birds.push(
@@ -1917,111 +2021,16 @@ export function buildGardenAndStreetWorld(
   });
 
   // =========================================================================
-  // 2D. DETAILED NEPAL POLICE PATROL CRUISER (CHASES ON PEDESTRIAN HIT)
+  // 2D. NEPAL POLICE OFFICE (EAST BANK) & DETAILED POLICE PATROL CRUISER
   // =========================================================================
-  const policeHomeX = 52.0;
-  const policeHomeZ = 9.45;
-  const policeHomeYaw = -Math.PI / 2;
-  const policeCarRig = createCarModel(0x0f172a, false, true);
-  const policeGroup = policeCarRig.group;
+  const policeStation = buildNepalPoliceStation(root, obstacles);
 
-  // Crisp White Police Door Panels + Reflective Police Decal Strips + Front Push Bullbar
-  const pWhiteMat = trackBird(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.15 }));
-  const pChromeMat = trackBird(new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.22, metalness: 0.82 }));
-  const policeSignCanvas = document.createElement('canvas');
-  policeSignCanvas.width = 256;
-  policeSignCanvas.height = 64;
-  const psCtx = policeSignCanvas.getContext('2d');
-  if (psCtx) {
-    psCtx.fillStyle = '#f8fafc';
-    psCtx.fillRect(0, 0, 256, 64);
-    psCtx.fillStyle = '#1d4ed8';
-    psCtx.fillRect(0, 0, 256, 12);
-    psCtx.fillRect(0, 52, 256, 12);
-    psCtx.fillStyle = '#0f172a';
-    psCtx.font = 'bold 34px sans-serif';
-    psCtx.textAlign = 'center';
-    psCtx.textBaseline = 'middle';
-    psCtx.fillText('POLICE', 128, 33);
-  }
-  const policeDecalTex = trackBird(new THREE.CanvasTexture(policeSignCanvas));
-  policeDecalTex.colorSpace = THREE.SRGBColorSpace;
-  const policeDecalMat = trackBird(new THREE.MeshStandardMaterial({ map: policeDecalTex, roughness: 0.35 }));
-
-  [-0.95, 0.95].forEach((px) => {
-    const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.36, 1.48), pWhiteMat);
-    doorPanel.position.set(px, 0.56, 0.05);
-    policeGroup.add(doorPanel);
-    const decal = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.28), policeDecalMat);
-    decal.rotation.y = px > 0 ? Math.PI / 2 : -Math.PI / 2;
-    decal.position.set(px + (px > 0 ? 0.025 : -0.025), 0.58, 0.05);
-    policeGroup.add(decal);
-  });
-
-  // White cruiser roof cap + Push Bumper Bullbar
-  const pRoofCap = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.05, 1.32), pWhiteMat);
-  pRoofCap.position.set(0, 1.34, -0.1);
-  policeGroup.add(pRoofCap);
-  const pBullbar = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.24, 0.14), pChromeMat);
-  pBullbar.position.set(0, 0.42, 2.08);
-  policeGroup.add(pBullbar);
-
-  // Roof Emergency Strobe Lightbar (Red Left + Blue Right + Additive Halos)
-  const lightbarRail = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.07, 0.24), pChromeMat);
-  lightbarRail.position.set(0, 1.4, 0.05);
-  policeGroup.add(lightbarRail);
-
-  const redBeaconMat = trackBird(
-    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.2, roughness: 0.15 })
-  );
-  const blueBeaconMat = trackBird(
-    new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x2563eb, emissiveIntensity: 0.2, roughness: 0.15 })
-  );
-  const redPod = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.13, 0.24), redBeaconMat);
-  redPod.position.set(-0.3, 1.46, 0.05);
-  policeGroup.add(redPod);
-  const bluePod = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.13, 0.24), blueBeaconMat);
-  bluePod.position.set(0.3, 1.46, 0.05);
-  policeGroup.add(bluePod);
-
-  const haloGeo = trackBird(new THREE.SphereGeometry(0.55, 10, 10));
-  const redHaloMat = trackBird(
-    new THREE.MeshBasicMaterial({
-      color: 0xef4444,
-      transparent: true,
-      opacity: 0.45,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  const blueHaloMat = trackBird(
-    new THREE.MeshBasicMaterial({
-      color: 0x3b82f6,
-      transparent: true,
-      opacity: 0.45,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  const redHalo = new THREE.Mesh(haloGeo, redHaloMat);
-  redHalo.position.set(-0.3, 1.5, 0.05);
-  redHalo.visible = false;
-  policeGroup.add(redHalo);
-  const blueHalo = new THREE.Mesh(haloGeo, blueHaloMat);
-  blueHalo.position.set(0.3, 1.5, 0.05);
-  blueHalo.visible = false;
-  policeGroup.add(blueHalo);
-
-  // Uniformed Officer inside Police Car
-  const officer = createCuteCarOccupant({
-    role: 'driver',
-    style: 'boy',
-    shirtHex: 0x1e3a8a,
-    hairHex: 0x0f172a,
-    hairStyle: 'short',
-  });
-  officer.root.position.set(-0.36, 0.48, 0.18);
-  policeGroup.add(officer.root);
+  const policeHomeX = 76.5;
+  const policeHomeZ = 7.9;
+  const policeHomeYaw = 0;
+  const detailedPolice = createDetailedPoliceCar();
+  const policeCarRig = detailedPolice.carRig;
+  const policeGroup = detailedPolice.group;
 
   policeGroup.position.set(policeHomeX, getNepalSurfaceFloorY(policeHomeX, policeHomeZ), policeHomeZ);
   policeGroup.rotation.y = policeHomeYaw;
@@ -2030,10 +2039,13 @@ export function buildGardenAndStreetWorld(
   const police: PoliceChaseRig = {
     group: policeGroup,
     carRig: policeCarRig,
-    redBeaconMat,
-    blueBeaconMat,
-    redHalo,
-    blueHalo,
+    redBeaconMat: detailedPolice.redBeaconMat,
+    blueBeaconMat: detailedPolice.blueBeaconMat,
+    grilleRedMat: detailedPolice.grilleRedMat,
+    grilleBlueMat: detailedPolice.grilleBlueMat,
+    redHalo: detailedPolice.redHalo,
+    blueHalo: detailedPolice.blueHalo,
+    driverHead: detailedPolice.driverHead,
     x: policeHomeX,
     z: policeHomeZ,
     yaw: policeHomeYaw,
@@ -2047,23 +2059,120 @@ export function buildGardenAndStreetWorld(
     targetZ: policeHomeZ,
   };
 
-  // Pre-allocated Crash Sparks & Smoke FX Pool (zero runtime allocations!)
+  // Pre-allocated Crash Sparks, Flames & Smoke FX Pool + Explosion Fireball/Shockwave Pool (zero runtime allocations!)
+  const vehicleFireDisposables: Array<{ dispose: () => void }> = [];
+  const trackVfx = <T extends { dispose: () => void }>(res: T): T => {
+    vehicleFireDisposables.push(res);
+    return res;
+  };
+  const flameOuterGeo = trackVfx(new THREE.ConeGeometry(0.32, 0.88, 9));
+  flameOuterGeo.translate(0, 0.4, 0);
+  const flameInnerGeo = trackVfx(new THREE.ConeGeometry(0.19, 0.62, 8));
+  flameInnerGeo.translate(0, 0.28, 0);
+  const fireGlowGeo = trackVfx(new THREE.SphereGeometry(0.85, 10, 10));
+  const flameOuterMat = trackVfx(
+    new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const flameInnerMat = trackVfx(
+    new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const fireGlowMat = trackVfx(
+    new THREE.MeshBasicMaterial({
+      color: 0xfb923c,
+      transparent: true,
+      opacity: 0.38,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const sootCarGeo = trackVfx(new THREE.BoxGeometry(1.82, 0.72, 3.6));
+  const sootBikeGeo = trackVfx(new THREE.BoxGeometry(0.65, 0.68, 1.75));
+
+  for (let vi = 0; vi < vehicles.length; vi++) {
+    const v = vehicles[vi];
+    const fGrp = new THREE.Group();
+    const isCar = v.kind === 'car';
+    fGrp.position.set(0, isCar ? 0.74 : 0.62, isCar ? 1.12 : 0.14);
+    fGrp.visible = false;
+
+    const f1 = new THREE.Mesh(flameOuterGeo, flameOuterMat);
+    const f2 = new THREE.Mesh(flameOuterGeo, flameOuterMat);
+    f2.position.set(-0.22, 0.02, -0.14);
+    f2.scale.setScalar(0.82);
+    f2.rotation.z = 0.16;
+    const f3 = new THREE.Mesh(flameOuterGeo, flameOuterMat);
+    f3.position.set(0.22, 0.02, 0.1);
+    f3.scale.setScalar(0.78);
+    f3.rotation.z = -0.16;
+    const core = new THREE.Mesh(flameInnerGeo, flameInnerMat);
+    const glow = new THREE.Mesh(fireGlowGeo, fireGlowMat);
+    glow.position.y = 0.34;
+
+    fGrp.add(f1, f2, f3, core, glow);
+    v.group.add(fGrp);
+    v.fireGroup = fGrp;
+
+    const sMat = trackVfx(
+      new THREE.MeshStandardMaterial({
+        color: 0x111827,
+        roughness: 0.96,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      })
+    );
+    const sMesh = new THREE.Mesh(isCar ? sootCarGeo : sootBikeGeo, sMat);
+    sMesh.position.set(0, isCar ? 0.56 : 0.54, 0);
+    sMesh.visible = false;
+    v.group.add(sMesh);
+    v.sootMesh = sMesh;
+    v.sootMat = sMat;
+  }
+
   const fxPool: CrashFxParticle[] = [];
-  const fxSphereGeo = new THREE.SphereGeometry(0.14, 6, 6);
-  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
-  const smokeMat = new THREE.MeshBasicMaterial({
-    color: 0x475569,
-    transparent: true,
-    opacity: 0.72,
-  });
-  for (let i = 0; i < 32; i++) {
-    const isSpark = i % 2 === 0;
-    const mesh = new THREE.Mesh(fxSphereGeo, isSpark ? sparkMat : smokeMat);
+  const fxSphereGeo = trackVfx(new THREE.SphereGeometry(0.16, 6, 6));
+  const sparkMat = trackVfx(new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+  const fireParticleMat = trackVfx(
+    new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  const smokeMat = trackVfx(
+    new THREE.MeshBasicMaterial({
+      color: 0x334155,
+      transparent: true,
+      opacity: 0.68,
+      depthWrite: false,
+    })
+  );
+  for (let i = 0; i < 84; i++) {
+    const kind: CrashFxParticle['kind'] = i % 3 === 0 ? 'spark' : i % 3 === 1 ? 'fire' : 'smoke';
+    const mesh = new THREE.Mesh(
+      fxSphereGeo,
+      kind === 'spark' ? sparkMat : kind === 'fire' ? fireParticleMat : smokeMat
+    );
     mesh.visible = false;
     root.add(mesh);
     fxPool.push({
       mesh,
-      isSpark,
+      kind,
       vx: 0,
       vy: 0,
       vz: 0,
@@ -2073,22 +2182,173 @@ export function buildGardenAndStreetWorld(
   }
 
   let fxCursor = 0;
-  const spawnCrashFx = (x: number, y: number, z: number, kind: 'crash' | 'bump') => {
-    const count = kind === 'crash' ? 12 : 6;
+  const allocFxParticle = (wantKind: CrashFxParticle['kind']) => {
+    for (let s = 0; s < fxPool.length; s++) {
+      const idx = (fxCursor + s) % fxPool.length;
+      if (fxPool[idx].kind === wantKind && fxPool[idx].life <= 0) {
+        fxCursor = idx + 1;
+        return fxPool[idx];
+      }
+    }
+    const offset = wantKind === 'spark' ? 0 : wantKind === 'fire' ? 1 : 2;
+    const idx = ((Math.floor(fxCursor / 3) * 3 + offset) % fxPool.length);
+    fxCursor = idx + 1;
+    return fxPool[idx];
+  };
+
+  const spawnCrashFx = (x: number, y: number, z: number, kind: 'crash' | 'bump' | 'blast') => {
+    const count = kind === 'blast' ? 32 : kind === 'crash' ? 14 : 6;
     for (let k = 0; k < count; k++) {
-      const p = fxPool[fxCursor % fxPool.length];
-      fxCursor += 1;
-      const ang = (k / count) * Math.PI * 2 + (fxCursor % 5) * 0.25;
-      const spd = p.isSpark ? (kind === 'crash' ? 3.8 : 2.1) : 1.1;
-      p.mesh.position.set(x + Math.cos(ang) * 0.15, y, z + Math.sin(ang) * 0.15);
-      p.mesh.scale.setScalar(p.isSpark ? 0.65 : 1.15);
+      const pKind: CrashFxParticle['kind'] =
+        kind === 'blast'
+          ? k % 3 === 0
+            ? 'spark'
+            : k % 3 === 1
+              ? 'fire'
+              : 'smoke'
+          : k % 2 === 0
+            ? 'spark'
+            : 'smoke';
+      const p = allocFxParticle(pKind);
+      const ang = (k / count) * Math.PI * 2 + (fxCursor % 7) * 0.23;
+      const spd =
+        kind === 'blast'
+          ? pKind === 'spark'
+            ? 8.5 + (k % 4) * 1.4
+            : pKind === 'fire'
+              ? 4.8 + (k % 3) * 1.1
+              : 2.6 + (k % 3) * 0.8
+          : pKind === 'spark'
+            ? kind === 'crash'
+              ? 3.8
+              : 2.1
+            : 1.1;
+      p.mesh.position.set(x + Math.cos(ang) * 0.18, y, z + Math.sin(ang) * 0.18);
+      p.mesh.scale.setScalar(
+        kind === 'blast'
+          ? pKind === 'spark'
+            ? 1.1
+            : pKind === 'fire'
+              ? 2.2
+              : 2.6
+          : pKind === 'spark'
+            ? 0.65
+            : 1.15
+      );
       p.mesh.visible = true;
       p.vx = Math.cos(ang) * spd;
-      p.vy = p.isSpark ? 2.4 + (k % 3) * 0.9 : 1.6 + (k % 2) * 0.6;
+      p.vy =
+        kind === 'blast'
+          ? pKind === 'spark'
+            ? 5.2 + (k % 4) * 1.3
+            : 3.4 + (k % 3) * 1.1
+          : pKind === 'spark'
+            ? 2.4 + (k % 3) * 0.9
+            : 1.6 + (k % 2) * 0.6;
       p.vz = Math.sin(ang) * spd;
-      p.maxLife = p.isSpark ? 0.42 : 0.88;
+      p.maxLife =
+        kind === 'blast'
+          ? pKind === 'spark'
+            ? 0.85
+            : pKind === 'fire'
+              ? 0.72
+              : 1.55
+          : pKind === 'spark'
+            ? 0.42
+            : 0.88;
       p.life = p.maxLife;
     }
+  };
+
+  const spawnSmokePuff = (x: number, y: number, z: number, heavy = false) => {
+    const p = allocFxParticle('smoke');
+    p.mesh.position.set(x + (Math.random() - 0.5) * 0.25, y, z + (Math.random() - 0.5) * 0.25);
+    p.mesh.scale.setScalar(heavy ? 1.55 : 0.95);
+    p.mesh.visible = true;
+    p.vx = (Math.random() - 0.5) * 0.6;
+    p.vy = heavy ? 2.4 : 1.7;
+    p.vz = (Math.random() - 0.5) * 0.6;
+    p.maxLife = heavy ? 1.2 : 0.9;
+    p.life = p.maxLife;
+    if (heavy) {
+      const f = allocFxParticle('fire');
+      f.mesh.position.set(x + (Math.random() - 0.5) * 0.2, y - 0.06, z + (Math.random() - 0.5) * 0.2);
+      f.mesh.scale.setScalar(0.95);
+      f.mesh.visible = true;
+      f.vx = (Math.random() - 0.5) * 0.9;
+      f.vy = 2.0;
+      f.vz = (Math.random() - 0.5) * 0.9;
+      f.maxLife = 0.42;
+      f.life = f.maxLife;
+    }
+  };
+
+  const blastPool: BlastShockwaveFx[] = [];
+  const blastSphereGeo = trackVfx(new THREE.SphereGeometry(1.0, 16, 14));
+  const blastRingGeo = trackVfx(new THREE.TorusGeometry(1.0, 0.1, 8, 28));
+  blastRingGeo.rotateX(Math.PI / 2);
+  for (let bi = 0; bi < 3; bi++) {
+    const bGrp = new THREE.Group();
+    bGrp.visible = false;
+    const fireballMat = trackVfx(
+      new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const fireballMesh = new THREE.Mesh(blastSphereGeo, fireballMat);
+    const ringMat = trackVfx(
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const ringMesh = new THREE.Mesh(blastRingGeo, ringMat);
+    ringMesh.position.y = -0.35;
+    const haloMat = trackVfx(
+      new THREE.MeshBasicMaterial({
+        color: 0xfef3c7,
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const haloMesh = new THREE.Mesh(blastSphereGeo, haloMat);
+    bGrp.add(fireballMesh, ringMesh, haloMesh);
+    root.add(bGrp);
+    blastPool.push({
+      group: bGrp,
+      fireballMesh,
+      fireballMat,
+      ringMesh,
+      ringMat,
+      haloMesh,
+      haloMat,
+      life: 0,
+      maxLife: 0.85,
+    });
+  }
+  let blastCursor = 0;
+  const spawnBlastShockwave = (x: number, y: number, z: number) => {
+    const b = blastPool[blastCursor % blastPool.length];
+    blastCursor += 1;
+    b.group.position.set(x, y, z);
+    b.group.visible = true;
+    b.fireballMesh.scale.setScalar(0.5);
+    b.ringMesh.scale.setScalar(0.4);
+    b.haloMesh.scale.setScalar(0.9);
+    b.fireballMat.opacity = 0.95;
+    b.ringMat.opacity = 0.88;
+    b.haloMat.opacity = 0.72;
+    b.maxLife = 0.82;
+    b.life = b.maxLife;
   };
 
   return {
@@ -2097,26 +2357,31 @@ export function buildGardenAndStreetWorld(
     butterflies,
     birds,
     police,
+    policeStation,
     streetLampGlows,
     streetLampPools,
     streetLampLights,
     fxPool,
+    blastPool,
     spawnCrashFx,
+    spawnSmokePuff,
+    spawnBlastShockwave,
     dispose: () => {
       Object.values(butterflyTextures).forEach((t) => t.dispose());
       birdDisposables.forEach((d) => d.dispose());
+      vehicleFireDisposables.forEach((d) => d.dispose());
+      policeStation.dispose();
+      detailedPolice.dispose();
       lampPoolTex.dispose();
       coneGeo.dispose();
       poolGeo.dispose();
       poleMat.dispose();
+      farSidewalkMat.dispose();
       streetLampGlows.forEach((m) => m.dispose());
       streetLampPools.forEach((p) => {
         p.coneMat.dispose();
         p.poolMat.dispose();
       });
-      fxSphereGeo.dispose();
-      sparkMat.dispose();
-      smokeMat.dispose();
     },
   };
 }
@@ -2126,6 +2391,42 @@ export function triggerPoliceChase(rig: OutdoorWorldRig, targetX: number, target
   rig.police.wantedTimer = 26.0;
   rig.police.targetX = targetX;
   rig.police.targetZ = targetZ;
+}
+
+export function damageVehicleFromImpact(
+  rig: OutdoorWorldRig,
+  v: StreetVehicleRig,
+  impactSpeed: number,
+  hitX?: number,
+  hitZ?: number,
+  onStageChange?: (stage: 'smoke' | 'fire', v: StreetVehicleRig) => void
+) {
+  if (v.explodedTimer > 0 || v.fireImpactCooldown > 0) return;
+  const spd = Math.abs(impactSpeed);
+  if (spd < 1.6) return;
+
+  const prevHeat = v.fireHeat;
+  let gain = 0.24;
+  if (spd >= 10.5) gain = 0.62;
+  else if (spd >= 6.0) gain = 0.52;
+  else if (spd >= 3.4) gain = 0.36;
+  else gain = 0.26;
+
+  // Slightly faster ignition if vehicle is already smoking
+  if (prevHeat >= 0.24 && gain < 0.34) gain = 0.34;
+
+  v.fireHeat = Math.min(0.96, v.fireHeat + gain);
+  v.fireImpactCooldown = 0.35;
+
+  const fxX = hitX ?? v.x;
+  const fxZ = hitZ ?? v.z;
+  rig.spawnSmokePuff(fxX, getNepalSurfaceFloorY(fxX, fxZ) + 0.72, fxZ, v.fireHeat >= 0.5);
+
+  if (prevHeat < 0.5 && v.fireHeat >= 0.5) {
+    onStageChange?.('fire', v);
+  } else if (prevHeat < 0.25 && v.fireHeat >= 0.25) {
+    onStageChange?.('smoke', v);
+  }
 }
 
 export interface OutdoorUpdateContext {
@@ -2141,6 +2442,18 @@ export interface OutdoorUpdateContext {
     knockZ: number,
     vehicleKind: 'car' | 'motorbike' | 'scooter'
   ) => void;
+  onVehicleFireCue?: (stage: 'smoke' | 'fire' | 'critical', v: StreetVehicleRig) => void;
+  onVehicleBlast?: (
+    v: StreetVehicleRig,
+    bx: number,
+    bz: number,
+    wasDrivenByPlayer: boolean,
+    playerDist: number,
+    knockX: number,
+    knockZ: number
+  ) => void;
+  onVehicleRecovered?: (v: StreetVehicleRig) => void;
+  onFireCrackleNearby?: (intensity: number) => void;
 }
 
 export function updateOutdoorWorld(
@@ -2159,6 +2472,203 @@ export function updateOutdoorWorld(
   for (let i = 0; i < rig.vehicles.length; i++) {
     const v = rig.vehicles[i];
     if (v.crashCooldown > 0) v.crashCooldown = Math.max(0, v.crashCooldown - delta);
+    if (v.fireImpactCooldown > 0) v.fireImpactCooldown = Math.max(0, v.fireImpactCooldown - delta);
+
+    // 1a. Post-Explosion Wreck & Real-Life Auto-Recovery ("pachi aafai thick hune")
+    if (v.explodedTimer > 0) {
+      v.explodedTimer = Math.max(0, v.explodedTimer - delta);
+      v.speed = THREE.MathUtils.damp(v.speed, 0, 8, delta);
+      v.x = THREE.MathUtils.clamp(v.x + v.vx * delta, -streetBound, streetBound);
+      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, -56, 54);
+      v.vx *= Math.exp(-5.0 * delta);
+      v.vz *= Math.exp(-5.0 * delta);
+      v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 2.2, delta);
+      v.crashPitch = THREE.MathUtils.damp(v.crashPitch, 0, 2.2, delta);
+      v.headlightMat.emissiveIntensity = 0;
+      v.group.position.set(v.x, getNepalSurfaceFloorY(v.x, v.z), v.z);
+      v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
+
+      if (v.sootMesh && v.sootMat) {
+        v.sootMesh.visible = true;
+        v.sootMat.opacity = v.explodedTimer < 3.0 ? (v.explodedTimer / 3.0) * 0.82 : 0.82;
+      }
+
+      if (v.fireGroup) {
+        if (v.explodedTimer > 8.0) {
+          v.fireGroup.visible = true;
+          const tailFade = (v.explodedTimer - 8.0) / 3.5;
+          const flick = 0.85 + Math.sin(elapsed * 26 + i) * 0.18;
+          v.fireGroup.scale.set(0.75 * tailFade * flick, 0.9 * tailFade * flick, 0.75 * tailFade * flick);
+        } else {
+          v.fireGroup.visible = false;
+        }
+      }
+
+      if (v.explodedTimer > 3.5) {
+        v.fxSpawnAcc += delta;
+        if (v.fxSpawnAcc >= 0.22) {
+          v.fxSpawnAcc = 0;
+          const fy = getNepalSurfaceFloorY(v.x, v.z) + (v.kind === 'car' ? 0.85 : 0.65);
+          rig.spawnSmokePuff(v.x, fy, v.z, v.explodedTimer > 7.5);
+        }
+      }
+
+      if (v.explodedTimer <= 0) {
+        v.fireHeat = 0;
+        v.crashTimer = 0;
+        v.crashCooldown = 2.8;
+        v.crashRoll = 0;
+        v.crashPitch = 0;
+        if (v.sootMesh && v.sootMat) {
+          v.sootMat.opacity = 0;
+          v.sootMesh.visible = false;
+        }
+        if (v.fireGroup) v.fireGroup.visible = false;
+        for (let oi = 0; oi < v.npcOccupantRoots.length; oi++) {
+          if (!v.parkedByPlayer) v.npcOccupantRoots[oi].visible = true;
+        }
+        context?.onVehicleRecovered?.(v);
+      }
+      continue;
+    }
+
+    if (v.sootMesh) v.sootMesh.visible = false;
+
+    // 1b. Gradual Engine Smoke -> Roaring Fire -> Blast! ("bistari aago lagne ani dherai aago lage pachi blast hune")
+    if (v.fireHeat >= 0.5) {
+      const prevHeat = v.fireHeat;
+      v.fireHeat = Math.min(1.0, v.fireHeat + delta * (0.092 + v.fireHeat * 0.088));
+      const fireNorm = THREE.MathUtils.clamp((v.fireHeat - 0.45) / 0.55, 0.08, 1.0);
+      if (v.fireGroup) {
+        v.fireGroup.visible = true;
+        const fScale = 0.42 + fireNorm * 1.28;
+        const flickX = 1 + Math.sin(elapsed * 29 + i * 2.1) * 0.16;
+        const flickY = 1 + Math.cos(elapsed * 33 + i * 1.7) * 0.24;
+        v.fireGroup.scale.set(fScale * flickX, fScale * flickY, fScale * flickX);
+        v.fireGroup.rotation.y = Math.sin(elapsed * 14 + i) * 0.22;
+      }
+      v.fxSpawnAcc += delta;
+      const puffRate = v.fireHeat > 0.78 ? 0.11 : 0.18;
+      if (v.fxSpawnAcc >= puffRate) {
+        v.fxSpawnAcc = 0;
+        const fy = getNepalSurfaceFloorY(v.x, v.z) + (v.kind === 'car' ? 0.85 : 0.65);
+        rig.spawnSmokePuff(v.x, fy, v.z, true);
+      }
+      if (prevHeat < 0.8 && v.fireHeat >= 0.8) {
+        context?.onVehicleFireCue?.('critical', v);
+      }
+      if (context?.playerPos) {
+        const dPlayer = Math.hypot(v.x - context.playerPos.x, v.z - context.playerPos.z);
+        if (dPlayer < 16) {
+          context.onFireCrackleNearby?.((1 - dPlayer / 16) * fireNorm);
+        }
+      }
+
+      if (v.fireHeat >= 1.0) {
+        const wasDrivenByPlayer = v.hijacked;
+        v.fireHeat = 0;
+        v.hijacked = false;
+        v.explodedTimer = 11.5;
+        v.speed = 0;
+        v.vx = 0;
+        v.vz = 0;
+        v.crashPitch = -0.24;
+        v.crashRoll = (i % 2 === 0 ? 1 : -1) * 0.22;
+        if (v.sootMesh && v.sootMat) {
+          v.sootMesh.visible = true;
+          v.sootMat.opacity = 0.85;
+        }
+        const bx = v.x;
+        const bz = v.z;
+        const by = getNepalSurfaceFloorY(bx, bz);
+        rig.spawnBlastShockwave(bx, by + 0.65, bz);
+        rig.spawnCrashFx(bx, by + 0.55, bz, 'blast');
+
+        // Shockwave affects ALL nearby pedestrians, vehicles, police & ground birds!
+        for (let oi = 0; oi < rig.vehicles.length; oi++) {
+          if (oi === i) continue;
+          const other = rig.vehicles[oi];
+          const dx = other.x - bx;
+          const dz = other.z - bz;
+          const d = Math.hypot(dx, dz);
+          if (d < 7.8) {
+            const nx = d > 0.05 ? dx / d : 1;
+            const nz = d > 0.05 ? dz / d : 0;
+            const force = (1 - d / 7.8) * 6.5;
+            other.vx += nx * force;
+            other.vz += nz * force;
+            other.crashTimer = Math.max(other.crashTimer, 2.4);
+            other.crashCooldown = 3.5;
+            other.crashRoll = (nz >= 0 ? 1 : -1) * 0.22;
+            other.crashPitch = -0.14;
+            if (other.explodedTimer <= 0) {
+              other.fireHeat = Math.min(0.92, other.fireHeat + (d < 4.5 ? 0.52 : 0.28));
+            }
+          }
+        }
+
+        let hurtCount = 0;
+        for (let pi = 0; pi < rig.pedestrians.length; pi++) {
+          const ped = rig.pedestrians[pi];
+          const dx = ped.x - bx;
+          const dz = ped.z - bz;
+          const d = Math.hypot(dx, dz);
+          if (d < 8.5) {
+            const nx = d > 0.05 ? dx / d : 0;
+            const nz = d > 0.05 ? dz / d : 1;
+            const push = (1 - d / 8.5) * 5.2 + 1.5;
+            ped.vx = nx * push;
+            ped.vz = nz * push;
+            ped.fallDuration = 2.9;
+            ped.fallTimer = 2.9;
+            ped.fallAngle = Math.PI / 2 - 0.1;
+            ped.fallDir = nx >= 0 ? 1 : -1;
+            ped.hitCooldown = 5.5;
+            hurtCount += 1;
+          }
+        }
+        if (hurtCount > 0) {
+          context?.onPedestrianFall?.(true, wasDrivenByPlayer, bx, bz);
+        }
+
+        // Rock nearby Police Cruiser
+        const pcdx = rig.police.x - bx;
+        const pcdz = rig.police.z - bz;
+        if (Math.hypot(pcdx, pcdz) < 7.8) {
+          rig.police.speed *= 0.25;
+        }
+
+        // Startle nearby ground birds into panicked flight
+        for (let bi = 0; bi < rig.birds.length; bi++) {
+          const bd = rig.birds[bi];
+          if (bd.mode === 'ground' && Math.hypot(bd.root.position.x - bx, bd.root.position.z - bz) < 12) {
+            bd.flightDuration = 3.5;
+            bd.fleeTimer = 3.5;
+            bd.fleeAngle = Math.atan2(bd.root.position.z - bz, bd.root.position.x - bx);
+          }
+        }
+
+        const px = context?.playerPos?.x ?? bx + 999;
+        const pz = context?.playerPos?.z ?? bz + 999;
+        const pDist = Math.hypot(px - bx, pz - bz);
+        const pnx = pDist > 0.05 ? (px - bx) / pDist : Math.cos(v.yaw);
+        const pnz = pDist > 0.05 ? (pz - bz) / pDist : -Math.sin(v.yaw);
+        const knockMag = wasDrivenByPlayer ? 6.2 : pDist < 8.5 ? (1 - pDist / 8.5) * 6.5 + 1.8 : 0;
+        context?.onVehicleBlast?.(v, bx, bz, wasDrivenByPlayer, pDist, pnx * knockMag, pnz * knockMag);
+        continue;
+      }
+    } else if (v.fireHeat > 0.22) {
+      if (v.fireGroup) v.fireGroup.visible = false;
+      v.fireHeat = Math.max(0, v.fireHeat - delta * 0.015);
+      v.fxSpawnAcc += delta;
+      if (v.fxSpawnAcc >= 0.24) {
+        v.fxSpawnAcc = 0;
+        const fy = getNepalSurfaceFloorY(v.x, v.z) + (v.kind === 'car' ? 0.8 : 0.6);
+        rig.spawnSmokePuff(v.x, fy, v.z, false);
+      }
+    } else if (v.fireGroup) {
+      v.fireGroup.visible = false;
+    }
 
     // Player-driven vehicle collisions against all other NPC / parked vehicles
     if (v.hijacked) {
@@ -2199,6 +2709,10 @@ export function updateOutdoorWorld(
             const ix = (v.x + other.x) * 0.5;
             const iz = (v.z + other.z) * 0.5;
             rig.spawnCrashFx(ix, getNepalSurfaceFloorY(ix, iz) + 0.68, iz, isMajor ? 'crash' : 'bump');
+            damageVehicleFromImpact(rig, v, relSpeed, ix, iz, (st, veh) =>
+              context?.onVehicleFireCue?.(st, veh)
+            );
+            damageVehicleFromImpact(rig, other, relSpeed, ix, iz);
             context?.onAccident?.(isMajor ? 'major' : 'minor', ix, iz);
           }
         }
@@ -2212,11 +2726,15 @@ export function updateOutdoorWorld(
           const dist = Math.max(0.01, Math.hypot(dx, dz));
           v.x += (dx / dist) * 0.35;
           v.z += (dz / dist) * 0.35;
-          if (Math.abs(v.speed) > 0.75 && v.crashCooldown <= 0) {
+          const spd = Math.abs(v.speed);
+          if (spd > 0.75 && v.crashCooldown <= 0) {
             v.speed *= -0.4;
             v.crashCooldown = 0.75;
             v.crashRoll = 0.16;
             rig.spawnCrashFx(v.x, getNepalSurfaceFloorY(v.x, v.z) + 0.68, v.z, 'crash');
+            damageVehicleFromImpact(rig, v, spd + 2.5, v.x, v.z, (st, veh) =>
+              context?.onVehicleFireCue?.(st, veh)
+            );
             context?.onAccident?.('major', v.x, v.z);
           }
         }
@@ -2285,7 +2803,10 @@ export function updateOutdoorWorld(
       const bumperGap = centerDist - (v.length * 0.5 + other.length * 0.5);
       if (bumperGap >= -0.9 && bumperGap < minGap) {
         minGap = bumperGap;
-        aheadSpeed = other.hijacked || other.parkedByPlayer ? 0 : other.speed;
+        aheadSpeed =
+          other.hijacked || other.parkedByPlayer || other.explodedTimer > 0 || other.fireHeat >= 0.5
+            ? 0
+            : other.speed;
         aheadVehicle = other;
       }
     }
@@ -2296,6 +2817,7 @@ export function updateOutdoorWorld(
         (v.crashCooldown <= 0 || aheadVehicle.crashCooldown <= 0) &&
         (v.speed > 2.4 || aheadVehicle.parkedByPlayer || aheadVehicle.hijacked);
       if (canCollide) {
+        const crashSpeed = Math.max(Math.abs(v.speed), 3.6);
         v.crashTimer = 2.6;
         v.crashCooldown = 26.0;
         v.vx = -v.dir * 1.6;
@@ -2319,6 +2841,10 @@ export function updateOutdoorWorld(
         const ix = (v.x + aheadVehicle.x) * 0.5;
         const iz = (v.z + aheadVehicle.z) * 0.5;
         rig.spawnCrashFx(ix, getNepalSurfaceFloorY(ix, iz) + 0.68, iz, 'crash');
+        damageVehicleFromImpact(rig, v, crashSpeed, ix, iz);
+        damageVehicleFromImpact(rig, aheadVehicle, crashSpeed, ix, iz, (st, veh) =>
+          aheadVehicle?.hijacked ? context?.onVehicleFireCue?.(st, veh) : undefined
+        );
         context?.onAccident?.('major', ix, iz);
         continue;
       }
@@ -2619,7 +3145,7 @@ export function updateOutdoorWorld(
     }
   }
 
-  // 2d. Animate Pooled Crash Sparks & Smoke Puffs (zero GC allocations)
+  // 2d. Animate Pooled Crash Sparks, Flames & Smoke Puffs + Blast Fireball/Shockwaves (zero GC allocations)
   for (let i = 0; i < rig.fxPool.length; i++) {
     const fx = rig.fxPool[i];
     if (fx.life <= 0) continue;
@@ -2631,16 +3157,40 @@ export function updateOutdoorWorld(
     fx.mesh.position.x += fx.vx * delta;
     fx.mesh.position.y += fx.vy * delta;
     fx.mesh.position.z += fx.vz * delta;
-    if (fx.isSpark) {
+    if (fx.kind === 'spark') {
       fx.vy -= 9.5 * delta;
-      const sc = 0.75 * (fx.life / fx.maxLife);
+      const sc = 0.85 * (fx.life / fx.maxLife);
       fx.mesh.scale.setScalar(Math.max(0.1, sc));
+    } else if (fx.kind === 'fire') {
+      fx.vx *= Math.exp(-3.2 * delta);
+      fx.vz *= Math.exp(-3.2 * delta);
+      fx.vy += 1.6 * delta;
+      const sc = 1.8 * (fx.life / fx.maxLife);
+      fx.mesh.scale.setScalar(Math.max(0.15, sc));
     } else {
-      fx.vx *= Math.exp(-2.5 * delta);
-      fx.vz *= Math.exp(-2.5 * delta);
+      fx.vx *= Math.exp(-2.4 * delta);
+      fx.vz *= Math.exp(-2.4 * delta);
       const tNorm = 1 - fx.life / fx.maxLife;
-      fx.mesh.scale.setScalar(1.0 + tNorm * 1.4);
+      fx.mesh.scale.setScalar(1.0 + tNorm * 1.9);
     }
+  }
+
+  for (let i = 0; i < rig.blastPool.length; i++) {
+    const b = rig.blastPool[i];
+    if (b.life <= 0) continue;
+    b.life -= delta;
+    if (b.life <= 0) {
+      b.group.visible = false;
+      continue;
+    }
+    const progress = 1 - b.life / b.maxLife;
+    const easeOut = 1 - (1 - progress) * (1 - progress);
+    b.fireballMesh.scale.setScalar(0.5 + easeOut * 3.4);
+    b.fireballMat.opacity = Math.max(0, 0.92 * (1 - progress));
+    b.ringMesh.scale.setScalar(0.5 + easeOut * 7.5);
+    b.ringMat.opacity = Math.max(0, 0.86 * (1 - progress));
+    b.haloMesh.scale.setScalar(1.0 + easeOut * 5.2);
+    b.haloMat.opacity = Math.max(0, 0.62 * (1 - progress));
   }
 
   // 3. Animate Realistic Garden Butterflies (figure-8 flower gliding + wing-beat kinematics)
@@ -2671,73 +3221,152 @@ export function updateOutdoorWorld(
     const bd = rig.birds[i];
     if (bd.mode === 'sky') {
       const t = elapsed * bd.speed + bd.phase;
-      const nx = bd.centerX + Math.sin(t) * bd.radiusX;
-      const nz = bd.centerZ + Math.sin(t * 2.0) * (bd.radiusZ * 0.52);
-      const ny = bd.baseY + Math.sin(t * 1.6) * 1.1;
-      const vx = Math.cos(t) * bd.radiusX;
-      const vz = Math.cos(t * 2.0) * (bd.radiusZ * 1.04);
+      // Organic asymmetrical soaring curve with cross-breeze thermal drift
+      const nx = bd.centerX + Math.sin(t) * bd.radiusX + Math.cos(t * 0.43 + bd.flapSeed) * (bd.radiusX * 0.18);
+      const nz = bd.centerZ + Math.cos(t * 0.85) * bd.radiusZ + Math.sin(t * 1.35 + bd.phase) * (bd.radiusZ * 0.24);
+      const ny = bd.baseY + Math.sin(t * 1.1 + bd.flapSeed) * 1.35 + Math.cos(t * 0.55) * 0.55;
+
+      const vx = (Math.cos(t) * bd.radiusX - Math.sin(t * 0.43 + bd.flapSeed) * 0.43 * (bd.radiusX * 0.18)) * bd.speed;
+      const vz = (-Math.sin(t * 0.85) * 0.85 * bd.radiusZ + Math.cos(t * 1.35 + bd.phase) * 1.35 * (bd.radiusZ * 0.24)) * bd.speed;
+      const vy = (Math.cos(t * 1.1 + bd.flapSeed) * 1.1 * 1.35 - Math.sin(t * 0.55) * 0.55 * 0.55) * bd.speed;
+
+      const ax = (-Math.sin(t) * bd.radiusX - Math.cos(t * 0.43 + bd.flapSeed) * 0.185 * (bd.radiusX * 0.18)) * bd.speed * bd.speed;
+      const az = (-Math.cos(t * 0.85) * 0.72 * bd.radiusZ - Math.sin(t * 1.35 + bd.phase) * 1.82 * (bd.radiusZ * 0.24)) * bd.speed * bd.speed;
+
+      const horizSpeedSq = Math.max(0.5, vx * vx + vz * vz);
+      const horizSpeed = Math.sqrt(horizSpeedSq);
+      // True aerodynamic turn curvature -> natural inward wing bank
+      const turnBank = THREE.MathUtils.clamp(((vx * az - vz * ax) / horizSpeedSq) * 0.72, -0.48, 0.48);
+      const targetPitch = THREE.MathUtils.clamp(-Math.atan2(vy, horizSpeed) * 0.85, -0.32, 0.32);
+
       bd.root.position.set(nx, ny, nz);
       bd.root.rotation.y = Math.atan2(vx, vz);
-      bd.root.rotation.z = Math.sin(t * 2.0) * 0.24;
-      bd.root.rotation.x = -0.06 + Math.cos(t * 1.6) * 0.08;
-      bd.legsGroup.rotation.x = 1.05;
+      bd.root.rotation.x = THREE.MathUtils.damp(bd.root.rotation.x, targetPitch, 6.0, delta);
+      bd.root.rotation.z = THREE.MathUtils.damp(bd.root.rotation.z, turnBank, 5.5, delta);
+      bd.legsGroup.position.y = -0.082;
+      bd.legsGroup.rotation.x = 1.25;
+      bd.bodyGroup.position.y = 0;
+      bd.headGroup.rotation.set(0, 0, 0);
 
-      // Alternate active flap bursts & smooth thermal gliding
-      const burstWave = Math.sin(elapsed * 0.85 + bd.flapSeed);
-      const flapAmp = burstWave > -0.25 ? 0.62 : 0.08;
-      const beat = Math.sin(elapsed * bd.flapRate + bd.flapSeed) * flapAmp;
-      bd.leftInnerWing.rotation.z = -beat + 0.06;
-      bd.rightInnerWing.rotation.z = beat - 0.06;
-      bd.leftOuterWing.rotation.z = -beat * 0.65 - 0.08;
-      bd.rightOuterWing.rotation.z = beat * 0.65 + 0.08;
-      bd.tailPivot.rotation.x = 0.08 + Math.sin(elapsed * 2 + i) * 0.06;
+      // Birds flap strongly when climbing and spread wings into smooth thermal glides when coasting/descending
+      const wantsClimbFlap = vy > 0.08 || Math.sin(elapsed * 0.65 + bd.flapSeed) > 0.1;
+      const targetFold = 0;
+      bd.wingFold = THREE.MathUtils.damp(bd.wingFold, targetFold, 8, delta);
+      const flapPhase = elapsed * bd.flapRate + bd.flapSeed;
+      const flapAmp = bd.species === 'eagle'
+        ? (vy > 0.15 ? 0.55 : 0.04)
+        : (wantsClimbFlap ? 0.68 : 0.05);
+
+      const innerBeat = Math.sin(flapPhase) * flapAmp + (wantsClimbFlap ? 0.05 : -0.14);
+      const outerWhip = Math.sin(flapPhase - 0.68) * (flapAmp * 0.75) + (wantsClimbFlap ? -0.04 : 0.18);
+      const rowSweep = wantsClimbFlap ? Math.cos(flapPhase) * 0.12 : 0.22;
+
+      applyBirdWingPose(bd, bd.wingFold, innerBeat, outerWhip, rowSweep);
+      bd.tailPivot.rotation.x = (wantsClimbFlap ? 0.06 : 0.15) + Math.sin(elapsed * 2.2 + i) * 0.04;
     } else {
       const pDist = Math.hypot(birdPlayerX - bd.root.position.x, birdPlayerZ - bd.root.position.z);
       if (pDist < 2.9 && bd.fleeTimer <= 0) {
+        bd.flightDuration = 3.2;
         bd.fleeTimer = 3.2;
+        bd.flightCooldown = 10 + (i % 4) * 3.0;
         bd.fleeAngle = Math.atan2(
           bd.root.position.z - birdPlayerZ,
           bd.root.position.x - birdPlayerX
         );
+      } else if (bd.fleeTimer <= 0) {
+        bd.flightCooldown -= delta;
+        if (bd.flightCooldown <= 0) {
+          bd.flightDuration = 3.0;
+          bd.fleeTimer = 3.0;
+          bd.flightCooldown = 11 + (i % 5) * 2.8;
+          bd.fleeAngle = bd.walkPhase * 1.4 + bd.phase;
+        }
       }
+
       if (bd.fleeTimer > 0) {
         bd.fleeTimer = Math.max(0, bd.fleeTimer - delta);
-        const arcPhase = 1 - bd.fleeTimer / 3.2;
-        const arcY = Math.sin(arcPhase * Math.PI) * 3.4;
-        const cx = bd.groundHomeX + Math.cos(bd.fleeAngle + arcPhase * 2.1) * (2.6 * arcY * 0.35 + 0.6);
-        const cz = bd.groundHomeZ + Math.sin(bd.fleeAngle + arcPhase * 2.1) * (2.6 * arcY * 0.35 + 0.6);
+        const dur = Math.max(0.5, bd.flightDuration);
+        const arcPhase = 1 - bd.fleeTimer / dur;
+        const arcY = Math.sin(arcPhase * Math.PI) * 3.0;
+
+        // Smooth closed flight loop departing from and landing cleanly back at the ground spot
+        const anchorX = bd.groundHomeX + Math.sin(bd.walkPhase * 0.7) * 0.55;
+        const anchorZ = bd.groundHomeZ + Math.cos(bd.walkPhase * 0.55) * 0.45;
+        const loopAng = bd.fleeAngle + arcPhase * Math.PI * 2;
+        const loopRadMax = 2.1;
+        const loopR = Math.sin(arcPhase * Math.PI) * loopRadMax;
+        const cx = anchorX + Math.cos(loopAng) * loopR;
+        const cz = anchorZ + Math.sin(loopAng) * loopR;
+
+        const dR = Math.PI * Math.cos(arcPhase * Math.PI) * loopRadMax;
+        const vx = dR * Math.cos(loopAng) - loopR * Math.PI * 2 * Math.sin(loopAng);
+        const vz = dR * Math.sin(loopAng) + loopR * Math.PI * 2 * Math.cos(loopAng);
+
         const surfY = getNepalSurfaceFloorY(cx, cz) + 0.14;
         bd.root.position.set(cx, surfY + arcY, cz);
-        bd.root.rotation.y = bd.fleeAngle + arcPhase * 2.1 + Math.PI / 2;
-        bd.legsGroup.rotation.x = arcY > 0.4 ? 0.9 : 0;
-        const panicFlap = Math.sin(elapsed * 22 + i) * 0.72;
-        bd.leftInnerWing.rotation.z = -panicFlap;
-        bd.rightInnerWing.rotation.z = panicFlap;
-        bd.leftOuterWing.rotation.z = -panicFlap * 0.55;
-        bd.rightOuterWing.rotation.z = panicFlap * 0.55;
+        if (vx * vx + vz * vz > 0.001) {
+          bd.root.rotation.y = Math.atan2(vx, vz);
+        }
+        bd.root.rotation.x = THREE.MathUtils.clamp(-Math.cos(arcPhase * Math.PI) * 0.3, -0.34, 0.34);
+        bd.root.rotation.z = -0.2 * Math.sin(arcPhase * Math.PI);
+
+        bd.sitBlend = THREE.MathUtils.damp(bd.sitBlend, 0, 14, delta);
+        bd.bodyGroup.position.y = 0;
+        bd.bodyGroup.rotation.x = 0;
+        bd.legsGroup.position.y = -0.082;
+        bd.legsGroup.rotation.x = arcY > 0.35 ? 0.95 : 0;
+        bd.headGroup.rotation.set(0, 0, 0);
+
+        // Spread wings wide while airborne, smoothly fold shut right as feet touch down
+        const landingTouchdown = arcPhase > 0.89 ? 1 : 0;
+        bd.wingFold = THREE.MathUtils.damp(bd.wingFold, landingTouchdown, landingTouchdown ? 14 : 18, delta);
+        const flapAmp = arcPhase < 0.48 ? 0.78 : 0.48;
+        const panicFlap = Math.sin(elapsed * 20 + i) * flapAmp;
+        applyBirdWingPose(bd, bd.wingFold, panicFlap, panicFlap * 0.58, 0.08);
+        bd.tailPivot.rotation.x = 0.08;
       } else {
-        const hopT = elapsed * bd.speed + bd.phase;
-        const hx = bd.groundHomeX + Math.sin(hopT * 0.7) * 0.65;
-        const hz = bd.groundHomeZ + Math.cos(hopT * 0.55) * 0.55;
-        const hopBounce = Math.max(0, Math.sin(elapsed * 5.2 + i)) > 0.78 ? Math.sin(elapsed * 16 + i) * 0.08 : 0;
+        // Alternate naturally between sitting calmly on the ground and taking short hops (wings always folded shut!)
+        const restCycle = Math.sin(elapsed * 0.42 + bd.flapSeed);
+        const isSitting = restCycle > -0.2;
+        bd.sitBlend = THREE.MathUtils.damp(bd.sitBlend, isSitting ? 1 : 0, 5.5, delta);
+        bd.wingFold = THREE.MathUtils.damp(bd.wingFold, 1, 14.0, delta);
+
+        const moveWeight = 1 - bd.sitBlend;
+        bd.walkPhase += delta * bd.speed * 0.65 * moveWeight;
+        const hopT = bd.walkPhase;
+        const hx = bd.groundHomeX + Math.sin(hopT * 0.7) * 0.55;
+        const hz = bd.groundHomeZ + Math.cos(hopT * 0.55) * 0.45;
+        const hopBounce =
+          moveWeight > 0.2 && Math.sin(elapsed * 5.2 + i) > 0.72
+            ? Math.sin(elapsed * 16 + i) * 0.065 * moveWeight
+            : 0;
+
         bd.root.position.set(hx, getNepalSurfaceFloorY(hx, hz) + 0.14 + Math.max(0, hopBounce), hz);
         bd.root.rotation.y = Math.atan2(Math.cos(hopT * 0.7) * 0.7, -Math.sin(hopT * 0.55) * 0.55);
         bd.root.rotation.x = 0;
         bd.root.rotation.z = 0;
-        bd.legsGroup.rotation.x = 0;
-        const peck = Math.sin(elapsed * 3.8 + bd.flapSeed);
-        bd.headGroup.rotation.x = peck > 0.35 ? (peck - 0.35) * 0.95 : 0;
-        // Fold wings neatly against back while hopping/pecking
-        bd.leftInnerWing.rotation.z = 0.78;
-        bd.rightInnerWing.rotation.z = -0.78;
-        bd.leftOuterWing.rotation.z = -0.35;
-        bd.rightOuterWing.rotation.z = 0.35;
+
+        // Tuck belly down onto folded legs when sitting, rise naturally when hopping
+        bd.bodyGroup.position.y = -0.052 * bd.sitBlend;
+        bd.bodyGroup.rotation.x = 0.05 * bd.sitBlend;
+        bd.legsGroup.position.y = -0.082 + 0.044 * bd.sitBlend;
+        bd.legsGroup.rotation.x = 0.48 * bd.sitBlend;
+
+        const lookYaw = Math.sin(elapsed * 1.4 + bd.flapSeed) * 0.35 * bd.sitBlend;
+        const peck = Math.sin(elapsed * 3.2 + bd.flapSeed);
+        bd.headGroup.rotation.y = lookYaw;
+        bd.headGroup.rotation.x = peck > 0.48 ? (peck - 0.48) * 0.85 : 0;
+
+        // Fold wings tightly shut flush along back & ribs like real-life perched birds
+        applyBirdWingPose(bd, bd.wingFold, 0, 0, 0);
+        bd.tailPivot.rotation.x = -0.04 * bd.sitBlend;
       }
     }
   }
 
-  // 3c. Animate Nepal Police Patrol Cruiser (Lights, Siren State, Bridge-Smart Chase AI & Capture)
+  // 3c. Animate Nepal Police Station & Patrol Cruiser (Lights, Siren State, Bridge-Smart Chase AI & Capture)
   const pol = rig.police;
+  updateNepalPoliceStation(rig.policeStation, elapsed, delta, isNightOrDusk, pol.wantedTimer > 0);
   if (pol.caughtCooldown > 0) pol.caughtCooldown = Math.max(0, pol.caughtCooldown - delta);
   const pX = context?.playerPos?.x ?? pol.homeX;
   const pY = context?.playerPos?.y ?? 0;
@@ -2749,10 +3378,12 @@ export function updateOutdoorWorld(
     const farOrFlying = pY > 5.5 || distToPlayer > 56;
     pol.wantedTimer = Math.max(0, pol.wantedTimer - delta * (farOrFlying ? 2.0 : 1.0));
 
-    // Strobe Red/Blue Police Lightbar alternating rapidly
+    // Strobe Red/Blue Police Lightbar & Grille Wig-Wag LEDs alternating rapidly
     const strobeSign = Math.sin(elapsed * 20) >= 0;
     pol.redBeaconMat.emissiveIntensity = strobeSign ? 3.5 : 0.25;
     pol.blueBeaconMat.emissiveIntensity = strobeSign ? 0.25 : 3.5;
+    pol.grilleRedMat.emissiveIntensity = strobeSign ? 0.3 : 3.2;
+    pol.grilleBlueMat.emissiveIntensity = strobeSign ? 3.2 : 0.3;
     pol.redHalo.visible = strobeSign;
     pol.blueHalo.visible = !strobeSign;
 
@@ -2786,12 +3417,14 @@ export function updateOutdoorWorld(
     } else {
       pol.speed = THREE.MathUtils.damp(pol.speed, 0, 6.0, delta);
     }
+    pol.driverHead.rotation.y = THREE.MathUtils.clamp(diffYaw * 0.45, -0.35, 0.35);
 
     const nextPX = THREE.MathUtils.clamp(pol.x + Math.sin(pol.yaw) * pol.speed * delta, -96, 152);
     const nextPZ = THREE.MathUtils.clamp(pol.z + Math.cos(pol.yaw) * pol.speed * delta, -20, 40);
-    // Keep police cruiser from driving straight inside house/shop/office walls
+    // Keep police cruiser from driving straight inside house/shop/office/police station walls
     const blockedInsideHouse = Math.abs(nextPX) < 9.5 && nextPZ > -7.2 && nextPZ < 5.8;
-    if (!blockedInsideHouse) {
+    const blockedStation = nextPX > 65.8 && nextPX < 75.2 && nextPZ > 0.6 && nextPZ < 6.4;
+    if (!blockedInsideHouse && !blockedStation) {
       pol.x = nextPX;
       pol.z = nextPZ;
     } else {
@@ -2814,8 +3447,11 @@ export function updateOutdoorWorld(
   } else {
     pol.redBeaconMat.emissiveIntensity = isNightOrDusk ? 0.55 : 0.2;
     pol.blueBeaconMat.emissiveIntensity = isNightOrDusk ? 0.55 : 0.2;
+    pol.grilleRedMat.emissiveIntensity = isNightOrDusk ? 0.4 : 0.15;
+    pol.grilleBlueMat.emissiveIntensity = isNightOrDusk ? 0.4 : 0.15;
     pol.redHalo.visible = false;
     pol.blueHalo.visible = false;
+    pol.driverHead.rotation.y = Math.sin(elapsed * 0.8) * 0.12;
 
     const homeDist = Math.hypot(pol.homeX - pol.x, pol.homeZ - pol.z);
     if (homeDist > 1.2 && pol.caughtCooldown <= 2.5) {
@@ -2824,6 +3460,9 @@ export function updateOutdoorWorld(
       if (pol.x < riverMidX - 2.5 && pol.homeX > riverMidX + 2.5) {
         retX = riverMidX;
         retZ = 13.8;
+      } else if (pol.z > 10.6 || Math.abs(pol.x - pol.homeX) > 2.2) {
+        retX = pol.homeX;
+        retZ = 11.4;
       }
       const dx = retX - pol.x;
       const dz = retZ - pol.z;

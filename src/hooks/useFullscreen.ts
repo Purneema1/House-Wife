@@ -15,9 +15,6 @@ interface DocumentFullscreenExt extends Document {
   msExitFullscreen?: () => Promise<void> | void;
 }
 
-let inFlightFullscreen = false;
-let lastAttemptAt = 0;
-
 function hasFullscreenElement(): boolean {
   if (typeof document === 'undefined') return false;
   const doc = document as DocumentFullscreenExt;
@@ -40,15 +37,26 @@ function getIsFullscreenNow(): boolean {
   return false;
 }
 
-async function tryRequestFullscreenOn(el: FullscreenElementExt): Promise<boolean> {
+function invokeFullscreenSync(el: FullscreenElementExt): void {
   if (el.requestFullscreen) {
     try {
-      await el.requestFullscreen({ navigationUI: 'hide' });
-      return true;
+      const p = el.requestFullscreen({ navigationUI: 'hide' });
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          try {
+            const p2 = el.requestFullscreen?.();
+            if (p2 && typeof p2.catch === 'function') p2.catch(() => {});
+          } catch {
+            // ignore
+          }
+        });
+      }
+      return;
     } catch {
       try {
-        await el.requestFullscreen();
-        return true;
+        const p2 = el.requestFullscreen();
+        if (p2 && typeof p2.catch === 'function') p2.catch(() => {});
+        return;
       } catch {
         // Fallback below
       }
@@ -56,91 +64,101 @@ async function tryRequestFullscreenOn(el: FullscreenElementExt): Promise<boolean
   }
   if (el.webkitRequestFullscreen) {
     try {
-      await el.webkitRequestFullscreen();
-      return true;
+      const p = el.webkitRequestFullscreen();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+      return;
     } catch {
       // Fallback below
     }
   }
   if (el.mozRequestFullScreen) {
     try {
-      await el.mozRequestFullScreen();
-      return true;
+      const p = el.mozRequestFullScreen();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+      return;
     } catch {
       // Fallback below
     }
   }
   if (el.msRequestFullscreen) {
     try {
-      await el.msRequestFullscreen();
-      return true;
+      const p = el.msRequestFullscreen();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
     } catch {
-      // Fallback below
+      // ignore
     }
   }
-  return false;
 }
 
 export function useFullscreen(autoEnter = true) {
   const [isFullscreen, setIsFullscreen] = useState<boolean>(getIsFullscreenNow);
 
-  const enterFullscreen = useCallback(async () => {
+  const enterFullscreen = useCallback(() => {
     if (typeof document === 'undefined') return;
     if (document.visibilityState === 'hidden') return;
-    if (hasFullscreenElement() || isDisplayModeFullscreen() || inFlightFullscreen) return;
+    if (hasFullscreenElement() || isDisplayModeFullscreen()) return;
 
-    const now = Date.now();
-    if (now - lastAttemptAt < 120) return;
-    lastAttemptAt = now;
+    const rootEl = document.documentElement as FullscreenElementExt;
+    invokeFullscreenSync(rootEl);
 
-    inFlightFullscreen = true;
-    try {
-      const rootEl = document.documentElement as FullscreenElementExt;
-      const bodyEl = document.body as FullscreenElementExt | null;
-      const entered = await tryRequestFullscreenOn(rootEl);
-      if (!entered && bodyEl) {
-        await tryRequestFullscreenOn(bodyEl);
-      }
-      if (typeof window !== 'undefined' && window.scrollY > 0) {
-        window.scrollTo(0, 1);
-      }
-      setIsFullscreen(getIsFullscreenNow());
-    } finally {
-      inFlightFullscreen = false;
+    if (typeof window !== 'undefined' && window.scrollY > 0) {
+      window.scrollTo(0, 1);
     }
+    setIsFullscreen(getIsFullscreenNow());
   }, []);
 
   useEffect(() => {
     const sync = () => {
-      const fs = getIsFullscreenNow();
-      setIsFullscreen(fs);
-      if (autoEnter && !fs && document.visibilityState === 'visible') {
-        void enterFullscreen();
-      }
+      setIsFullscreen(getIsFullscreenNow());
     };
 
     const onVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
         sync();
+        if (autoEnter && !getIsFullscreenNow()) {
+          enterFullscreen();
+        }
       }
     };
 
-    const onPopStateReenter = () => {
+    let downX = 0;
+    let downY = 0;
+    const onPointerDown = (e: PointerEvent) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+
+    // Trigger synchronously inside click (guaranteed trusted gesture across Chrome/Android/WebView).
+    // Never let touchend/pointerup race ahead and lock out click!
+    const onClickCapture = () => {
       if (autoEnter && !getIsFullscreenNow()) {
-        void enterFullscreen();
-        window.setTimeout(() => {
-          if (autoEnter && !getIsFullscreenNow()) {
-            void enterFullscreen();
-          }
-        }, 60);
+        enterFullscreen();
       }
     };
 
-    // Persistent capture-phase listener so if Back/Esc ever exits fullscreen,
-    // the very next touch, click, or keypress silently restores fullscreen immediately.
-    const onUserGesture = () => {
+    // Only use pointerup when the interaction was a drag/canvas/joystick gesture where click won't fire.
+    const onPointerUpCapture = (e: PointerEvent) => {
+      if (!autoEnter || getIsFullscreenNow()) return;
+      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+      const targetEl = e.target as HTMLElement | null;
+      const isCanvasOrTouchZone = Boolean(
+        targetEl?.tagName === 'CANVAS' || targetEl?.closest('.touch-none')
+      );
+      if (moved > 10 || isCanvasOrTouchZone) {
+        enterFullscreen();
+      }
+    };
+
+    const onKeyDownCapture = () => {
       if (autoEnter && !getIsFullscreenNow()) {
-        void enterFullscreen();
+        enterFullscreen();
+      }
+    };
+
+    const onPopState = () => {
+      sync();
+      if (autoEnter && !getIsFullscreenNow()) {
+        enterFullscreen();
       }
     };
 
@@ -151,15 +169,15 @@ export function useFullscreen(autoEnter = true) {
     window.addEventListener('focus', onVisibilityOrFocus);
     window.addEventListener('pageshow', onVisibilityOrFocus);
     window.addEventListener('resize', sync);
-    window.addEventListener('popstate', onPopStateReenter);
+    window.addEventListener('popstate', onPopState);
 
-    document.addEventListener('touchend', onUserGesture, { capture: true, passive: true });
-    document.addEventListener('pointerup', onUserGesture, { capture: true, passive: true });
-    document.addEventListener('click', onUserGesture, { capture: true, passive: true });
-    document.addEventListener('keydown', onUserGesture, { capture: true, passive: true });
+    document.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
+    document.addEventListener('pointerup', onPointerUpCapture, { capture: true, passive: true });
+    document.addEventListener('click', onClickCapture, { capture: true, passive: true });
+    document.addEventListener('keydown', onKeyDownCapture, { capture: true, passive: true });
 
     if (autoEnter) {
-      void enterFullscreen();
+      enterFullscreen();
     }
 
     return () => {
@@ -170,11 +188,11 @@ export function useFullscreen(autoEnter = true) {
       window.removeEventListener('focus', onVisibilityOrFocus);
       window.removeEventListener('pageshow', onVisibilityOrFocus);
       window.removeEventListener('resize', sync);
-      window.removeEventListener('popstate', onPopStateReenter);
-      document.removeEventListener('touchend', onUserGesture, { capture: true });
-      document.removeEventListener('pointerup', onUserGesture, { capture: true });
-      document.removeEventListener('click', onUserGesture, { capture: true });
-      document.removeEventListener('keydown', onUserGesture, { capture: true });
+      window.removeEventListener('popstate', onPopState);
+      document.removeEventListener('pointerdown', onPointerDown, { capture: true });
+      document.removeEventListener('pointerup', onPointerUpCapture, { capture: true });
+      document.removeEventListener('click', onClickCapture, { capture: true });
+      document.removeEventListener('keydown', onKeyDownCapture, { capture: true });
     };
   }, [autoEnter, enterFullscreen]);
 
@@ -201,7 +219,7 @@ export function useFullscreen(autoEnter = true) {
     if (hasFullscreenElement()) {
       await exitFullscreen();
     } else {
-      await enterFullscreen();
+      enterFullscreen();
     }
   }, [enterFullscreen, exitFullscreen]);
 

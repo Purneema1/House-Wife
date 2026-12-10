@@ -10,6 +10,8 @@ export interface ProceduralMaterialLibrary {
   wallWarm: THREE.MeshStandardMaterial;
   wallMint: THREE.MeshStandardMaterial;
   roofTile: THREE.MeshStandardMaterial;
+  sidewalkPaver: THREE.MeshStandardMaterial;
+  walkwayStone: THREE.MeshStandardMaterial;
   woodDark: THREE.MeshStandardMaterial;
   woodLight: THREE.MeshStandardMaterial;
   chrome: THREE.MeshStandardMaterial;
@@ -241,6 +243,37 @@ export function createMaterialLibrary(
     )
   );
 
+  // 6. Rich Matte Terracotta Brick Paver Texture (high contrast for pedestrians)
+  const sidewalkTex = trackTex(
+    makeCanvasTexture(
+      texRes,
+      texRes,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#4f372e';
+        ctx.fillRect(0, 0, w, h);
+        const rows = 4;
+        const cols = 4;
+        const bh = h / rows;
+        const bw = w / cols;
+        const brickShades = ['#82513e', '#915d48', '#744736', '#8a5743'];
+        for (let r = 0; r < rows; r++) {
+          const offset = (r % 2) * (bw * 0.5);
+          for (let c = -1; c <= cols; c++) {
+            const bx = c * bw + offset;
+            const by = r * bh;
+            ctx.fillStyle = brickShades[(r * 3 + c + 4) % brickShades.length];
+            ctx.fillRect(bx + 3, by + 3, bw - 6, bh - 6);
+            ctx.fillStyle = 'rgba(255, 224, 198, 0.08)';
+            ctx.fillRect(bx + 5, by + 5, bw - 10, 4);
+          }
+        }
+      },
+      130,
+      1,
+      aniso
+    )
+  );
+
   const woodFloor = trackMat(
     new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.62, metalness: 0.06 })
   );
@@ -257,16 +290,22 @@ export function createMaterialLibrary(
     new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.84, metalness: 0.04 })
   );
   const wallCream = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xfef3dc, roughness: 0.78, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: 0xf2be74, roughness: 0.78, metalness: 0.02 })
   );
   const wallWarm = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xfcdcb4, roughness: 0.76, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: 0xe68f60, roughness: 0.76, metalness: 0.02 })
   );
   const wallMint = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xcceee0, roughness: 0.75, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: 0x76c7a5, roughness: 0.75, metalness: 0.02 })
   );
   const roofTile = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.62, metalness: 0.06 })
+    new THREE.MeshStandardMaterial({ color: 0xb83814, roughness: 0.62, metalness: 0.06 })
+  );
+  const sidewalkPaver = trackMat(
+    new THREE.MeshStandardMaterial({ map: sidewalkTex, roughness: 0.88, metalness: 0.02 })
+  );
+  const walkwayStone = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x7b6d60, roughness: 0.86, metalness: 0.02 })
   );
   const woodDark = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x5c3419, roughness: 0.58, metalness: 0.06 })
@@ -318,6 +357,8 @@ export function createMaterialLibrary(
     wallWarm,
     wallMint,
     roofTile,
+    sidewalkPaver,
+    walkwayStone,
     woodDark,
     woodLight,
     chrome,

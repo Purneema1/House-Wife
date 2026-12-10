@@ -609,10 +609,7 @@ export function buildHouseWorld(
   roadEast.receiveShadow = true;
   root.add(roadEast);
 
-  const walkwayMat = new THREE.MeshStandardMaterial({
-    color: level >= 4 ? 0xf1f5f9 : 0xcbd5e1,
-    roughness: 0.72,
-  });
+  const walkwayMat = mats.walkwayStone;
   const walkwayLen = Math.max(2.0, 9.92 - bounds.maxZ);
   const walkway = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.036, walkwayLen), walkwayMat);
   walkway.position.set(0, 0.018, bounds.maxZ + walkwayLen / 2);
@@ -620,8 +617,8 @@ export function buildHouseWorld(
   root.add(walkway);
 
   const drivewayMat = new THREE.MeshStandardMaterial({
-    color: level >= 3 ? 0x94a3b8 : 0xa8a29e,
-    roughness: 0.78,
+    color: level >= 3 ? 0x737e8c : 0x8a8179,
+    roughness: 0.84,
   });
   const drivewayStartZ = bounds.maxZ + 0.05;
   const drivewayLen = Math.max(4.0, 11.1 - drivewayStartZ);
@@ -3269,12 +3266,29 @@ export function buildHouseWorld(
   });
 
   // Front paved sidewalk linking West Forest <-> West Village <-> House <-> Office <-> River & East Surya Jungle
-  const frontSidewalk = new THREE.Mesh(new THREE.BoxGeometry(186.0, 0.042, 1.35), walkwayMat);
+  const sidewalkEastTex = mats.sidewalkPaver.map ? mats.sidewalkPaver.map.clone() : null;
+  if (sidewalkEastTex) {
+    sidewalkEastTex.repeat.set(72, 1);
+    sidewalkEastTex.needsUpdate = true;
+  }
+  const sidewalkEastMat = new THREE.MeshStandardMaterial({
+    color: sidewalkEastTex ? 0xffffff : 0x82513e,
+    map: sidewalkEastTex ?? undefined,
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+  const shopPatioMat = new THREE.MeshStandardMaterial({
+    color: 0x82513e,
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+
+  const frontSidewalk = new THREE.Mesh(new THREE.BoxGeometry(186.0, 0.042, 1.35), mats.sidewalkPaver);
   frontSidewalk.position.set(-57.0, 0.021, 10.65);
   frontSidewalk.receiveShadow = true;
   root.add(frontSidewalk);
 
-  const frontSidewalkEast = new THREE.Mesh(new THREE.BoxGeometry(102.0, 0.042, 1.35), walkwayMat);
+  const frontSidewalkEast = new THREE.Mesh(new THREE.BoxGeometry(102.0, 0.042, 1.35), sidewalkEastMat);
   frontSidewalkEast.position.set(100.0, 0.021, 10.65);
   frontSidewalkEast.receiveShadow = true;
   root.add(frontSidewalkEast);
@@ -3289,12 +3303,12 @@ export function buildHouseWorld(
   shopFloorMesh.receiveShadow = true;
   shopGroup.add(shopFloorMesh);
 
-  const shopPatio = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.04, 2.8), walkwayMat);
+  const shopPatio = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.04, 2.8), shopPatioMat);
   shopPatio.position.set(0, 0.02, 3.9);
   shopPatio.receiveShadow = true;
   shopGroup.add(shopPatio);
 
-  const shopWallMat = new THREE.MeshStandardMaterial({ color: 0xfff7ed, roughness: 0.76 });
+  const shopWallMat = new THREE.MeshStandardMaterial({ color: 0xf5b96b, roughness: 0.76 });
   const shopAccentMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.45 });
   const shopShelfMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.65 });
 
@@ -3527,7 +3541,7 @@ export function buildHouseWorld(
   officeFloor.receiveShadow = true;
   officeGroup.add(officeFloor);
 
-  const officeWallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.68 });
+  const officeWallMat = new THREE.MeshStandardMaterial({ color: 0x7c90a6, roughness: 0.68 });
   const officeFacadeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.3 });
 
   const offBackWall = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.15, 0.22), officeWallMat);
@@ -4291,14 +4305,14 @@ export function buildHouseWorld(
   brickCanvas.height = 128;
   const brCtx = brickCanvas.getContext('2d');
   if (brCtx) {
-    brCtx.fillStyle = '#cbd5e1';
+    brCtx.fillStyle = '#475569';
     brCtx.fillRect(0, 0, 256, 128);
     const rowH = 32;
     const brickW = 64;
     for (let r = 0; r < 4; r++) {
       const off = r % 2 === 0 ? 0 : brickW / 2;
       for (let c = -1; c < 5; c++) {
-        brCtx.fillStyle = (r + c) % 2 === 0 ? '#94a3b8' : '#a8a29e';
+        brCtx.fillStyle = (r + c) % 2 === 0 ? '#64748b' : '#78716c';
         brCtx.fillRect(c * brickW + off + 3, r * rowH + 3, brickW - 6, rowH - 6);
       }
     }
@@ -4805,6 +4819,10 @@ export function buildHouseWorld(
       pbPlaqueTex.dispose();
       roofTileTex.dispose();
       stoneBrickTex.dispose();
+      drivewayMat.dispose();
+      sidewalkEastMat.dispose();
+      sidewalkEastTex?.dispose();
+      shopPatioMat.dispose();
     },
   };
 }

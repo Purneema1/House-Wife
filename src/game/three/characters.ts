@@ -717,12 +717,17 @@ export function createPurnimaRig(): CharacterRig {
   waistBand.castShadow = true;
   bodyGroup.add(waistBand);
 
-  // Flared Pleated Knee-Length Sundress Skirt with Delicate Botanical Hem Embroidery
+  // Flared Pleated Knee-Length Sundress Skirt with Delicate Botanical Hem Embroidery + Fitted Underskirt Shorts
   const skirt = new THREE.Mesh(createPleatedSkirtGeometry(), dressSkirtMat);
   skirt.position.y = 0.0;
   skirt.castShadow = true;
   skirt.receiveShadow = true;
   bodyGroup.add(skirt);
+
+  const undershorts = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 10), dressBodiceMat);
+  undershorts.scale.set(1.08, 0.72, 0.85);
+  undershorts.position.set(0, -0.17, 0);
+  bodyGroup.add(undershorts);
 
   // Slender Neck
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.11, 14), skinMat);
@@ -1422,26 +1427,27 @@ export function createPurnimaRig(): CharacterRig {
     shoeMainMats.push(sMat);
     shoeTrimMats.push(tMat);
 
+    // Build shoe upward from ground contact (y = 0) so ankle collar joins leg seamlessly with zero gap
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.096, 0.026, 0.175), soleM);
+    sole.position.set(0, 0.013, 0.034);
+    shoeGrp.add(sole);
+
     const upper = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.068, 0.165), sMat);
-    upper.position.set(0, -0.175, 0.032);
+    upper.position.set(0, 0.052, 0.032);
     upper.castShadow = true;
     shoeGrp.add(upper);
 
     const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.046, 10, 8), sMat);
     toeCap.scale.set(1.0, 0.72, 1.15);
-    toeCap.position.set(0, -0.178, 0.11);
+    toeCap.position.set(0, 0.046, 0.11);
     shoeGrp.add(toeCap);
 
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, 0.055, 10), tMat);
-    collar.position.set(0, -0.132, -0.01);
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, 0.068, 12), tMat);
+    collar.position.set(0, 0.092, -0.004);
     shoeGrp.add(collar);
 
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.096, 0.028, 0.175), soleM);
-    sole.position.set(0, -0.208, 0.034);
-    shoeGrp.add(sole);
-
-    const heelBlock = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.048, 0.048), tMat);
-    heelBlock.position.set(0, -0.198, -0.032);
+    const heelBlock = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.046, 0.048), tMat);
+    heelBlock.position.set(0, 0.023, -0.032);
     heelBlock.visible = false;
     shoeGrp.add(heelBlock);
     shoeHeelMeshes.push(heelBlock);
@@ -1452,10 +1458,15 @@ export function createPurnimaRig(): CharacterRig {
 
   const leftLeg = new THREE.Group();
   leftLeg.position.set(-0.072, -0.22, 0);
-  const leftLegMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.03, 0.48, 14), skinMat);
-  leftLegMesh.position.y = -0.34;
+  const leftHipJoint = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), skinMat);
+  leftLeg.add(leftHipJoint);
+  const leftLegMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.031, 0.59, 14), skinMat);
+  leftLegMesh.position.y = -0.295;
   leftLegMesh.castShadow = true;
   leftLeg.add(leftLegMesh);
+  const leftAnkleJoint = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 10), skinMat);
+  leftAnkleJoint.position.y = -0.59;
+  leftLeg.add(leftAnkleJoint);
   const leftFoot = createBareFoot(skinMat, false);
   leftFoot.position.set(0, -0.62, 0);
   leftLeg.add(leftFoot);
@@ -1467,10 +1478,15 @@ export function createPurnimaRig(): CharacterRig {
 
   const rightLeg = new THREE.Group();
   rightLeg.position.set(0.072, -0.22, 0);
-  const rightLegMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.03, 0.48, 14), skinMat);
-  rightLegMesh.position.y = -0.34;
+  const rightHipJoint = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), skinMat);
+  rightLeg.add(rightHipJoint);
+  const rightLegMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.031, 0.59, 14), skinMat);
+  rightLegMesh.position.y = -0.295;
   rightLegMesh.castShadow = true;
   rightLeg.add(rightLegMesh);
+  const rightAnkleJoint = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 10), skinMat);
+  rightAnkleJoint.position.y = -0.59;
+  rightLeg.add(rightAnkleJoint);
   const rightFoot = createBareFoot(skinMat, true);
   rightFoot.position.set(0, -0.62, 0);
   rightLeg.add(rightFoot);
@@ -2035,6 +2051,34 @@ export function animatePurnima(
     rig.rightArm.rotation.y = 0.12;
     rig.head.rotation.x = 0.08 + Math.sin(elapsed * 5) * 0.04;
     rig.head.rotation.y = Math.sin(elapsed * 2.5) * 0.06;
+  } else if (action === 'swim') {
+    if (moveSpeed > 0.12) {
+      const stroke = elapsed * (moveSpeed > 2.4 ? 6.4 : 4.8);
+      rig.bodyGroup.position.y = 0.24 + Math.sin(stroke * 2) * 0.025;
+      rig.bodyGroup.rotation.x = 1.28;
+      rig.bodyGroup.rotation.z = Math.sin(stroke) * 0.16;
+      rig.head.rotation.x = -1.02 + Math.sin(stroke * 2) * 0.06;
+      rig.head.rotation.y = Math.sin(stroke) * 0.14;
+      rig.leftArm.rotation.x = -stroke;
+      rig.rightArm.rotation.x = -(stroke + Math.PI);
+      rig.leftArm.rotation.z = -0.26 - Math.max(0, Math.sin(stroke)) * 0.22;
+      rig.rightArm.rotation.z = 0.26 + Math.max(0, -Math.sin(stroke)) * 0.22;
+      const kick = Math.sin(elapsed * 11.5) * 0.36;
+      rig.leftLeg.rotation.x = kick;
+      rig.rightLeg.rotation.x = -kick;
+    } else {
+      const bob = Math.sin(elapsed * 3.0) * 0.04;
+      rig.bodyGroup.position.y = 0.36 + bob;
+      rig.bodyGroup.rotation.x = 0.22;
+      rig.head.rotation.x = -0.14;
+      rig.head.rotation.y = Math.sin(elapsed * 1.1) * 0.08;
+      rig.leftArm.rotation.x = -0.68 + Math.sin(elapsed * 4.2) * 0.18;
+      rig.rightArm.rotation.x = -0.68 + Math.sin(elapsed * 4.2 + 0.8) * 0.18;
+      rig.leftArm.rotation.z = -0.52 + Math.cos(elapsed * 4.2) * 0.24;
+      rig.rightArm.rotation.z = 0.52 - Math.cos(elapsed * 4.2) * 0.24;
+      rig.leftLeg.rotation.x = -0.2 + Math.sin(elapsed * 5.2) * 0.28;
+      rig.rightLeg.rotation.x = -0.2 - Math.sin(elapsed * 5.2) * 0.28;
+    }
   } else {
     // Natural graceful A-pose matching portrait silhouette
     const sway = Math.sin(elapsed * 2.0) * 0.022;

@@ -29,6 +29,7 @@ import { getNepalRiverCenterX, getNepalSurfaceFloorY } from '../game/three/nepal
 import { HelicopterRig, PlaneRig } from '../game/three/airport';
 import {
   StreetVehicleRig,
+  damageVehicleFromImpact,
   triggerPoliceChase,
   updateOutdoorWorld,
 } from '../game/three/outdoor';
@@ -770,6 +771,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
     let crashSfxCooldown = 0;
     let hornSfxCooldown = 0;
     let fallSfxCooldown = 0;
+    let fireCrackleCooldown = 0;
+    let blastShakeTimer = 0;
+    let blastShakeMag = 0;
     let lastDrivingSig = '';
     let driveHudTimer = 0;
     const smoothCarPos = {
@@ -1179,6 +1183,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       if (crashSfxCooldown > 0) crashSfxCooldown = Math.max(0, crashSfxCooldown - delta);
       if (hornSfxCooldown > 0) hornSfxCooldown = Math.max(0, hornSfxCooldown - delta);
       if (fallSfxCooldown > 0) fallSfxCooldown = Math.max(0, fallSfxCooldown - delta);
+      if (fireCrackleCooldown > 0) fireCrackleCooldown = Math.max(0, fireCrackleCooldown - delta);
+      if (blastShakeTimer > 0) blastShakeTimer = Math.max(0, blastShakeTimer - delta);
 
       // Process GTA-style Vehicle & Jet Plane Commands
       if (vehicleCommandRef?.current) {
@@ -1194,10 +1200,15 @@ export const GameScene: React.FC<GameSceneProps> = ({
         ) {
           let bestVeh: StreetVehicleRig | null = null;
           let bestDist = 3.5;
+          let nearWrecked = false;
           for (let vi = 0; vi < worldRefs.outdoor.vehicles.length; vi++) {
             const veh = worldRefs.outdoor.vehicles[vi];
             if (veh.hijacked) continue;
             const d = Math.hypot(veh.x - pPos.x, veh.z - pPos.z);
+            if (veh.explodedTimer > 0) {
+              if (d < 3.5) nearWrecked = true;
+              continue;
+            }
             if (d < bestDist) {
               bestDist = d;
               bestVeh = veh;
@@ -1247,10 +1258,15 @@ export const GameScene: React.FC<GameSceneProps> = ({
             if (bestVeh.kind === 'car') sound.playCarHorn();
             else sound.playBikeHorn();
             worldToastCallbackRef.current?.(
-              bestVeh.kind === 'car'
-                ? `Driving ${bestVeh.label}! Use joystick or WASD to steer.`
-                : `Riding ${bestVeh.label}!`
+              bestVeh.fireHeat >= 0.5
+                ? `Hosiyar! ${bestVeh.label} ma aago lageko cha!`
+                : bestVeh.kind === 'car'
+                  ? `Driving ${bestVeh.label}! Use joystick or WASD to steer.`
+                  : `Riding ${bestVeh.label}!`
             );
+          } else if (nearWrecked && worldToastCooldown <= 0) {
+            worldToastCallbackRef.current?.('Gadhi jaleko cha! Alik ber ma aafai thik huncha!');
+            worldToastCooldown = 2.4;
           }
         } else if (vCmd.type === 'exit' && drivenHeli) {
           const dh = drivenHeli;
@@ -1573,7 +1589,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         let candX = THREE.MathUtils.clamp(dv.x + Math.sin(dv.yaw) * dv.speed * delta, -118, 238);
         let candZ = THREE.MathUtils.clamp(dv.z + Math.cos(dv.yaw) * dv.speed * delta, -60, 58);
 
-        // Keep driven vehicles out of enclosed house/garden compound, neighbor houses, shop, office, airport buildings & non-bridge river water!
+        // Keep driven vehicles out of enclosed house/garden compound, neighbor houses, shop, office, airport buildings, river water & world objects!
         const hitRiverWater =
           Math.abs(candX - getNepalRiverCenterX(candZ)) < 4.4 && !(candZ >= 10.75 && candZ <= 16.85);
         const inCompoundYard =
@@ -1594,15 +1610,64 @@ export const GameScene: React.FC<GameSceneProps> = ({
           }
         }
 
-        if (hitRiverWater || inCompoundYard || inShop || inOffice || inMandir || inAirportBuilding || inNeighbor) {
+        const vehR = dv.kind === 'car' ? 0.85 : 0.44;
+        let hitObject = false;
+        let hitObjX = candX;
+        let hitObjZ = candZ;
+        for (let oi = 0; oi < worldRefs.obstacles.length; oi++) {
+          const box = worldRefs.obstacles[oi];
+          const closestX = THREE.MathUtils.clamp(candX, box.minX, box.maxX);
+          const closestZ = THREE.MathUtils.clamp(candZ, box.minZ, box.maxZ);
+          const dx = candX - closestX;
+          const dz = candZ - closestZ;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < vehR * vehR) {
+            hitObject = true;
+            hitObjX = closestX;
+            hitObjZ = closestZ;
+            const dist = Math.sqrt(distSq);
+            if (dist > 0.0001) {
+              const push = vehR - dist + 0.02;
+              candX += (dx / dist) * push;
+              candZ += (dz / dist) * push;
+            } else {
+              candX = prevVX;
+              candZ = prevVZ;
+            }
+          }
+        }
+
+        const hitBoundary =
+          hitRiverWater || inCompoundYard || inShop || inOffice || inMandir || inAirportBuilding || inNeighbor;
+        if (hitBoundary) {
           candX = prevVX;
           candZ = prevVZ;
-          if (Math.abs(dv.speed) > 2.4 && dv.crashCooldown <= 0) {
-            dv.crashCooldown = 0.7;
-            worldRefs.outdoor.spawnCrashFx(dv.x, getNepalSurfaceFloorY(dv.x, dv.z) + 0.65, dv.z, 'bump');
+        }
+        if (hitBoundary || hitObject) {
+          const impactSpd = Math.abs(dv.speed);
+          if (impactSpd > 1.75 && dv.crashCooldown <= 0) {
+            dv.crashCooldown = 0.65;
+            dv.crashPitch = dv.speed >= 0 ? -0.1 : 0.1;
+            dv.crashRoll = (Math.sin(elapsed * 9) >= 0 ? 1 : -1) * 0.11;
+            const fxX = hitObject ? (dv.x + hitObjX) * 0.5 : dv.x;
+            const fxZ = hitObject ? (dv.z + hitObjZ) * 0.5 : dv.z;
+            worldRefs.outdoor.spawnCrashFx(
+              fxX,
+              getNepalSurfaceFloorY(fxX, fxZ) + 0.65,
+              fxZ,
+              impactSpd > 4.2 ? 'crash' : 'bump'
+            );
+            damageVehicleFromImpact(worldRefs.outdoor, dv, impactSpd, fxX, fxZ, (stage) => {
+              if (stage === 'smoke') {
+                worldToastCallbackRef.current?.('Dhuwa aayo! Gadhi ma aago lagna lagyo!');
+              } else if (stage === 'fire') {
+                worldToastCallbackRef.current?.('Gadhi ma aago lagyo! Tadha bhagnuhosh!');
+              }
+              worldToastCooldown = 2.6;
+            });
             if (crashSfxCooldown <= 0) {
               sound.playCarCrash();
-              crashSfxCooldown = 0.7;
+              crashSfxCooldown = 0.65;
             }
             if (hornSfxCooldown <= 0) {
               if (dv.kind === 'car') sound.playCarHorn(1.0);
@@ -1610,7 +1675,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
               hornSfxCooldown = 0.55;
             }
           }
-          dv.speed *= -0.35;
+          dv.speed *= hitBoundary ? -0.35 : -0.28;
         }
 
         dv.x = candX;
@@ -2965,6 +3030,80 @@ export const GameScene: React.FC<GameSceneProps> = ({
             }
           }
         },
+        onVehicleFireCue: (stage, veh) => {
+          const nearPlayer = veh === drivenVehicle || Math.hypot(veh.x - pPos.x, veh.z - pPos.z) < 28;
+          if (!nearPlayer) return;
+          if (stage === 'critical') {
+            worldToastCallbackRef.current?.('Dherai aago lagyo! Abba blast huna lagyo!');
+            worldToastCooldown = 2.4;
+          } else if (worldToastCooldown <= 0) {
+            worldToastCallbackRef.current?.(
+              stage === 'fire'
+                ? 'Gadhi ma aago lagyo! Tadha bhagnuhosh!'
+                : 'Dhuwa aayo! Gadhi ma aago lagna lagyo!'
+            );
+            worldToastCooldown = 2.6;
+          }
+        },
+        onFireCrackleNearby: (intensity) => {
+          if (fireCrackleCooldown <= 0) {
+            sound.playFireCrackle(intensity);
+            fireCrackleCooldown = 0.28;
+          }
+        },
+        onVehicleBlast: (v, bx, bz, wasDrivenByPlayer, playerDist, knockX, knockZ) => {
+          if (playerDist < 60) {
+            sound.playVehicleExplosion(Math.max(0.22, 1 - playerDist / 56));
+          }
+          if (playerDist < 32) {
+            const shakeFactor = 1 - playerDist / 32;
+            blastShakeTimer = Math.max(blastShakeTimer, 0.45 + shakeFactor * 0.45);
+            blastShakeMag = Math.max(blastShakeMag, 0.22 + shakeFactor * 0.55);
+          }
+          if (wasDrivenByPlayer && drivenVehicle === v) {
+            drivenVehicle = null;
+            const ejectAngle = v.yaw + Math.PI / 2;
+            const ejX = THREE.MathUtils.clamp(bx + Math.sin(ejectAngle) * 1.9, -118, 238);
+            const ejZ = THREE.MathUtils.clamp(bz + Math.cos(ejectAngle) * 1.9, -60, 58);
+            pPos.x = ejX;
+            pPos.z = ejZ;
+            pPos.y = getNepalSurfaceFloorY(ejX, ejZ);
+            purnima.root.scale.setScalar(0.75);
+            purnima.root.position.set(pPos.x, pPos.y, pPos.z);
+            playerStumbleTimer = 1.45;
+            playerKnockVX = knockX;
+            playerKnockVZ = knockZ;
+            sound.playPedestrianFall();
+            worldToastCallbackRef.current?.('BAAAM! Gadhi dherai aago lagera blast bhayo!');
+            worldToastCooldown = 3.2;
+          } else if (playerDist < 8.5 && !drivenPlane && !drivenHeli) {
+            if (drivenVehicle && drivenVehicle !== v) {
+              const pushScale = (1 - playerDist / 8.5) * 0.45;
+              drivenVehicle.x = THREE.MathUtils.clamp(drivenVehicle.x + knockX * pushScale * 0.25, -118, 238);
+              drivenVehicle.z = THREE.MathUtils.clamp(drivenVehicle.z + knockZ * pushScale * 0.25, -60, 58);
+              drivenVehicle.crashRoll = (Math.sin(elapsed * 7) >= 0 ? 1 : -1) * 0.18;
+              drivenVehicle.crashPitch = -0.14;
+              if (drivenVehicle.explodedTimer <= 0) {
+                drivenVehicle.fireHeat = Math.min(0.92, drivenVehicle.fireHeat + (playerDist < 4.5 ? 0.52 : 0.28));
+              }
+              worldToastCallbackRef.current?.('BAAAM! Najeekai blast bhayera gadhi halliyo!');
+              worldToastCooldown = 2.6;
+            } else if (!drivenVehicle && playerStumbleTimer <= 0) {
+              playerStumbleTimer = 1.15;
+              playerKnockVX = knockX;
+              playerKnockVZ = knockZ;
+              sound.playPedestrianFall();
+              worldToastCallbackRef.current?.('BAAAM! Najeekai gadhi blast bhayo — jhatka lagyo!');
+              worldToastCooldown = 2.8;
+            }
+          }
+        },
+        onVehicleRecovered: (v) => {
+          if (Math.hypot(v.x - pPos.x, v.z - pPos.z) < 26 && worldToastCooldown <= 0) {
+            worldToastCallbackRef.current?.('Gadhi aafai thik bhayo!');
+            worldToastCooldown = 2.2;
+          }
+        },
       });
       worldRefs.updateHouseNightLights(isDuskOrNight);
       updateNeighborNightLights(worldRefs.neighborHouses, isDuskOrNight, pPos.x, pPos.z);
@@ -3439,6 +3578,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
       camera.position.x = THREE.MathUtils.damp(camera.position.x, _camGoal.x, 7.5, delta);
       camera.position.y = THREE.MathUtils.damp(camera.position.y, _camGoal.y, 7.5, delta);
       camera.position.z = THREE.MathUtils.damp(camera.position.z, _camGoal.z, 7.5, delta);
+      if (blastShakeTimer > 0) {
+        const shakeAmt = blastShakeMag * Math.min(1, blastShakeTimer / 0.65);
+        camera.position.x += Math.sin(elapsed * 58) * shakeAmt;
+        camera.position.y += Math.cos(elapsed * 67) * shakeAmt * 0.72;
+        camera.position.z += Math.sin(elapsed * 49 + 1.3) * shakeAmt * 0.65;
+      }
       camera.lookAt(_lookTarget);
 
       // Dynamic 360-degree camera-aware perimeter wall cutaways (kept solid outdoors when showing full house exterior!)

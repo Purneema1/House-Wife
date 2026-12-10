@@ -186,7 +186,7 @@ export function createAirportComplex(
     new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 })
   );
   const concreteMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.82 })
+    new THREE.MeshStandardMaterial({ color: 0x9aa6b4, roughness: 0.84 })
   );
   const steelMat = track(
     new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.36, metalness: 0.78 })

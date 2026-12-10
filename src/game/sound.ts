@@ -1025,6 +1025,47 @@ class SoundEngine {
     this.playTone(420, 180, 0.16, 'triangle', 0.1, 0.03);
   }
 
+  playVehicleExplosion(proximity = 1.0) {
+    const scale = Math.max(0.18, Math.min(1.0, proximity));
+    // Sub-bass chest-thump shockwave
+    this.playTone(96, 22, 0.78, 'sine', 0.34 * scale, 0);
+    this.playTone(150, 34, 0.52, 'sawtooth', 0.22 * scale, 0.02);
+    // Lowpass fireball blast roar
+    this.playNoise({
+      filterType: 'lowpass',
+      startFreq: 1650,
+      endFreq: 110,
+      duration: 1.15,
+      volume: 0.36 * scale,
+      delay: 0,
+    });
+    // Mid-range debris & metal crunch tail
+    this.playNoise({
+      filterType: 'bandpass',
+      startFreq: 900,
+      endFreq: 260,
+      q: 1.2,
+      duration: 0.72,
+      volume: 0.22 * scale,
+      delay: 0.1,
+    });
+  }
+
+  playFireCrackle(intensity = 0.6) {
+    const vol = Math.max(0.02, Math.min(0.11, 0.09 * intensity));
+    this.playNoise({
+      filterType: 'bandpass',
+      startFreq: 2400 + Math.random() * 1400,
+      endFreq: 1200,
+      q: 2.4,
+      duration: 0.11,
+      volume: vol,
+    });
+    if (Math.random() > 0.45) {
+      this.playTone(420 + Math.random() * 340, 210, 0.045, 'triangle', vol * 0.4, 0.03);
+    }
+  }
+
   playPedestrianFall() {
     this.playTone(460, 180, 0.2, 'triangle', 0.11, 0);
     this.playNoise({

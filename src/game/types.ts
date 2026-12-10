@@ -129,7 +129,8 @@ export type PurnimaAction =
   | 'rideBike'
   | 'stumble'
   | 'receiveMoney'
-  | 'jump';
+  | 'jump'
+  | 'swim';
 
 export type UmeshLocation = 'home' | 'driving_to_office' | 'office' | 'driving_home';
 

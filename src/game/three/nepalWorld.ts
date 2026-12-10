@@ -838,8 +838,11 @@ export function createNepalSurroundings(
   const hutCount = isSoftwareGl ? 6 : hutSpecs.length;
   const hutWallGeo = track(new THREE.BoxGeometry(2.8, 1.8, 2.2));
   const hutRoofGeo = track(new THREE.ConeGeometry(2.55, 1.25, 4));
-  const hutWallMat = track(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.85 }));
-  const hutRoofMat = track(new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.72 }));
+  const hutWallMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }));
+  const hutRoofMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 }));
+  const hutWallPalette = [0xe8a868, 0xe68a73, 0x7ab896, 0xdfaf50, 0x7ea6cf, 0xc98bd6];
+  const hutRoofPalette = [0xc2410c, 0x1d4ed8, 0x15803d, 0x991b1b];
+  const tmpHutCol = new THREE.Color();
   const hutWalls = new THREE.InstancedMesh(hutWallGeo, hutWallMat, hutCount);
   const hutRoofs = new THREE.InstancedMesh(hutRoofGeo, hutRoofMat, hutCount);
   for (let i = 0; i < hutCount; i++) {
@@ -850,14 +853,18 @@ export function createNepalSurroundings(
     dummy.rotation.set(0, hrot, 0);
     dummy.updateMatrix();
     hutWalls.setMatrixAt(i, dummy.matrix);
+    hutWalls.setColorAt(i, tmpHutCol.setHex(hutWallPalette[i % hutWallPalette.length]));
 
     dummy.position.set(hx, hy + 1.48, hz);
     dummy.rotation.set(0, hrot + Math.PI / 4, 0);
     dummy.updateMatrix();
     hutRoofs.setMatrixAt(i, dummy.matrix);
+    hutRoofs.setColorAt(i, tmpHutCol.setHex(hutRoofPalette[i % hutRoofPalette.length]));
   }
   hutWalls.instanceMatrix.needsUpdate = true;
+  if (hutWalls.instanceColor) hutWalls.instanceColor.needsUpdate = true;
   hutRoofs.instanceMatrix.needsUpdate = true;
+  if (hutRoofs.instanceColor) hutRoofs.instanceColor.needsUpdate = true;
   himalGroup.add(hutWalls, hutRoofs);
 
   // Crimson Laligurans (Rhododendron) Blooms scattered on hillside ridges
@@ -1827,7 +1834,7 @@ export function createNepalSurroundings(
   // 5. EXPANDED EAST BANK HIMALAYAN VIEWPOINT PARK & SOUTH MEADOW TRAIL
   // =========================================================================
   const parkGroup = new THREE.Group();
-  const pathStoneMat = track(new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.78 }));
+  const pathStoneMat = track(new THREE.MeshStandardMaterial({ color: 0x7b6d60, roughness: 0.86 }));
 
   // Stone trail extending east from Jholunge Suspension Bridge to Viewpoint Gazebo
   const eastBridgePath = new THREE.Mesh(new THREE.BoxGeometry(11.0, 0.04, 2.2), pathStoneMat);

@@ -26,6 +26,7 @@ const NEIGHBORHOOD_LANDMARKS: Array<{
   { label: 'Suspension Bridge', x: 42.0, z: 22.5, room: 'outdoor', color: 'bg-cyan-500' },
   { label: 'East Himal Gazebo', x: 60.5, z: 22.5, room: 'outdoor', color: 'bg-emerald-600' },
   { label: 'East Chautari', x: 56.5, z: 6.0, room: 'outdoor', color: 'bg-teal-600' },
+  { label: 'Police Office', x: 71.0, z: 7.4, room: 'outdoor', color: 'bg-blue-700' },
   { label: 'West Tea Plaza', x: -48.5, z: 6.0, room: 'outdoor', color: 'bg-amber-600' },
   { label: 'South Meadow Trail', x: 12.0, z: 33.4, room: 'outdoor', color: 'bg-lime-600' },
   { label: 'West Dhadha Hill', x: -82.0, z: -28.0, room: 'outdoor', color: 'bg-emerald-500' },
@@ -422,7 +423,7 @@ export const Minimap: React.FC<MinimapProps> = ({
               MANDIR
             </text>
 
-            {/* East Chautari & Viewpoint Gazebo */}
+            {/* East Chautari, Police Office & Viewpoint Gazebo */}
             <circle
               cx={toMapX(56.5)}
               cy={toMapY(6.0)}
@@ -431,6 +432,28 @@ export const Minimap: React.FC<MinimapProps> = ({
               fillOpacity="0.45"
               stroke="#5eead4"
               strokeWidth="0.8"
+            />
+            <rect
+              x={toMapX(66.7)}
+              y={toMapY(1.2)}
+              width={Math.max(4, toMapX(74.5) - toMapX(66.7))}
+              height={Math.max(3, toMapY(5.8) - toMapY(1.2))}
+              rx="1"
+              fill="#1d4ed8"
+              fillOpacity="0.62"
+              stroke="#93c5fd"
+              strokeWidth="0.9"
+            />
+            <rect
+              x={toMapX(74.6)}
+              y={toMapY(5.6)}
+              width={Math.max(2, toMapX(78.5) - toMapX(74.6))}
+              height={Math.max(2, toMapY(9.6) - toMapY(5.6))}
+              rx="0.8"
+              fill="#334155"
+              fillOpacity="0.7"
+              stroke="#ef4444"
+              strokeWidth="0.7"
             />
             <circle
               cx={toMapX(60.5)}
@@ -516,6 +539,16 @@ export const Minimap: React.FC<MinimapProps> = ({
                   fill="#ccfbf1"
                 >
                   CHAUTARI
+                </text>
+                <text
+                  x={toMapX(71.0)}
+                  y={toMapY(3.6) - 6}
+                  fontSize={fs * 0.85}
+                  fontWeight="bold"
+                  textAnchor="middle"
+                  fill="#bfdbfe"
+                >
+                  POLICE
                 </text>
                 <text
                   x={toMapX(60.5)}
