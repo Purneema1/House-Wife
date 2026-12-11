@@ -5,6 +5,11 @@ import {
   createCuteChibiPedestrian,
   createCuteChibiVehicleRider,
 } from './characters';
+import {
+  EAST_CITY_TRAFFIC_POINTS,
+  SOUTH_LOOP_TRAFFIC_POINTS,
+  WEST_CITY_TRAFFIC_POINTS,
+} from './cityWorld';
 import { ObstacleBox } from './house';
 import { getNepalSurfaceFloorY } from './nepalWorld';
 import { CarRig, animateCarWheels, createCarModel } from './pets';
@@ -52,6 +57,12 @@ export interface StreetVehicleRig {
   fireGroup?: THREE.Group;
   sootMesh?: THREE.Mesh;
   sootMat?: THREE.MeshStandardMaterial;
+  curveRoute?: {
+    curve: THREE.CatmullRomCurve3;
+    t: number;
+    len: number;
+    dir: 1 | -1;
+  };
 }
 
 export interface StreetPedestrianRig {
@@ -77,6 +88,14 @@ export interface StreetPedestrianRig {
   hitCooldown: number;
   phaseOffset: number;
   crosswalk?: boolean;
+  crosswalkCooldown?: number;
+  targetLaneZ?: number;
+  patrolBounds?: {
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+  };
 }
 
 export interface ButterflyRig {
@@ -1212,6 +1231,8 @@ function createStreetPedestrianRig(
     hitCooldown: 0,
     phaseOffset,
     crosswalk,
+    crosswalkCooldown: crosswalk ? 0 : 18 + (id % 5) * 9,
+    targetLaneZ: laneZ,
   };
 }
 
@@ -1256,6 +1277,12 @@ export function buildGardenAndStreetWorld(
     const tree = createRealisticTree(t.s, t.style, t.col);
     tree.position.set(t.x, 0, t.z);
     root.add(tree);
+    obstacles.push({
+      minX: t.x - 0.34 * t.s,
+      maxX: t.x + 0.34 * t.s,
+      minZ: t.z - 0.34 * t.s,
+      maxZ: t.z + 0.34 * t.s,
+    });
   });
 
   // Front Yard Flower Beds
@@ -1287,10 +1314,12 @@ export function buildGardenAndStreetWorld(
   const shopSideBed = createFlowerBed(1.9, 0.85, warmFlowers);
   shopSideBed.position.set(-19.5, 0, 9.2);
   root.add(shopSideBed);
+  obstacles.push({ minX: -20.52, maxX: -18.48, minZ: 8.72, maxZ: 9.68 });
 
   const officeSideBed = createFlowerBed(1.9, 0.85, coolFlowers);
   officeSideBed.position.set(22.9, 0, 9.2);
   root.add(officeSideBed);
+  obstacles.push({ minX: 21.88, maxX: 23.92, minZ: 8.72, maxZ: 9.68 });
 
   // Cute wooden garden bench in the garden yard (Lv1-3 on right lawn; Lv4-5 beside left lawn)
   if (level < 4) {
@@ -1428,7 +1457,7 @@ export function buildGardenAndStreetWorld(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  for (let dx = -158; dx <= 158; dx += 3.6) {
+  for (let dx = -245; dx <= 295; dx += 3.6) {
     if (Math.abs(dx) < 2.2) continue;
     if (dx > 35.2 && dx < 49.6) continue;
     const dash = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.14), stripeMat);
@@ -1446,13 +1475,13 @@ export function buildGardenAndStreetWorld(
 
   // Far-side paved sidewalk along opposite edge of road (west & east of river bridge)
   const farSidewalkMat = new THREE.MeshStandardMaterial({ color: 0x82513e, roughness: 0.88, metalness: 0.02 });
-  const farSidewalk = new THREE.Mesh(new THREE.BoxGeometry(186, 0.032, 1.3), farSidewalkMat);
-  farSidewalk.position.set(-57.0, 0.016, 17.2);
+  const farSidewalk = new THREE.Mesh(new THREE.BoxGeometry(276, 0.032, 1.3), farSidewalkMat);
+  farSidewalk.position.set(-102.0, 0.016, 17.2);
   farSidewalk.receiveShadow = true;
   root.add(farSidewalk);
 
-  const farSidewalkEast = new THREE.Mesh(new THREE.BoxGeometry(102, 0.032, 1.3), farSidewalkMat);
-  farSidewalkEast.position.set(100.0, 0.016, 17.2);
+  const farSidewalkEast = new THREE.Mesh(new THREE.BoxGeometry(241, 0.032, 1.3), farSidewalkMat);
+  farSidewalkEast.position.set(169.5, 0.016, 17.2);
   farSidewalkEast.receiveShadow = true;
   root.add(farSidewalkEast);
 
@@ -1462,15 +1491,18 @@ export function buildGardenAndStreetWorld(
   const poolGeo = new THREE.CircleGeometry(2.75, 18);
   const lampSpecs: { x: number; z: number; yaw: number }[] = [
     ...[
-      -114.0, -98.0, -82.0, -69.0, -58.0, -45.5, -33.0, -22.5, -13.5, -2.6,
-      11.5, 22.8, 33.4, 53.0, 65.5, 79.0, 93.0, 108.0,
+      -214.0, -196.0, -178.0, -160.0, -144.0, -129.0, -114.0, -98.0, -82.0, -69.0, -58.0, -45.5,
+      -33.0, -22.5, -13.5, -2.6, 11.5, 22.8, 33.4, 53.0, 65.5, 79.0, 93.0, 108.0, 122.0, 140.0,
+      160.0, 180.0, 200.0, 220.0, 240.0, 260.0, 280.0,
     ].map((x) => ({ x, z: 10.72, yaw: 0 })),
     ...[
-      -106.0, -90.0, -75.0, -63.0, -52.0, -40.0, -28.0, -16.5, -6.5, 4.5,
-      16.5, 28.5, 51.5, 62.5, 75.0, 89.0, 103.0, 116.0,
+      -205.0, -187.0, -169.0, -151.0, -135.0, -120.0, -106.0, -90.0, -75.0, -63.0, -52.0, -40.0,
+      -28.0, -16.5, -6.5, 4.5, 16.5, 28.5, 51.5, 62.5, 75.0, 89.0, 103.0, 116.0, 130.0, 150.0,
+      170.0, 190.0, 210.0, 230.0, 250.0, 270.0, 288.0,
     ].map((x) => ({ x, z: 17.88, yaw: Math.PI })),
   ];
   lampSpecs.forEach(({ x: lx, z: lz, yaw }) => {
+    obstacles.push({ minX: lx - 0.18, maxX: lx + 0.18, minZ: lz - 0.18, maxZ: lz + 0.18 });
     const lamp = new THREE.Group();
     lamp.position.set(lx, 0, lz);
     lamp.rotation.y = yaw;
@@ -1616,12 +1648,12 @@ export function buildGardenAndStreetWorld(
     });
   };
 
-  // Westbound lane (z = 12.25) & Eastbound lane (z = 15.35) with varied speeds so same-lane accidents can occur naturally
+  // Westbound cars (z = 12.45) & Eastbound cars (z = 15.15); two-wheelers cruise cleanly in outer strips (11.45 / 16.15)
   addStreetCar(
     0x2563eb,
     'Blue GT',
     true,
-    12.25,
+    12.45,
     -1,
     7.2,
     24,
@@ -1633,9 +1665,9 @@ export function buildGardenAndStreetWorld(
     0x10b981,
     'Emerald Sedan',
     true,
-    15.35,
+    15.15,
     1,
-    6.4,
+    6.6,
     -26,
     1.9,
     { style: 'boy', shirtHex: 0xf8fafc, hairHex: 0x29180d, hairStyle: 'short' },
@@ -1645,10 +1677,10 @@ export function buildGardenAndStreetWorld(
     0xe11d48,
     'Crimson GT Racing',
     true,
-    15.35,
+    15.15,
     1,
-    9.2,
-    10,
+    8.6,
+    16,
     3.4,
     { style: 'girl', shirtHex: 0x38bdf8, hairHex: 0x311d11, hairStyle: 'bob' },
     undefined,
@@ -1658,10 +1690,10 @@ export function buildGardenAndStreetWorld(
     0xf8fafc,
     'Apex GT Supercar',
     true,
-    12.25,
+    12.45,
     -1,
-    9.6,
-    92,
+    8.8,
+    88,
     2.2,
     { style: 'boy', shirtHex: 0xef4444, hairHex: 0x1e293b, hairStyle: 'short' },
     undefined,
@@ -1671,8 +1703,8 @@ export function buildGardenAndStreetWorld(
   const moto1 = createMotorbikeRig(0xdc2626, 0x0f172a, 0xf8fafc, 0x3f2414);
   moto1.id = nextVehicleId++;
   moto1.label = 'Red Sport Bike';
-  moto1.laneZ = 12.25;
-  moto1.z = 12.25;
+  moto1.laneZ = 11.45;
+  moto1.z = 11.45;
   moto1.yaw = -Math.PI / 2;
   moto1.dir = -1;
   moto1.baseSpeed = 8.4;
@@ -1687,8 +1719,8 @@ export function buildGardenAndStreetWorld(
   const moto2 = createMotorbikeRig(0x0284c7, 0x334155, 0xfacc15, 0x5c3721);
   moto2.id = nextVehicleId++;
   moto2.label = 'Blue Sport Bike';
-  moto2.laneZ = 15.35;
-  moto2.z = 15.35;
+  moto2.laneZ = 16.15;
+  moto2.z = 16.15;
   moto2.yaw = Math.PI / 2;
   moto2.dir = 1;
   moto2.baseSpeed = 8.2;
@@ -1703,13 +1735,13 @@ export function buildGardenAndStreetWorld(
   const scoot1 = createScooterRig(0xfbbf24, 0xf43f5e, 0xffffff, 0x452818, 'girl');
   scoot1.id = nextVehicleId++;
   scoot1.label = 'Yellow Scooter';
-  scoot1.laneZ = 12.25;
-  scoot1.z = 12.25;
+  scoot1.laneZ = 11.45;
+  scoot1.z = 11.45;
   scoot1.yaw = -Math.PI / 2;
   scoot1.dir = -1;
   scoot1.baseSpeed = 5.4;
   scoot1.speed = 5.4;
-  scoot1.x = 2;
+  scoot1.x = 34;
   scoot1.aggressivePhase = 4.1;
   scoot1.group.position.set(scoot1.x, 0, scoot1.laneZ);
   scoot1.group.rotation.y = scoot1.yaw;
@@ -1719,29 +1751,187 @@ export function buildGardenAndStreetWorld(
   const scoot2 = createScooterRig(0x14b8a6, 0x6366f1, 0xfef08a, 0x311d11, 'girl');
   scoot2.id = nextVehicleId++;
   scoot2.label = 'Teal Scooter';
-  scoot2.laneZ = 15.35;
-  scoot2.z = 15.35;
+  scoot2.laneZ = 16.15;
+  scoot2.z = 16.15;
   scoot2.yaw = Math.PI / 2;
   scoot2.dir = 1;
   scoot2.baseSpeed = 5.3;
   scoot2.speed = 5.3;
-  scoot2.x = 28;
+  scoot2.x = 42;
   scoot2.aggressivePhase = 5.2;
   scoot2.group.position.set(scoot2.x, 0, scoot2.laneZ);
   scoot2.group.rotation.y = scoot2.yaw;
   root.add(scoot2.group);
   vehicles.push(scoot2);
 
-  // Cute Pixar-Chibi Pedestrians strolling past House Gate, Dream Mart Shop, Skyline Office & Zebra Crossing
+  // Curved-Highway & City Circuit Traffic Loops (Lalitpur, Pokhara Lakeside, Surya Nagar & Birat Metro)
+  const westCurve = new THREE.CatmullRomCurve3(
+    WEST_CITY_TRAFFIC_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    true,
+    'catmullrom',
+    0.45
+  );
+  const eastCurve = new THREE.CatmullRomCurve3(
+    EAST_CITY_TRAFFIC_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    true,
+    'catmullrom',
+    0.45
+  );
+  const southCurve = new THREE.CatmullRomCurve3(
+    SOUTH_LOOP_TRAFFIC_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    true,
+    'catmullrom',
+    0.45
+  );
+
+  const addCurvedRouteCar = (
+    curve: THREE.CatmullRomCurve3,
+    tStart: number,
+    colorHex: number,
+    label: string,
+    speed: number,
+    phase: number,
+    driverOpts: { style: 'girl' | 'boy'; shirtHex: number; hairHex: number; hairStyle?: 'bob' | 'spiky' | 'ponytail' | 'short' },
+    isSports = false
+  ) => {
+    const pt = curve.getPointAt(tStart);
+    const tan = curve.getTangentAt(tStart);
+    const yaw = Math.atan2(tan.x, tan.z);
+    addStreetCar(colorHex, label, true, pt.z, 1, speed, pt.x, phase, driverOpts, undefined, isSports);
+    const added = vehicles[vehicles.length - 1];
+    added.yaw = yaw;
+    added.group.rotation.y = yaw;
+    added.curveRoute = {
+      curve,
+      t: tStart,
+      len: curve.getLength(),
+      dir: 1,
+    };
+  };
+
+  addCurvedRouteCar(
+    westCurve,
+    0.16,
+    0x6366f1,
+    'Pokhara Cruiser',
+    7.2,
+    1.1,
+    { style: 'girl', shirtHex: 0xfde047, hairHex: 0x3b2113, hairStyle: 'ponytail' }
+  );
+  addCurvedRouteCar(
+    westCurve,
+    0.62,
+    0xf97316,
+    'Lalitpur Taxi',
+    6.8,
+    2.7,
+    { style: 'boy', shirtHex: 0xf8fafc, hairHex: 0x29180d, hairStyle: 'short' }
+  );
+  addCurvedRouteCar(
+    eastCurve,
+    0.22,
+    0x0ea5e9,
+    'Birat Metro GT',
+    8.4,
+    0.6,
+    { style: 'boy', shirtHex: 0x22c55e, hairHex: 0x1e293b, hairStyle: 'spiky' },
+    true
+  );
+  addCurvedRouteCar(
+    eastCurve,
+    0.68,
+    0xf59e0b,
+    'Surya Nagar Sedan',
+    7.4,
+    3.5,
+    { style: 'girl', shirtHex: 0xec4899, hairHex: 0x452818, hairStyle: 'bob' }
+  );
+  addCurvedRouteCar(
+    southCurve,
+    0.26,
+    0x8b5cf6,
+    'Surya Valley Coupe',
+    7.1,
+    4.2,
+    { style: 'boy', shirtHex: 0x38bdf8, hairHex: 0x311d11, hairStyle: 'short' }
+  );
+
+  const cityBike = createMotorbikeRig(0x16a34a, 0x1e293b, 0xf8fafc, 0x29180d);
+  cityBike.id = nextVehicleId++;
+  cityBike.label = 'Mountain Touring Bike';
+  const cbPt = southCurve.getPointAt(0.74);
+  const cbTan = southCurve.getTangentAt(0.74);
+  cityBike.x = cbPt.x;
+  cityBike.z = cbPt.z;
+  cityBike.laneZ = cbPt.z;
+  cityBike.yaw = Math.atan2(cbTan.x, cbTan.z);
+  cityBike.dir = 1;
+  cityBike.baseSpeed = 8.0;
+  cityBike.speed = 8.0;
+  cityBike.aggressivePhase = 1.8;
+  cityBike.curveRoute = { curve: southCurve, t: 0.74, len: southCurve.getLength(), dir: 1 };
+  cityBike.group.position.set(cityBike.x, 0, cityBike.z);
+  cityBike.group.rotation.y = cityBike.yaw;
+  root.add(cityBike.group);
+  vehicles.push(cityBike);
+
+  // Cute Pixar-Chibi Pedestrians strolling sidewalks + City Plazas!
+  const addCityPedestrian = (
+    id: number,
+    style: 'girl' | 'boy',
+    topHex: number,
+    bottomHex: number,
+    hairHex: number,
+    shoeHex: number,
+    hasBackpack: boolean,
+    startX: number,
+    startZ: number,
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    dir: 1 | -1,
+    speed: number,
+    phaseOffset: number
+  ) => {
+    const ped = createStreetPedestrianRig(
+      id,
+      style,
+      topHex,
+      bottomHex,
+      hairHex,
+      shoeHex,
+      hasBackpack,
+      startZ,
+      dir,
+      speed,
+      startX,
+      phaseOffset,
+      false
+    );
+    ped.patrolBounds = { minX, maxX, minZ, maxZ };
+    return ped;
+  };
+
   const pedestrians: StreetPedestrianRig[] = [
     createStreetPedestrianRig(1, 'girl', 0xfb7185, 0x38bdf8, 0x4a2a19, 0xef4444, true, 10.42, 1, 1.48, -24, 0),
     createStreetPedestrianRig(2, 'boy', 0x0ea5e9, 0x475569, 0x5c3721, 0xf97316, false, 10.82, -1, 1.42, 16, 1.7),
     createStreetPedestrianRig(3, 'girl', 0xc084fc, 0xfde047, 0x3b2113, 0xec4899, true, 17.0, 1, 1.55, -8, 3.1),
     createStreetPedestrianRig(4, 'boy', 0x22c55e, 0x1d4ed8, 0x452818, 0xef4444, false, 17.38, -1, 1.45, 25, 4.5),
     createStreetPedestrianRig(5, 'girl', 0xf59e0b, 0xec4899, 0x311d11, 0xf43f5e, true, 10.52, 1, 1.36, 4, 2.2),
-    createStreetPedestrianRig(6, 'boy', 0xf97316, 0x2563eb, 0x29180d, 0xfbbf24, false, 10.55, 1, 1.32, 0.0, 0.8, true),
+    createStreetPedestrianRig(6, 'boy', 0xf97316, 0x2563eb, 0x29180d, 0xfbbf24, false, 10.55, 1, 1.38, -14, 0.8),
     createStreetPedestrianRig(7, 'girl', 0x14b8a6, 0xf472b6, 0x3f2414, 0xffffff, false, 10.65, -1, 1.38, -46, 2.7),
     createStreetPedestrianRig(8, 'boy', 0xf43f5e, 0x334155, 0x4a2a19, 0x38bdf8, true, 17.15, 1, 1.44, 56, 3.9),
+    // Lalitpur Heritage Plaza walkers
+    addCityPedestrian(9, 'girl', 0xf97316, 0x7c2d12, 0x311d11, 0xfde047, true, -134, 74.5, -148, -102, 72.5, 76.5, 1, 1.35, 0.5),
+    addCityPedestrian(10, 'boy', 0x0284c7, 0x1e293b, 0x452818, 0xf8fafc, false, -116, 52.5, -144, -106, 51.0, 54.5, -1, 1.4, 2.1),
+    // Pokhara Lakeside Promenade walkers
+    addCityPedestrian(11, 'girl', 0xec4899, 0x0f766e, 0x3b2113, 0xffffff, true, -162, -18.0, -176, -138, -20.5, -15.5, 1, 1.42, 1.2),
+    addCityPedestrian(12, 'boy', 0x10b981, 0x334155, 0x29180d, 0xf97316, false, -154, 16.5, -174, -146, 15.0, 18.2, -1, 1.32, 3.4),
+    // Surya Nagar City walkers
+    addCityPedestrian(13, 'girl', 0x6366f1, 0xf472b6, 0x4a2a19, 0xef4444, true, 88, 74.5, 72, 114, 72.5, 76.5, 1, 1.45, 2.6),
+    // Birat Metro Downtown walkers
+    addCityPedestrian(14, 'boy', 0xeab308, 0x0f172a, 0x3f2414, 0x38bdf8, true, 266, -8.5, 254, 282, -10.5, -6.5, 1, 1.46, 1.9),
   ];
   pedestrians.forEach((ped) => root.add(ped.root));
 
@@ -2454,7 +2644,11 @@ export interface OutdoorUpdateContext {
   ) => void;
   onVehicleRecovered?: (v: StreetVehicleRig) => void;
   onFireCrackleNearby?: (intensity: number) => void;
+  onBirdChirp?: (species: BirdSpecies, playerDist: number) => void;
 }
+
+const _curvePtTmp = new THREE.Vector3();
+const _curveTanTmp = new THREE.Vector3();
 
 export function updateOutdoorWorld(
   rig: OutdoorWorldRig,
@@ -2463,12 +2657,12 @@ export function updateOutdoorWorld(
   isNightOrDusk: boolean,
   context?: OutdoorUpdateContext
 ) {
-  const streetBound = 132;
+  const streetBound = 240;
   const loopLen = streetBound * 2;
-  const pedBound = 96;
+  const pedBound = 165;
   const umeshCar = context?.umeshCar;
 
-  // 1. Animate Cars, Motorbikes & Scooters with realistic same-lane accidents, bounces & player vehicle collisions
+  // 1. Animate Cars, Motorbikes & Scooters with realistic same-lane & curved-circuit traffic + player collisions
   for (let i = 0; i < rig.vehicles.length; i++) {
     const v = rig.vehicles[i];
     if (v.crashCooldown > 0) v.crashCooldown = Math.max(0, v.crashCooldown - delta);
@@ -2478,8 +2672,8 @@ export function updateOutdoorWorld(
     if (v.explodedTimer > 0) {
       v.explodedTimer = Math.max(0, v.explodedTimer - delta);
       v.speed = THREE.MathUtils.damp(v.speed, 0, 8, delta);
-      v.x = THREE.MathUtils.clamp(v.x + v.vx * delta, -streetBound, streetBound);
-      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, -56, 54);
+      v.x = THREE.MathUtils.clamp(v.x + v.vx * delta, -225, 312);
+      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, -130, 125);
       v.vx *= Math.exp(-5.0 * delta);
       v.vz *= Math.exp(-5.0 * delta);
       v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 2.2, delta);
@@ -2689,7 +2883,9 @@ export function updateOutdoorWorld(
           const nz = dz / dist;
           const push = Math.min(0.45, Math.max(0.06, minReach - Math.abs(dx)) * 0.35);
           other.x += nx * push;
-          other.z = THREE.MathUtils.clamp(other.z + nz * push * 0.7, 10.6, 17.0);
+          other.z = other.curveRoute
+            ? THREE.MathUtils.clamp(other.z + nz * push * 0.7, -125, 120)
+            : THREE.MathUtils.clamp(other.z + nz * push * 0.7, 10.6, 17.0);
           v.x -= nx * push * 0.4;
           v.z -= nz * push * 0.4;
 
@@ -2747,8 +2943,8 @@ export function updateOutdoorWorld(
       if (v.crashTimer > 0) {
         v.crashTimer = Math.max(0, v.crashTimer - delta);
       }
-      v.x = THREE.MathUtils.clamp(v.x + v.vx * delta, -streetBound, streetBound);
-      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, -56, 54);
+      v.x = THREE.MathUtils.clamp(v.x + v.vx * delta, -225, 312);
+      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, -130, 125);
       v.vx *= Math.exp(-5.5 * delta);
       v.vz *= Math.exp(-5.5 * delta);
       v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 5, delta);
@@ -2762,9 +2958,14 @@ export function updateOutdoorWorld(
     if (v.crashTimer > 0) {
       v.crashTimer = Math.max(0, v.crashTimer - delta);
       v.x += v.vx * delta;
-      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, 11.1, 16.6);
-      if (v.x > streetBound) v.x -= loopLen;
-      if (v.x < -streetBound) v.x += loopLen;
+      if (v.curveRoute) {
+        v.x = THREE.MathUtils.clamp(v.x, -225, 312);
+        v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, -130, 125);
+      } else {
+        v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, 11.1, 16.6);
+        if (v.x > streetBound) v.x -= loopLen;
+        if (v.x < -streetBound) v.x += loopLen;
+      }
       v.vx *= Math.exp(-5.2 * delta);
       v.vz *= Math.exp(-5.2 * delta);
       v.speed = THREE.MathUtils.damp(v.speed, 0, 8, delta);
@@ -2777,16 +2978,124 @@ export function updateOutdoorWorld(
       continue;
     }
 
-    // Normal NPC Lane Driving + Same-Lane Rear-End Accidents!
-    v.z = THREE.MathUtils.damp(v.z, v.laneZ, 2.8, delta);
-    const laneYaw = v.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
-    let yDiff = laneYaw - v.yaw;
-    while (yDiff > Math.PI) yDiff -= Math.PI * 2;
-    while (yDiff < -Math.PI) yDiff += Math.PI * 2;
-    v.yaw += yDiff * Math.min(1, delta * 4);
-    v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 6, delta);
-    v.crashPitch = THREE.MathUtils.damp(v.crashPitch, 0, 6, delta);
+    // Curved-Circuit AI Vehicles (flowing through Lalitpur, Pokhara, Surya Nagar, North Switchback, South Loop & Birat Metro)
+    if (v.curveRoute) {
+      const cr = v.curveRoute;
+      cr.curve.getPointAt(cr.t, _curvePtTmp);
+      cr.curve.getTangentAt(cr.t, _curveTanTmp);
+      const fwdX = _curveTanTmp.x * cr.dir;
+      const fwdZ = _curveTanTmp.z * cr.dir;
 
+      let minGap = Infinity;
+      let aheadSpeed = v.baseSpeed;
+      for (let j = 0; j < rig.vehicles.length; j++) {
+        if (i === j) continue;
+        const other = rig.vehicles[j];
+        if (other.curveRoute && other.curveRoute.curve === cr.curve) {
+          const dt = cr.dir === 1 ? (other.curveRoute.t - cr.t + 1) % 1 : (cr.t - other.curveRoute.t + 1) % 1;
+          const arcDist = dt * cr.len - (v.length * 0.5 + other.length * 0.5);
+          if (arcDist >= -0.8 && arcDist < minGap) {
+            minGap = arcDist;
+            aheadSpeed = other.hijacked || other.parkedByPlayer || other.explodedTimer > 0 ? 0 : other.speed;
+          }
+        } else {
+          const odx = other.x - v.x;
+          const odz = other.z - v.z;
+          const along = odx * fwdX + odz * fwdZ;
+          const side = Math.abs(odx * fwdZ - odz * fwdX);
+          if (along > 0 && along < 12 && side < 2.2) {
+            const gap = Math.max(0, along - (v.length * 0.5 + other.length * 0.5));
+            if (gap < minGap) {
+              minGap = gap;
+              aheadSpeed = 0;
+            }
+          }
+        }
+      }
+
+      if (umeshCar?.active) {
+        const udx = umeshCar.x - v.x;
+        const udz = umeshCar.z - v.z;
+        const along = udx * fwdX + udz * fwdZ;
+        const side = Math.abs(udx * fwdZ - udz * fwdX);
+        if (along > 0 && along < 11.5 && side < 2.1) {
+          const uGap = Math.max(0, along - (v.length * 0.5 + 2.2));
+          if (uGap < minGap) {
+            minGap = uGap;
+            aheadSpeed = 0;
+          }
+        }
+      }
+
+      const surgeOsc = Math.sin(elapsed * 0.25 + v.aggressivePhase);
+      const cruiseSpeed = v.baseSpeed * (0.94 + surgeOsc * 0.06);
+      let targetSpeed = cruiseSpeed;
+      if (minGap <= 3.2) targetSpeed = 0;
+      else if (minGap < 11.2) {
+        const ratio = (minGap - 3.2) / 8.0;
+        targetSpeed = Math.min(cruiseSpeed, THREE.MathUtils.lerp(0, aheadSpeed * 0.94 + (minGap - 3.2) * 0.72, ratio));
+      }
+
+      v.speed = THREE.MathUtils.damp(v.speed, targetSpeed, targetSpeed < v.speed ? 8.5 : 4.2, delta);
+      let moveStep = v.speed * delta;
+      if (minGap <= 2.65) moveStep = 0;
+      else if (moveStep > minGap - 2.45) moveStep = Math.max(0, minGap - 2.45);
+
+      cr.t = (cr.t + (moveStep / Math.max(1, cr.len)) * cr.dir + 1) % 1;
+      cr.curve.getPointAt(cr.t, _curvePtTmp);
+      cr.curve.getTangentAt(cr.t, _curveTanTmp);
+
+      v.x = _curvePtTmp.x;
+      v.z = _curvePtTmp.z;
+      const desiredYaw = Math.atan2(_curveTanTmp.x * cr.dir, _curveTanTmp.z * cr.dir);
+      let yDiff = desiredYaw - v.yaw;
+      while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+      while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+      v.yaw += yDiff * Math.min(1, delta * 9.5);
+      v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 6, delta);
+      v.crashPitch = THREE.MathUtils.damp(v.crashPitch, 0, 6, delta);
+
+      const floorY = getNepalSurfaceFloorY(v.x, v.z);
+      v.group.position.set(v.x, floorY, v.z);
+      v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
+
+      if (v.carRig) {
+        animateCarWheels(v.carRig, v.speed, delta, isNightOrDusk);
+        if (v.occupantHeads) {
+          for (let h = 0; h < v.occupantHeads.length; h++) {
+            v.occupantHeads[h].rotation.y = Math.sin(elapsed * 1.3 + i * 1.7 + h * 2.1) * 0.1;
+          }
+        }
+      } else {
+        for (let w = 0; w < v.wheels.length; w++) {
+          v.wheels[w].rotation.x += v.speed * delta * 3.8;
+        }
+        v.headlightMat.emissiveIntensity = isNightOrDusk ? 2.1 : 0.85;
+      }
+
+      if (!context?.isDriving && context?.playerPos && v.speed > 2.2 && v.crashCooldown <= 0) {
+        const cosY = Math.cos(v.yaw);
+        const sinY = Math.sin(v.yaw);
+        const rx = context.playerPos.x - v.x;
+        const rz = context.playerPos.z - v.z;
+        const localLat = rx * cosY - rz * sinY;
+        const localFwd = rx * sinY + rz * cosY;
+        if (Math.abs(localFwd) < v.length * 0.48 + 0.32 && Math.abs(localLat) < v.width * 0.5 + 0.34) {
+          const side = localLat >= 0 ? 1 : -1;
+          const kx = cosY * side * 4.2 + sinY * 1.1;
+          const kz = -sinY * side * 4.2 + cosY * 1.1;
+          v.crashTimer = 1.6;
+          v.crashCooldown = 3.2;
+          v.speed = 0;
+          rig.spawnCrashFx(context.playerPos.x, getNepalSurfaceFloorY(context.playerPos.x, context.playerPos.z) + 0.55, context.playerPos.z, 'bump');
+          context.onPlayerHitByVehicle?.(kx, kz, v.kind);
+        }
+      }
+      continue;
+    }
+
+    // Managed Straight-Highway AI Traffic Flow: safe lateral spacing, parked-car bypass, & zero unprovoked AI-vs-AI rear-end crashes
+    let targetLaneZ = v.laneZ;
     let minGap = Infinity;
     let aheadSpeed = v.baseSpeed;
     let aheadVehicle: StreetVehicleRig | null = null;
@@ -2794,7 +3103,10 @@ export function updateOutdoorWorld(
     for (let j = 0; j < rig.vehicles.length; j++) {
       if (i === j) continue;
       const other = rig.vehicles[j];
-      if (Math.abs(other.z - v.z) > 1.25) continue;
+      if (other.curveRoute && !other.hijacked && !other.parkedByPlayer) continue;
+      const lateralDist = Math.abs(other.z - v.z);
+      const safeCorridor = (v.width + other.width) * 0.5 + 0.35;
+      if (lateralDist > safeCorridor) continue;
 
       const centerDist =
         v.dir === 1
@@ -2811,11 +3123,29 @@ export function updateOutdoorWorld(
       }
     }
 
-    // Check actual same-lane vehicle collision & trigger accident!
-    if (aheadVehicle && minGap <= 0.3) {
+    // Gently steer around a vehicle parked in the middle of the lane if adjacent space is clear
+    if (aheadVehicle && aheadVehicle.parkedByPlayer && minGap < 9.5) {
+      const bypassOffset = v.dir === -1 ? -0.95 : 0.95;
+      targetLaneZ = THREE.MathUtils.clamp(v.laneZ + bypassOffset, 11.35, 16.25);
+    }
+
+    v.z = THREE.MathUtils.damp(v.z, targetLaneZ, 3.4, delta);
+    const laneYaw = v.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+    let yDiff = laneYaw - v.yaw;
+    while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+    while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+    v.yaw += yDiff * Math.min(1, delta * 4.5);
+    v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 6, delta);
+    v.crashPitch = THREE.MathUtils.damp(v.crashPitch, 0, 6, delta);
+
+    // Only register collision if player-driven or skidding out of control (never AI-on-AI self-ramming)
+    if (aheadVehicle && minGap <= 0.25) {
+      const playerOrSkiddingInvolved =
+        aheadVehicle.hijacked || Math.abs(v.vx) > 0.8 || Math.abs(aheadVehicle.vx) > 0.8;
       const canCollide =
+        playerOrSkiddingInvolved &&
         (v.crashCooldown <= 0 || aheadVehicle.crashCooldown <= 0) &&
-        (v.speed > 2.4 || aheadVehicle.parkedByPlayer || aheadVehicle.hijacked);
+        (v.speed > 2.4 || aheadVehicle.hijacked);
       if (canCollide) {
         const crashSpeed = Math.max(Math.abs(v.speed), 3.6);
         v.crashTimer = 2.6;
@@ -2863,14 +3193,14 @@ export function updateOutdoorWorld(
       }
     }
 
-    // Yield politely for pedestrians crossing the zebra crossing!
+    // Yield politely for pedestrians actively using the zebra crossing
     for (let pi = 0; pi < rig.pedestrians.length; pi++) {
       const ped = rig.pedestrians[pi];
       if (ped.fallTimer > 0) continue;
-      if (ped.z > 11.15 && ped.z < 16.45 && Math.abs(ped.z - v.z) < 1.65) {
+      if (ped.z > 11.15 && ped.z < 16.45 && Math.abs(ped.z - v.z) < 1.85) {
         const forwardDist = v.dir === 1 ? ped.x - v.x : v.x - ped.x;
-        if (forwardDist > 0.3 && forwardDist < 9.5) {
-          const pGap = Math.max(0, forwardDist - (v.length * 0.5 + 1.4));
+        if (forwardDist > 0.3 && forwardDist < 10.2) {
+          const pGap = Math.max(0, forwardDist - (v.length * 0.5 + 1.5));
           if (pGap < minGap) {
             minGap = pGap;
             aheadSpeed = 0;
@@ -2880,38 +3210,27 @@ export function updateOutdoorWorld(
       }
     }
 
-    // Natural traffic flow: keep safe distance most of the time; only occasional late braking when a faster vehicle catches up or approaches a parked vehicle
-    const surgeOsc = Math.sin(elapsed * 0.32 + v.aggressivePhase);
-    const fasterThanAhead =
-      aheadVehicle !== null &&
-      (aheadVehicle.parkedByPlayer || v.baseSpeed > aheadVehicle.baseSpeed + 0.7);
-    const tailgating =
-      aheadVehicle !== null &&
-      fasterThanAhead &&
-      v.crashCooldown <= 0 &&
-      (aheadVehicle.parkedByPlayer ? surgeOsc > 0.35 : surgeOsc > 0.91);
-    const cruiseSpeed = v.baseSpeed * (0.94 + surgeOsc * 0.12);
+    // Smooth adaptive cruise control with clean safe following gap (>= 3.1m)
+    const surgeOsc = Math.sin(elapsed * 0.28 + v.aggressivePhase);
+    const cruiseSpeed = v.baseSpeed * (0.95 + surgeOsc * 0.06);
+    const safeStopGap = 3.1;
+    const brakeHorizon = 11.2;
 
     let targetSpeed = cruiseSpeed;
-    if (tailgating) {
-      // Distracted/late braking when overtaking too fast or when a car is left parked on the lane
-      targetSpeed = minGap < 0.2 ? 0 : cruiseSpeed * 1.06;
-    } else if (minGap <= 2.35) {
+    if (minGap <= safeStopGap) {
       targetSpeed = 0;
-    } else if (minGap < 8.8) {
-      const ratio = (minGap - 2.35) / (8.8 - 2.35);
-      const cruiseCap = Math.max(0, aheadSpeed * 0.96 + (minGap - 2.35) * 0.95);
+    } else if (minGap < brakeHorizon) {
+      const ratio = (minGap - safeStopGap) / (brakeHorizon - safeStopGap);
+      const cruiseCap = Math.max(0, aheadSpeed * 0.94 + (minGap - safeStopGap) * 0.72);
       targetSpeed = Math.min(cruiseSpeed, THREE.MathUtils.lerp(0, cruiseCap, ratio));
     }
 
-    v.speed = THREE.MathUtils.damp(v.speed, targetSpeed, tailgating ? 3.2 : 6.4, delta);
+    v.speed = THREE.MathUtils.damp(v.speed, targetSpeed, targetSpeed < v.speed ? 8.5 : 4.2, delta);
     let moveStep = v.speed * delta;
-    if (!tailgating) {
-      if (minGap <= 2.15) {
-        moveStep = 0;
-      } else if (moveStep > minGap - 1.95) {
-        moveStep = Math.max(0, minGap - 1.95);
-      }
+    if (minGap <= 2.65) {
+      moveStep = 0;
+    } else if (moveStep > minGap - 2.45) {
+      moveStep = Math.max(0, minGap - 2.45);
     }
 
     v.x += v.dir * moveStep;
@@ -3031,10 +3350,15 @@ export function updateOutdoorWorld(
       }
     }
 
+    const pMinX = p.patrolBounds ? p.patrolBounds.minX : -pedBound;
+    const pMaxX = p.patrolBounds ? p.patrolBounds.maxX : pedBound;
+    const pMinZ = p.patrolBounds ? p.patrolBounds.minZ : 10.1;
+    const pMaxZ = p.patrolBounds ? p.patrolBounds.maxZ : 18.2;
+
     if (p.fallTimer > 0) {
       p.fallTimer = Math.max(0, p.fallTimer - delta);
-      p.x = THREE.MathUtils.clamp(p.x + p.vx * delta, -pedBound, pedBound);
-      p.z = THREE.MathUtils.clamp(p.z + p.vz * delta, 10.1, 18.2);
+      p.x = THREE.MathUtils.clamp(p.x + p.vx * delta, pMinX, pMaxX);
+      p.z = THREE.MathUtils.clamp(p.z + p.vz * delta, pMinZ, pMaxZ);
       p.vx *= Math.exp(-5.0 * delta);
       p.vz *= Math.exp(-5.0 * delta);
 
@@ -3060,8 +3384,8 @@ export function updateOutdoorWorld(
     }
 
     // Normal Walking + Natural Sidewalk Avoidance (people step aside politely instead of falling blindly!)
-    p.x = THREE.MathUtils.clamp(p.x + p.vx * delta, -pedBound, pedBound);
-    p.z = THREE.MathUtils.clamp(p.z + p.vz * delta, 10.1, 18.2);
+    p.x = THREE.MathUtils.clamp(p.x + p.vx * delta, pMinX, pMaxX);
+    p.z = THREE.MathUtils.clamp(p.z + p.vz * delta, pMinZ, pMaxZ);
     p.vx *= Math.exp(-6.0 * delta);
     p.vz *= Math.exp(-6.0 * delta);
     p.root.rotation.x = THREE.MathUtils.damp(p.root.rotation.x, 0, 9, delta);
@@ -3069,17 +3393,32 @@ export function updateOutdoorWorld(
 
     let avoidOffsetZ = 0;
     let waitAtCurb = false;
+    if ((p.crosswalkCooldown ?? 0) > 0) {
+      p.crosswalkCooldown = Math.max(0, (p.crosswalkCooldown ?? 0) - delta);
+    }
 
-    if (p.crosswalk) {
-      // Look both ways at the curb before stepping onto the zebra crossing!
-      const atNorthCurb = p.dir === 1 && p.z >= 10.5 && p.z <= 11.15;
-      const atSouthCurb = p.dir === -1 && p.z <= 17.25 && p.z >= 16.55;
+    if (p.patrolBounds) {
+      p.x += p.dir * p.speed * delta;
+      if (p.dir === 1 && p.x >= pMaxX) {
+        p.x = pMaxX;
+        p.dir = -1;
+      } else if (p.dir === -1 && p.x <= pMinX) {
+        p.x = pMinX;
+        p.dir = 1;
+      }
+      p.z = THREE.MathUtils.damp(p.z, p.laneZ, 4.5, delta);
+      p.yaw = p.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+    } else if (p.crosswalk) {
+      // Look both ways at the curb before stepping onto the zebra crossing, then cross ONCE to opposite sidewalk
+      const crossingDir: 1 | -1 = (p.targetLaneZ ?? 17.15) > 13.8 ? 1 : -1;
+      const atNorthCurb = crossingDir === 1 && p.z >= 10.45 && p.z <= 11.25;
+      const atSouthCurb = crossingDir === -1 && p.z <= 17.25 && p.z >= 16.45;
       if (atNorthCurb || atSouthCurb) {
         for (let vi = 0; vi < rig.vehicles.length; vi++) {
           const v = rig.vehicles[vi];
-          if (Math.abs(v.speed) < 0.8) continue;
+          if (Math.abs(v.speed) < 0.5) continue;
           const approaching = v.dir === 1 ? p.x - v.x : v.x - p.x;
-          if (approaching > -1.2 && approaching < 9.5) {
+          if (approaching > -1.5 && approaching < 11.5) {
             waitAtCurb = true;
             break;
           }
@@ -3087,34 +3426,52 @@ export function updateOutdoorWorld(
       }
 
       if (!waitAtCurb) {
-        p.z += p.dir * p.speed * delta;
-        if (p.z > 17.2) {
-          p.z = 17.2;
-          p.dir = -1;
-        } else if (p.z < 10.55) {
-          p.z = 10.55;
-          p.dir = 1;
+        p.z += crossingDir * p.speed * delta;
+        const destZ = p.targetLaneZ ?? (crossingDir === 1 ? 17.15 : 10.55);
+        if ((crossingDir === 1 && p.z >= destZ) || (crossingDir === -1 && p.z <= destZ)) {
+          p.z = destZ;
+          p.laneZ = destZ;
+          p.crosswalk = false;
+          p.crosswalkCooldown = 52 + p.id * 9;
+          p.dir = p.id % 2 === 0 ? 1 : -1;
         }
       }
-      p.x = THREE.MathUtils.damp(p.x, 0.0, 3.5, delta);
-      p.yaw = p.dir === 1 ? 0 : Math.PI;
+      p.x = THREE.MathUtils.damp(p.x, 0.0, 4.0, delta);
+      p.yaw = p.crosswalk ? (crossingDir === 1 ? 0 : Math.PI) : p.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
     } else {
-      // Step gently aside when approaching another pedestrian or Purnima on the sidewalk
-      for (let j = 0; j < rig.pedestrians.length; j++) {
-        if (i === j) continue;
-        const pj = rig.pedestrians[j];
-        if (pj.crosswalk || pj.fallTimer > 0) continue;
-        const ahead = p.dir === 1 ? pj.x - p.x : p.x - pj.x;
-        if (ahead > 0 && ahead < 2.3 && Math.abs(pj.z - p.z) < 0.55) {
-          avoidOffsetZ = p.laneZ < 13 ? (i % 2 === 0 ? -0.36 : 0.36) : i % 2 === 0 ? -0.34 : 0.34;
-          break;
+      // Optionally initiate a one-way zebra crossing only when passing x=0 with cooldown elapsed and crossing clear
+      if (Math.abs(p.x) < 0.42 && (p.crosswalkCooldown ?? 0) <= 0) {
+        let someoneCrossing = false;
+        for (let k = 0; k < rig.pedestrians.length; k++) {
+          if (rig.pedestrians[k].crosswalk) {
+            someoneCrossing = true;
+            break;
+          }
+        }
+        if (!someoneCrossing) {
+          p.crosswalk = true;
+          p.targetLaneZ = p.laneZ < 13.8 ? 17.12 : 10.58;
         }
       }
-      p.x += p.dir * p.speed * delta;
-      if (p.dir === 1 && p.x > pedBound) p.x = -pedBound;
-      if (p.dir === -1 && p.x < -pedBound) p.x = pedBound;
-      p.z = THREE.MathUtils.damp(p.z, p.laneZ + avoidOffsetZ, 4.5, delta);
-      p.yaw = p.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+
+      if (!p.crosswalk) {
+        // Step gently aside when approaching another pedestrian on the sidewalk
+        for (let j = 0; j < rig.pedestrians.length; j++) {
+          if (i === j) continue;
+          const pj = rig.pedestrians[j];
+          if (pj.crosswalk || pj.fallTimer > 0) continue;
+          const ahead = p.dir === 1 ? pj.x - p.x : p.x - pj.x;
+          if (ahead > 0 && ahead < 2.3 && Math.abs(pj.z - p.z) < 0.55) {
+            avoidOffsetZ = p.laneZ < 13 ? (i % 2 === 0 ? -0.36 : 0.36) : i % 2 === 0 ? -0.34 : 0.34;
+            break;
+          }
+        }
+        p.x += p.dir * p.speed * delta;
+        if (p.dir === 1 && p.x > pedBound) p.x = -pedBound;
+        if (p.dir === -1 && p.x < -pedBound) p.x = pedBound;
+        p.z = THREE.MathUtils.damp(p.z, p.laneZ + avoidOffsetZ, 4.5, delta);
+        p.yaw = p.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+      }
     }
 
     p.root.position.x = p.x;
@@ -3273,6 +3630,7 @@ export function updateOutdoorWorld(
           bd.root.position.z - birdPlayerZ,
           bd.root.position.x - birdPlayerX
         );
+        context?.onBirdChirp?.(bd.species, pDist);
       } else if (bd.fleeTimer <= 0) {
         bd.flightCooldown -= delta;
         if (bd.flightCooldown <= 0) {
@@ -3280,6 +3638,9 @@ export function updateOutdoorWorld(
           bd.fleeTimer = 3.0;
           bd.flightCooldown = 11 + (i % 5) * 2.8;
           bd.fleeAngle = bd.walkPhase * 1.4 + bd.phase;
+          if (pDist < 22) {
+            context?.onBirdChirp?.(bd.species, pDist);
+          }
         }
       }
 
@@ -3375,7 +3736,7 @@ export function updateOutdoorWorld(
 
   if (pol.wantedTimer > 0) {
     const distToPlayer = Math.hypot(pX - pol.x, pZ - pol.z);
-    const farOrFlying = pY > 5.5 || distToPlayer > 56;
+    const farOrFlying = pY > 5.5 || distToPlayer > 72;
     pol.wantedTimer = Math.max(0, pol.wantedTimer - delta * (farOrFlying ? 2.0 : 1.0));
 
     // Strobe Red/Blue Police Lightbar & Grille Wig-Wag LEDs alternating rapidly
@@ -3392,14 +3753,24 @@ export function updateOutdoorWorld(
     let aimX = insideHouse ? 0 : pX;
     let aimZ = insideHouse ? 10.6 : pZ;
 
-    // Route neatly across the Khola River highway bridge (x=42, z=13.8) when crossing banks
+    // Route neatly across nearest Khola River highway bridge (z=-36, z=13.8, or z=56) when crossing banks
     const polEastOfRiver = pol.x > riverMidX + 2.5;
     const aimEastOfRiver = aimX > riverMidX + 2.5;
     const polWestOfRiver = pol.x < riverMidX - 2.5;
     const aimWestOfRiver = aimX < riverMidX - 2.5;
     if ((polEastOfRiver && aimWestOfRiver) || (polWestOfRiver && aimEastOfRiver)) {
+      const bridgeZs = [-36.0, 13.8, 56.0];
+      let bestZ = 13.8;
+      let bestDist = Infinity;
+      for (const bz of bridgeZs) {
+        const d = Math.abs(pol.z - bz) + Math.abs(aimZ - bz) * 0.5;
+        if (d < bestDist) {
+          bestDist = d;
+          bestZ = bz;
+        }
+      }
       aimX = riverMidX;
-      aimZ = 13.8;
+      aimZ = bestZ;
     }
 
     const dx = aimX - pol.x;
@@ -3419,8 +3790,8 @@ export function updateOutdoorWorld(
     }
     pol.driverHead.rotation.y = THREE.MathUtils.clamp(diffYaw * 0.45, -0.35, 0.35);
 
-    const nextPX = THREE.MathUtils.clamp(pol.x + Math.sin(pol.yaw) * pol.speed * delta, -96, 152);
-    const nextPZ = THREE.MathUtils.clamp(pol.z + Math.cos(pol.yaw) * pol.speed * delta, -20, 40);
+    const nextPX = THREE.MathUtils.clamp(pol.x + Math.sin(pol.yaw) * pol.speed * delta, -220, 308);
+    const nextPZ = THREE.MathUtils.clamp(pol.z + Math.cos(pol.yaw) * pol.speed * delta, -125, 120);
     // Keep police cruiser from driving straight inside house/shop/office/police station walls
     const blockedInsideHouse = Math.abs(nextPX) < 9.5 && nextPZ > -7.2 && nextPZ < 5.8;
     const blockedStation = nextPX > 65.8 && nextPX < 75.2 && nextPZ > 0.6 && nextPZ < 6.4;
@@ -3471,9 +3842,25 @@ export function updateOutdoorWorld(
       while (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
       while (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
       pol.yaw += THREE.MathUtils.clamp(diffYaw, -delta * 2.8, delta * 2.8);
-      pol.speed = THREE.MathUtils.damp(pol.speed, 6.2, 3.0, delta);
-      pol.x += Math.sin(pol.yaw) * pol.speed * delta;
-      pol.z += Math.cos(pol.yaw) * pol.speed * delta;
+
+      let trafficBlocking = false;
+      const fwdX = Math.sin(pol.yaw);
+      const fwdZ = Math.cos(pol.yaw);
+      for (let vi = 0; vi < rig.vehicles.length; vi++) {
+        const veh = rig.vehicles[vi];
+        const vx = veh.x - pol.x;
+        const vz = veh.z - pol.z;
+        const aheadDist = vx * fwdX + vz * fwdZ;
+        const sideDist = Math.abs(vx * fwdZ - vz * fwdX);
+        if (aheadDist > 0.2 && aheadDist < 5.5 && sideDist < 2.1) {
+          trafficBlocking = true;
+          break;
+        }
+      }
+
+      pol.speed = THREE.MathUtils.damp(pol.speed, trafficBlocking ? 0 : 6.2, trafficBlocking ? 7.5 : 3.0, delta);
+      pol.x += fwdX * pol.speed * delta;
+      pol.z += fwdZ * pol.speed * delta;
     } else {
       pol.speed = THREE.MathUtils.damp(pol.speed, 0, 6.0, delta);
       let diffYaw = pol.homeYaw - pol.yaw;

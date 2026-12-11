@@ -591,21 +591,21 @@ export function buildHouseWorld(
   });
 
   // 1. Expansive Ground Lawn + Road (Split around Khola River Bridge) + Walkway + Driveway
-  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(580, 420), mats.grassGround);
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(860, 620), mats.grassGround);
   lawn.rotation.x = -Math.PI / 2;
-  lawn.position.set(35, 0, 0);
+  lawn.position.set(45, 0, 0);
   lawn.receiveShadow = true;
   root.add(lawn);
 
-  const roadWest = new THREE.Mesh(new THREE.PlaneGeometry(256, 5.6), mats.roadAsphalt);
+  const roadWest = new THREE.Mesh(new THREE.PlaneGeometry(316, 5.6), mats.roadAsphalt);
   roadWest.rotation.x = -Math.PI / 2;
-  roadWest.position.set(-92.0, 0.012, 13.8);
+  roadWest.position.set(-122.0, 0.012, 13.8);
   roadWest.receiveShadow = true;
   root.add(roadWest);
 
-  const roadEast = new THREE.Mesh(new THREE.PlaneGeometry(196, 5.6), mats.roadAsphalt);
+  const roadEast = new THREE.Mesh(new THREE.PlaneGeometry(292, 5.6), mats.roadAsphalt);
   roadEast.rotation.x = -Math.PI / 2;
-  roadEast.position.set(146.5, 0.012, 13.8);
+  roadEast.position.set(194.5, 0.012, 13.8);
   roadEast.receiveShadow = true;
   root.add(roadEast);
 
@@ -3268,7 +3268,7 @@ export function buildHouseWorld(
   // Front paved sidewalk linking West Forest <-> West Village <-> House <-> Office <-> River & East Surya Jungle
   const sidewalkEastTex = mats.sidewalkPaver.map ? mats.sidewalkPaver.map.clone() : null;
   if (sidewalkEastTex) {
-    sidewalkEastTex.repeat.set(72, 1);
+    sidewalkEastTex.repeat.set(140, 1);
     sidewalkEastTex.needsUpdate = true;
   }
   const sidewalkEastMat = new THREE.MeshStandardMaterial({
@@ -3283,13 +3283,13 @@ export function buildHouseWorld(
     metalness: 0.02,
   });
 
-  const frontSidewalk = new THREE.Mesh(new THREE.BoxGeometry(186.0, 0.042, 1.35), mats.sidewalkPaver);
-  frontSidewalk.position.set(-57.0, 0.021, 10.65);
+  const frontSidewalk = new THREE.Mesh(new THREE.BoxGeometry(276.0, 0.042, 1.35), mats.sidewalkPaver);
+  frontSidewalk.position.set(-102.0, 0.021, 10.65);
   frontSidewalk.receiveShadow = true;
   root.add(frontSidewalk);
 
-  const frontSidewalkEast = new THREE.Mesh(new THREE.BoxGeometry(102.0, 0.042, 1.35), sidewalkEastMat);
-  frontSidewalkEast.position.set(100.0, 0.021, 10.65);
+  const frontSidewalkEast = new THREE.Mesh(new THREE.BoxGeometry(241.0, 0.042, 1.35), sidewalkEastMat);
+  frontSidewalkEast.position.set(169.5, 0.021, 10.65);
   frontSidewalkEast.receiveShadow = true;
   root.add(frontSidewalkEast);
 

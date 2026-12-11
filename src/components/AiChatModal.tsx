@@ -83,6 +83,50 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+async function parseApiJson<T>(resp: Response): Promise<T> {
+  const raw = await resp.text();
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error(`Empty response from server (HTTP ${resp.status}). Please try again.`);
+  }
+  try {
+    return JSON.parse(trimmed) as T;
+  } catch {
+    const looksLikeHtml = trimmed.startsWith('<');
+    throw new Error(
+      looksLikeHtml
+        ? `Voice server is busy right now (HTTP ${resp.status}). Please tap Send again.`
+        : `Invalid response from voice server (HTTP ${resp.status}). Please try again.`
+    );
+  }
+}
+
+async function postJsonWithTimeout<T>(
+  url: string,
+  payload: unknown,
+  timeoutMs = 28000
+): Promise<{ resp: Response; data: T }> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const data = await parseApiJson<T>(resp);
+    return { resp, data };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('AI voice request timed out. Please try again.');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export const AiChatModal: React.FC<AiChatModalProps> = ({
   target,
   allTargets,
@@ -213,28 +257,22 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
     setSending(true);
 
     try {
-      const resp = await fetch('/api/chat-voice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          speakerName: currentTarget.speakerName,
-          speakerRole: currentTarget.speakerRole,
-          voiceName: currentTarget.voiceName,
-          voiceStyle: currentTarget.voiceStyle,
-          message: trimmed,
-          languageHint: speechLang,
-          history: prevMessages.slice(-8).map((m) => ({ role: m.role, text: m.text })),
-          worldContext,
-        }),
-      });
-
-      const data = (await resp.json()) as {
+      const { resp, data } = await postJsonWithTimeout<{
         reply?: string;
         audioBase64?: string | null;
         mimeType?: string | null;
         ttsError?: string | null;
         error?: string;
-      };
+      }>('/api/chat-voice', {
+        speakerName: currentTarget.speakerName,
+        speakerRole: currentTarget.speakerRole,
+        voiceName: currentTarget.voiceName,
+        voiceStyle: currentTarget.voiceStyle,
+        message: trimmed,
+        languageHint: speechLang,
+        history: prevMessages.slice(-8).map((m) => ({ role: m.role, text: m.text })),
+        worldContext,
+      });
 
       if (!resp.ok || !data.reply) {
         throw new Error(data.error || `Server returned ${resp.status}`);
@@ -284,20 +322,15 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
     }
     setReplayingId(msg.id);
     try {
-      const resp = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: msg.text,
-          voiceName: target.voiceName,
-          voiceStyle: target.voiceStyle,
-        }),
-      });
-      const data = (await resp.json()) as {
+      const { resp, data } = await postJsonWithTimeout<{
         audioBase64?: string;
         mimeType?: string;
         error?: string;
-      };
+      }>('/api/tts', {
+        text: msg.text,
+        voiceName: target.voiceName,
+        voiceStyle: target.voiceStyle,
+      });
       if (!resp.ok || !data.audioBase64) {
         throw new Error(data.error || 'Voice audio unavailable.');
       }
@@ -411,16 +444,14 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
           setTranscribing(true);
           try {
             const audioBase64 = await blobToBase64(blob);
-            const resp = await fetch('/api/transcribe-voice', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                audioBase64,
-                mimeType: rawType,
-                languageHint: speechLang === 'ne-NP' ? 'Nepali' : 'English',
-              }),
+            const { resp, data } = await postJsonWithTimeout<{
+              transcript?: string;
+              error?: string;
+            }>('/api/transcribe-voice', {
+              audioBase64,
+              mimeType: rawType,
+              languageHint: speechLang === 'ne-NP' ? 'Nepali' : 'English',
             });
-            const data = (await resp.json()) as { transcript?: string; error?: string };
             if (!resp.ok) {
               throw new Error(data.error || `Transcription error (${resp.status})`);
             }

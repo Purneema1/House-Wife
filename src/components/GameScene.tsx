@@ -25,7 +25,12 @@ import {
   updateNeighborNightLights,
   worldToNeighborLocal,
 } from '../game/three/neighbors';
-import { getNepalRiverCenterX, getNepalSurfaceFloorY } from '../game/three/nepalWorld';
+import { isInPhewaLake } from '../game/three/cityWorld';
+import {
+  getNepalRiverCenterX,
+  getNepalSurfaceFloorY,
+  isInNepalRiverWater,
+} from '../game/three/nepalWorld';
 import { HelicopterRig, PlaneRig } from '../game/three/airport';
 import {
   StreetVehicleRig,
@@ -136,6 +141,8 @@ interface GameSceneProps {
   onWorldToast?: (message: string) => void;
   onUmeshDeliverSalary?: () => void;
   onPoliceFine?: (fineAmount: number) => void;
+  onLoadProgress?: (progress: number, stage: string) => void;
+  onSceneReady?: () => void;
 }
 
 const _camGoal = new THREE.Vector3();
@@ -232,6 +239,44 @@ function getSurfaceFloorY(
   return 0.0;
 }
 
+function segmentCrossesBox(
+  x1: number,
+  z1: number,
+  x2: number,
+  z2: number,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number
+): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const checks: [number, number][] = [
+    [-dx, x1 - minX],
+    [dx, maxX - x1],
+    [-dz, z1 - minZ],
+    [dz, maxZ - z1],
+  ];
+  for (let i = 0; i < checks.length; i++) {
+    const [p, q] = checks[i];
+    if (Math.abs(p) < 1e-6) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
 function computeUmeshWaypoint(
   curX: number,
   curZ: number,
@@ -241,85 +286,143 @@ function computeUmeshWaypoint(
 ) {
   const curRoom = detectRoom(curX, curZ, bounds);
   const goalRoom = detectRoom(goalX, goalZ, bounds);
+  const frontPorchZ = bounds.maxZ + 0.85;
 
-  // Route cleanly through Office glass entrance & around the executive desk without clipping!
+  // 1. Skyline Office routing (glass doorway x: 17.45..19.55 at z=6.75, desk x: 17.35..19.65 z: 4.18..5.18)
   const curOffice = isInsideOffice(curX, curZ);
   const goalOffice = isInsideOffice(goalX, goalZ);
   if (curOffice && !goalOffice) {
-    if (curZ < 4.9 && Math.abs(curX - 18.5) < 1.35) {
-      _uWay.x = 16.75;
-      _uWay.z = 4.25;
+    if (curZ < 4.35 && curX > 16.95) {
+      _uWay.x = 16.45;
+      _uWay.z = 3.75;
       return _uWay;
     }
-    if (curZ < 6.75) {
+    if (curZ < 5.55 && curX < 17.15) {
+      _uWay.x = 16.45;
+      _uWay.z = 5.75;
+      return _uWay;
+    }
+    if (curZ < 6.85) {
       _uWay.x = 18.5;
-      _uWay.z = 7.35;
+      _uWay.z = Math.abs(curX - 18.5) > 0.75 ? 5.85 : 7.55;
       return _uWay;
     }
   }
   if (!curOffice && goalOffice) {
-    if (curZ > 6.85) {
-      _uWay.x = 18.5;
-      _uWay.z = 6.25;
+    if (curZ <= 7.05 && (curX < 17.35 || curX > 19.65)) {
+      _uWay.x = curX < 18.5 ? 14.45 : 22.45;
+      _uWay.z = 7.65;
       return _uWay;
     }
-    if (goalZ < 4.1 && curZ > 4.2 && Math.abs(curX - 18.5) < 1.35) {
-      _uWay.x = 16.75;
-      _uWay.z = 4.25;
+    if (curZ > 6.85 || Math.abs(curX - 18.5) > 0.65) {
+      _uWay.x = 18.5;
+      _uWay.z = curZ > 7.35 && Math.abs(curX - 18.5) > 0.7 ? 7.55 : 5.85;
+      return _uWay;
+    }
+    if (goalZ < 4.15) {
+      _uWay.x = 16.45;
+      _uWay.z = 5.65;
       return _uWay;
     }
   }
-  if (curOffice && goalOffice && goalZ < 4.1 && curZ > 4.2 && Math.abs(curX - 18.5) < 1.35) {
-    _uWay.x = 16.75;
-    _uWay.z = 3.85;
+  if (curOffice && goalOffice && goalZ < 4.15 && curZ > 4.25) {
+    if (curX > 16.95) {
+      _uWay.x = 16.45;
+      _uWay.z = 5.55;
+      return _uWay;
+    }
+    _uWay.x = 16.45;
+    _uWay.z = 3.65;
     return _uWay;
   }
 
+  // 2. Room-to-Room & Indoor-to-Outdoor routing strictly through Doorways
   if (curRoom !== goalRoom) {
     const { bedroom, bathroom, kitchen } = HOUSE_ROOMS;
-    // Exit current enclosed room through its doorway first
+    // Exit current enclosed room through its open doorway first
     if (curRoom === 'bedroom') {
-      _uWay.x = bedroom.maxX + 0.52;
+      _uWay.x = bedroom.maxX + 0.58;
       _uWay.z = bedroom.doorZ;
       return _uWay;
     }
     if (curRoom === 'kitchen') {
       _uWay.x = kitchen.doorX;
-      _uWay.z = kitchen.maxZ + 0.52;
+      _uWay.z = kitchen.maxZ + 0.58;
       return _uWay;
     }
     if (curRoom === 'bathroom') {
-      _uWay.x = bathroom.maxX + 0.52;
+      _uWay.x = bathroom.maxX + 0.58;
       _uWay.z = bathroom.doorZ;
       return _uWay;
     }
 
-    // Crossing between yard and house always goes through Front Door (0, bounds.maxZ)
+    // Outdoor -> House: cross compound gates & route around house exterior walls to Front Door
     if (curRoom === 'outdoor' && goalRoom !== 'outdoor') {
       if (!isInsideCompound(curX, curZ)) {
-        _uWay.x = 0;
-        _uWay.z = 9.15;
+        if (curZ <= 9.95 && curX > -12.4 && curX < 11.5) {
+          _uWay.x = curX >= 0 ? 11.95 : -12.75;
+          _uWay.z = 10.85;
+          return _uWay;
+        }
+        if (curZ <= 9.95) {
+          _uWay.x = curX;
+          _uWay.z = 10.85;
+          return _uWay;
+        }
+        const gateX = curX > 4.2 ? 7.4 : 0;
+        if (Math.abs(curX - gateX) > 0.65 && curZ < 10.5) {
+          _uWay.x = gateX;
+          _uWay.z = 10.85;
+          return _uWay;
+        }
+        _uWay.x = gateX;
+        _uWay.z = 9.05;
         return _uWay;
       }
-      if (curZ > bounds.maxZ + 0.15 && Math.abs(curX) > 0.6) {
+
+      // Inside compound: if beside or behind the house walls, walk clear outside south of front wall first
+      if (curZ <= frontPorchZ - 0.15 && Math.abs(curX) > 0.52) {
+        _uWay.x = curX >= 0 ? Math.max(curX, bounds.maxX + 0.72) : Math.min(curX, bounds.minX - 0.72);
+        _uWay.z = frontPorchZ;
+        return _uWay;
+      }
+      // Route around the central garden bed when walking from Driveway/East yard to Front Door
+      if (curX > 4.4 && curZ > 6.4) {
+        _uWay.x = 5.2;
+        _uWay.z = frontPorchZ;
+        return _uWay;
+      }
+      if (curZ > bounds.maxZ + 0.18 && Math.abs(curX) > 0.45) {
         _uWay.x = 0;
-        _uWay.z = bounds.maxZ + 0.75;
+        _uWay.z = frontPorchZ;
         return _uWay;
       }
       _uWay.x = 0;
       _uWay.z = bounds.maxZ - 0.65;
       return _uWay;
     }
+
+    // House -> Outdoor: always exit through Front Door (0, bounds.maxZ)
     if (curRoom !== 'outdoor' && goalRoom === 'outdoor') {
+      if (Math.abs(curX) > 0.42 || curZ < bounds.maxZ - 0.85) {
+        _uWay.x = 0;
+        _uWay.z = bounds.maxZ - 0.55;
+        return _uWay;
+      }
       _uWay.x = 0;
-      _uWay.z = bounds.maxZ + 0.75;
+      _uWay.z = frontPorchZ;
       return _uWay;
     }
 
     // Entering an enclosed room from Living Hall via its doorway
     if (goalRoom === 'bedroom') {
-      if (Math.hypot(curX - (bedroom.maxX + 0.48), curZ - bedroom.doorZ) > 0.5) {
-        _uWay.x = bedroom.maxX + 0.48;
+      if (curX > bedroom.maxX + 0.35 && curZ < kitchen.maxZ && curX > kitchen.minX - 0.35) {
+        _uWay.x = 1.6;
+        _uWay.z = 0.2;
+        return _uWay;
+      }
+      if (Math.hypot(curX - (bedroom.maxX + 0.55), curZ - bedroom.doorZ) > 0.45) {
+        _uWay.x = bedroom.maxX + 0.55;
         _uWay.z = bedroom.doorZ;
         return _uWay;
       }
@@ -328,9 +431,14 @@ function computeUmeshWaypoint(
       return _uWay;
     }
     if (goalRoom === 'kitchen') {
-      if (Math.hypot(curX - kitchen.doorX, curZ - (kitchen.maxZ + 0.48)) > 0.5) {
+      if (curX < bathroom.maxX + 0.35) {
+        _uWay.x = -2.4;
+        _uWay.z = 0.2;
+        return _uWay;
+      }
+      if (Math.hypot(curX - kitchen.doorX, curZ - (kitchen.maxZ + 0.55)) > 0.45) {
         _uWay.x = kitchen.doorX;
-        _uWay.z = kitchen.maxZ + 0.48;
+        _uWay.z = kitchen.maxZ + 0.55;
         return _uWay;
       }
       _uWay.x = kitchen.doorX;
@@ -338,8 +446,8 @@ function computeUmeshWaypoint(
       return _uWay;
     }
     if (goalRoom === 'bathroom') {
-      if (Math.hypot(curX - (bathroom.maxX + 0.48), curZ - bathroom.doorZ) > 0.5) {
-        _uWay.x = bathroom.maxX + 0.48;
+      if (Math.hypot(curX - (bathroom.maxX + 0.55), curZ - bathroom.doorZ) > 0.45) {
+        _uWay.x = bathroom.maxX + 0.55;
         _uWay.z = bathroom.doorZ;
         return _uWay;
       }
@@ -349,9 +457,281 @@ function computeUmeshWaypoint(
     }
   }
 
+  // 3. Same-room Living Hall safety: never clip interior bedroom/kitchen corners
+  if (curRoom === 'living' && goalRoom === 'living') {
+    const { bedroom, kitchen } = HOUSE_ROOMS;
+    if (
+      segmentCrossesBox(
+        curX,
+        curZ,
+        goalX,
+        goalZ,
+        kitchen.minX - 0.2,
+        kitchen.maxX + 0.2,
+        kitchen.minZ - 0.2,
+        kitchen.maxZ + 0.2
+      )
+    ) {
+      _uWay.x = Math.min(curX, kitchen.minX - 0.55);
+      _uWay.z = kitchen.maxZ + 0.55;
+      return _uWay;
+    }
+    if (
+      segmentCrossesBox(
+        curX,
+        curZ,
+        goalX,
+        goalZ,
+        bedroom.minX - 0.2,
+        bedroom.maxX + 0.2,
+        bedroom.minZ - 0.2,
+        bedroom.maxZ + 0.2
+      )
+    ) {
+      _uWay.x = bedroom.maxX + 0.55;
+      _uWay.z = Math.max(curZ, 0.25);
+      return _uWay;
+    }
+    // Route around dining table (x: 3.82..5.68, z: 1.25..2.45) when walking from north/east to dining seat
+    if (
+      curX > 3.7 &&
+      curZ < 1.35 &&
+      segmentCrossesBox(curX, curZ, goalX, goalZ, 3.8, 5.7, 1.25, 2.45)
+    ) {
+      _uWay.x = 3.35;
+      _uWay.z = 1.55;
+      return _uWay;
+    }
+  }
+
+  // 4. Outdoor-to-Outdoor routing: stay clear of compound walls, house exterior, garden bed & office walls
+  if (curRoom === 'outdoor' && goalRoom === 'outdoor') {
+    const curIn = isInsideCompound(curX, curZ);
+    const goalIn = isInsideCompound(goalX, goalZ);
+
+    if (curIn && !goalIn) {
+      const gateX = curX > 3.6 || goalX > 3.6 ? 7.4 : 0;
+      if (curZ < 9.5 && curX > 4.4 && gateX === 0) {
+        _uWay.x = 5.2;
+        _uWay.z = frontPorchZ;
+        return _uWay;
+      }
+      if (Math.abs(curX - gateX) > 0.55 || curZ < 9.35) {
+        _uWay.x = gateX;
+        _uWay.z = 9.15;
+        return _uWay;
+      }
+      _uWay.x = gateX;
+      _uWay.z = 10.85;
+      return _uWay;
+    }
+
+    if (!curIn && goalIn) {
+      if (curZ <= 9.95 && curX > -12.4 && curX < 11.5) {
+        _uWay.x = curX >= 0 ? 11.95 : -12.75;
+        _uWay.z = 10.85;
+        return _uWay;
+      }
+      if (curZ <= 9.95) {
+        _uWay.x = curX;
+        _uWay.z = 10.85;
+        return _uWay;
+      }
+      const gateX = curX > 3.6 || goalX > 3.6 ? 7.4 : 0;
+      if (Math.abs(curX - gateX) > 0.65) {
+        _uWay.x = gateX;
+        _uWay.z = 10.85;
+        return _uWay;
+      }
+      _uWay.x = gateX;
+      _uWay.z = 9.15;
+      return _uWay;
+    }
+
+    if (curIn && goalIn) {
+      // Avoid walking straight across the house footprint or garden bed (x: 1.8..4.4, z: 6.9..9.5)
+      if (
+        segmentCrossesBox(
+          curX,
+          curZ,
+          goalX,
+          goalZ,
+          bounds.minX - 0.35,
+          bounds.maxX + 0.35,
+          bounds.minZ - 0.35,
+          bounds.maxZ + 0.35
+        )
+      ) {
+        _uWay.x = curX < bounds.minX ? bounds.minX - 0.65 : curX > bounds.maxX ? bounds.maxX + 0.65 : 0;
+        _uWay.z = frontPorchZ;
+        return _uWay;
+      }
+      if (
+        segmentCrossesBox(curX, curZ, goalX, goalZ, 1.6, 4.6, 6.7, 9.6)
+      ) {
+        _uWay.x = 5.15;
+        _uWay.z = frontPorchZ;
+        return _uWay;
+      }
+    }
+
+    if (!curIn && !goalIn) {
+      // Never cut diagonally across the compound perimeter when walking outside
+      if (segmentCrossesBox(curX, curZ, goalX, goalZ, -12.3, 11.4, -7.2, 10.05)) {
+        if (curZ < 10.2) {
+          _uWay.x = curX >= 0 ? Math.max(curX, 11.95) : Math.min(curX, -12.75);
+          _uWay.z = 10.85;
+          return _uWay;
+        }
+        _uWay.x = goalX;
+        _uWay.z = 10.85;
+        return _uWay;
+      }
+      // Avoid clipping outside walls of Skyline Office
+      if (!curOffice && !goalOffice && segmentCrossesBox(curX, curZ, goalX, goalZ, 14.9, 22.1, 1.3, 7.1)) {
+        _uWay.x = curX < 18.5 ? 14.45 : 22.45;
+        _uWay.z = 7.65;
+        return _uWay;
+      }
+    }
+  }
+
   _uWay.x = goalX;
   _uWay.z = goalZ;
   return _uWay;
+}
+
+function applyUmeshWallCollisions(
+  prevX: number,
+  prevZ: number,
+  nextX: number,
+  nextZ: number,
+  bounds: HouseWorldRefs['bounds'],
+  obstacles: HouseWorldRefs['obstacles'],
+  allowFurnitureOverlap: boolean
+) {
+  let x = nextX;
+  let z = nextZ;
+  const r = 0.3;
+  const { bathroom, bedroom, kitchen } = HOUSE_ROOMS;
+  const prevRoom = detectRoom(prevX, prevZ, bounds);
+
+  if (prevRoom === 'bathroom') {
+    x = Math.max(bathroom.minX + r, x);
+    z = THREE.MathUtils.clamp(z, bathroom.minZ + r, bathroom.maxZ - r);
+    const atDoor = z >= bathroom.doorZ - bathroom.doorHalf && z <= bathroom.doorZ + bathroom.doorHalf;
+    if (!atDoor) x = Math.min(bathroom.maxX - r, x);
+    return { x, z };
+  }
+
+  if (prevRoom === 'bedroom') {
+    x = Math.max(bedroom.minX + r, x);
+    z = THREE.MathUtils.clamp(z, bedroom.minZ + r, bedroom.maxZ - r);
+    const atDoor = z >= bedroom.doorZ - bedroom.doorHalf && z <= bedroom.doorZ + bedroom.doorHalf;
+    if (!atDoor) x = Math.min(bedroom.maxX - r, x);
+    return { x, z };
+  }
+
+  if (prevRoom === 'kitchen') {
+    x = THREE.MathUtils.clamp(x, kitchen.minX + r, kitchen.maxX - r);
+    z = Math.max(kitchen.minZ + r, z);
+    const atDoor = x >= kitchen.doorX - kitchen.doorHalf && x <= kitchen.doorX + kitchen.doorHalf;
+    if (!atDoor) z = Math.min(kitchen.maxZ - r, z);
+    return { x, z };
+  }
+
+  if (prevRoom === 'living') {
+    x = THREE.MathUtils.clamp(x, bounds.minX + r, bounds.maxX - r);
+    z = Math.max(bounds.minZ + r, z);
+    const atFrontDoor = x >= -0.54 && x <= 0.54;
+    if (!atFrontDoor) z = Math.min(bounds.maxZ - r, z);
+
+    if (z > bathroom.minZ - r && z < bathroom.maxZ + r && x < bathroom.maxX + r && prevX >= bathroom.maxX) {
+      const atBathDoor = z >= bathroom.doorZ - bathroom.doorHalf && z <= bathroom.doorZ + bathroom.doorHalf;
+      if (!atBathDoor) x = Math.max(bathroom.maxX + r, x);
+    }
+    if (z < bedroom.maxZ + r && z > bedroom.minZ - r && x < bedroom.maxX + r && prevX >= bedroom.maxX) {
+      const atBedDoor = z >= bedroom.doorZ - bedroom.doorHalf && z <= bedroom.doorZ + bedroom.doorHalf;
+      if (!atBedDoor) x = Math.max(bedroom.maxX + r, x);
+    }
+    if (x > kitchen.minX - r && x < kitchen.maxX + r && z < kitchen.maxZ + r) {
+      if (prevX <= kitchen.minX && x > kitchen.minX - r) x = kitchen.minX - r;
+      else if (prevX >= kitchen.maxX && x < kitchen.maxX + r) x = kitchen.maxX + r;
+      else if (prevZ >= kitchen.maxZ && z < kitchen.maxZ + r) {
+        const atKitDoor = x >= kitchen.doorX - kitchen.doorHalf && x <= kitchen.doorX + kitchen.doorHalf;
+        if (!atKitDoor) z = kitchen.maxZ + r;
+      }
+    }
+    return { x, z };
+  }
+
+  // Outdoor: keep outside house perimeter walls EXCEPT Front Door [-0.54 .. 0.54] at z = bounds.maxZ
+  if (x > bounds.minX - r && x < bounds.maxX + r && z > bounds.minZ - r && z < bounds.maxZ + r) {
+    const atFrontDoor = x >= -0.54 && x <= 0.54 && prevZ >= bounds.maxZ - 0.1;
+    if (!atFrontDoor) {
+      if (prevZ >= bounds.maxZ) z = Math.max(bounds.maxZ + r, z);
+      else if (prevZ <= bounds.minZ) z = Math.min(bounds.minZ - r, z);
+      else if (prevX <= bounds.minX) x = Math.min(bounds.minX - r, x);
+      else if (prevX >= bounds.maxX) x = Math.max(bounds.maxX + r, x);
+    }
+  }
+
+  // Compound fence walls: only passable at Main Garden Gate [-1.05..1.05] & Driveway Gate [5.05..9.75]
+  const inCompoundX = x > -12.15 - r && x < 11.25 + r;
+  const inCompoundZ = z > -7.0 - r && z < 9.92 + r;
+  if (inCompoundX && inCompoundZ) {
+    if (prevX <= -12.15 && x > -12.15 - r) x = -12.15 - r;
+    else if (prevX >= 11.25 && x < 11.25 + r) x = 11.25 + r;
+    else if (prevZ <= -7.0 && z > -7.0 - r) z = -7.0 - r;
+    else {
+      const atGate = (x >= -1.05 && x <= 1.05) || (x >= 5.05 && x <= 9.75);
+      if (!atGate) {
+        if (prevZ <= 9.92 && z > 9.92 - r) z = 9.92 - r;
+        else if (prevZ >= 9.92 && z < 9.92 + r) z = 9.92 + r;
+      }
+    }
+  }
+  if (isInsideCompound(prevX, prevZ)) {
+    if (x < -12.15 + r) x = -12.15 + r;
+    if (x > 11.25 - r) x = 11.25 - r;
+    if (z < -7.0 + r) z = -7.0 + r;
+    const atGate = (x >= -1.05 && x <= 1.05) || (x >= 5.05 && x <= 9.75);
+    if (!atGate && z > 9.92 - r) z = 9.92 - r;
+  }
+
+  // Outdoor static obstacles (Office walls/desk, Shop walls, Neighbor houses, Garden beds)
+  if (!allowFurnitureOverlap) {
+    for (let i = 0; i < obstacles.length; i++) {
+      const ob = obstacles[i];
+      // Skip fence boxes we already handled with gate openings above
+      if (ob.minZ >= 9.7 && ob.maxZ <= 10.15 && ob.maxX - ob.minX > 8) continue;
+      if (ob.minX <= -12.3 && ob.maxX >= 11.4 && ob.minZ <= -7.1) continue;
+      const cx = THREE.MathUtils.clamp(x, ob.minX, ob.maxX);
+      const cz = THREE.MathUtils.clamp(z, ob.minZ, ob.maxZ);
+      const dx = x - cx;
+      const dz = z - cz;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < r * r) {
+        if (dSq > 1e-6) {
+          const d = Math.sqrt(dSq);
+          x += (dx / d) * (r - d);
+          z += (dz / d) * (r - d);
+        } else {
+          const dL = Math.abs(x - ob.minX);
+          const dR = Math.abs(ob.maxX - x);
+          const dT = Math.abs(z - ob.minZ);
+          const dB = Math.abs(ob.maxZ - z);
+          const m = Math.min(dL, dR, dT, dB);
+          if (m === dL) x = ob.minX - r;
+          else if (m === dR) x = ob.maxX + r;
+          else if (m === dT) z = ob.minZ - r;
+          else z = ob.maxZ + r;
+        }
+      }
+    }
+  }
+
+  return { x, z };
 }
 
 export const GameScene: React.FC<GameSceneProps> = ({
@@ -379,6 +759,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
   onWorldToast,
   onUmeshDeliverSalary,
   onPoliceFine,
+  onLoadProgress,
+  onSceneReady,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef(gameState);
@@ -419,6 +801,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
   const policeFineCallbackRef = useRef(onPoliceFine);
   policeFineCallbackRef.current = onPoliceFine;
+
+  const loadProgressCallbackRef = useRef(onLoadProgress);
+  loadProgressCallbackRef.current = onLoadProgress;
+
+  const sceneReadyCallbackRef = useRef(onSceneReady);
+  sceneReadyCallbackRef.current = onSceneReady;
   const deliveredDayRef = useRef<number>(-1);
 
   const worldKey = `${gameState.level}|${gameState.ownedItems.slice().sort().join(',')}|${gameState.dirtSpotsRemaining}`;
@@ -479,7 +867,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x5bc0f8);
-    scene.fog = new THREE.Fog(0x5bc0f8, 125, 420);
+    scene.fog = new THREE.Fog(0x5bc0f8, 185, 620);
 
     if (!isSoftwareGl) {
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -498,7 +886,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       computeFovForAspect(initAspect, Boolean(stateRef.current.settings.wideFov)),
       initAspect,
       0.1,
-      850
+      1200
     );
 
     const ambientFill = new THREE.AmbientLight(0xfff7ed, isTouchDevice ? 0.44 : 0.22);
@@ -526,9 +914,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
     rimLight.position.set(-16, 12, -18);
     scene.add(rimLight);
 
+    loadProgressCallbackRef.current?.(32, 'Preparing sky & lighting...');
     const skyAtmosphere = createSkyAtmosphere(isSoftwareGl);
     scene.add(skyAtmosphere.group);
 
+    loadProgressCallbackRef.current?.(50, 'Building dream house & city...');
     const mats = createMaterialLibrary(renderer.capabilities.getMaxAnisotropy(), isSoftwareGl);
     let worldRefs: HouseWorldRefs = buildHouseWorld(
       stateRef.current.level,
@@ -539,6 +929,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     );
     scene.add(worldRefs.root);
 
+    loadProgressCallbackRef.current?.(74, 'Getting Purnima & Umesh ready...');
     const purnima = createPurnimaRig();
     purnima.root.position.set(0, 0.14, 1.4);
     applyPurnimaOutfit(purnima, stateRef.current.equippedOutfit);
@@ -577,6 +968,18 @@ export const GameScene: React.FC<GameSceneProps> = ({
     beaconRing.visible = false;
     scene.add(beaconRing);
 
+    const swimRippleGeo = new THREE.RingGeometry(0.28, 0.42, 20);
+    swimRippleGeo.rotateX(-Math.PI / 2);
+    const swimRippleMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const swimRipple = new THREE.Mesh(swimRippleGeo, swimRippleMat);
+    swimRipple.visible = false;
+    scene.add(swimRipple);
+
     const rainCount = 450;
     const rainPositions = new Float32Array(rainCount * 3);
     for (let i = 0; i < rainCount; i++) {
@@ -596,9 +999,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
     rainPoints.visible = false;
     scene.add(rainPoints);
 
+    loadProgressCallbackRef.current?.(88, 'Finishing 3D shaders...');
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
+    loadProgressCallbackRef.current?.(95, 'Entering neighborhood...');
 
     let camYaw = 0;
     let camPitch = 0.5;
@@ -714,6 +1119,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
     };
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
+    document.addEventListener('fullscreenchange', onResize);
+    document.addEventListener('webkitfullscreenchange', onResize);
     window.visualViewport?.addEventListener('resize', onResize);
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
@@ -772,8 +1179,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
     let hornSfxCooldown = 0;
     let fallSfxCooldown = 0;
     let fireCrackleCooldown = 0;
+    let revSfxCooldown = 0;
+    let birdChirpSfxCooldown = 0;
+    let wasThrottleRevActive = false;
     let blastShakeTimer = 0;
     let blastShakeMag = 0;
+    let wasInRiver = false;
     let lastDrivingSig = '';
     let driveHudTimer = 0;
     const smoothCarPos = {
@@ -922,7 +1333,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     function resolveObstacleCollisions(x: number, z: number) {
       let cxPos = x;
       let czPos = z;
-      const pr = 0.24;
+      const pr = 0.32;
       const obstacles = worldRefs.obstacles;
       for (let pass = 0; pass < 2; pass++) {
         for (let i = 0; i < obstacles.length; i++) {
@@ -955,6 +1366,55 @@ export const GameScene: React.FC<GameSceneProps> = ({
       _colOut.x = cxPos;
       _colOut.z = czPos;
       return _colOut;
+    }
+
+    const _vehColPos = { x: 0, z: 0 };
+    function pushOutOrientedBox(
+      px: number,
+      pz: number,
+      bx: number,
+      bz: number,
+      byaw: number,
+      halfW: number,
+      halfL: number
+    ) {
+      const cosB = Math.cos(byaw);
+      const sinB = Math.sin(byaw);
+      const rx = px - bx;
+      const rz = pz - bz;
+      // Forward axis of vehicle (+Z local) points along (sinB, cosB); Right (+X local) along (cosB, -sinB)
+      const localX = rx * cosB - rz * sinB;
+      const localZ = rx * sinB + rz * cosB;
+      const cx = THREE.MathUtils.clamp(localX, -halfW, halfW);
+      const cz = THREE.MathUtils.clamp(localZ, -halfL, halfL);
+      const dx = localX - cx;
+      const dz = localZ - cz;
+      const distSq = dx * dx + dz * dz;
+      const pad = 0.34;
+      if (distSq < pad * pad) {
+        let outLX = localX;
+        let outLZ = localZ;
+        if (distSq > 1e-6) {
+          const dist = Math.sqrt(distSq);
+          const push = pad - dist;
+          outLX += (dx / dist) * push;
+          outLZ += (dz / dist) * push;
+        } else {
+          const dLeft = Math.abs(localX + halfW);
+          const dRight = Math.abs(halfW - localX);
+          const dBack = Math.abs(localZ + halfL);
+          const dFront = Math.abs(halfL - localZ);
+          const m = Math.min(dLeft, dRight, dBack, dFront);
+          if (m === dLeft) outLX = -halfW - pad;
+          else if (m === dRight) outLX = halfW + pad;
+          else if (m === dBack) outLZ = -halfL - pad;
+          else outLZ = halfL + pad;
+        }
+        _vehColPos.x = bx + outLX * cosB + outLZ * sinB;
+        _vehColPos.z = bz - outLX * sinB + outLZ * cosB;
+        return true;
+      }
+      return false;
     }
 
     function updateLightingForTime(
@@ -1007,6 +1467,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       frameId = window.setTimeout(poll, 5);
     }
 
+    let reportedSceneReady = false;
     function tick() {
       if (disposed) return;
       const now = performance.now();
@@ -1184,6 +1645,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       if (hornSfxCooldown > 0) hornSfxCooldown = Math.max(0, hornSfxCooldown - delta);
       if (fallSfxCooldown > 0) fallSfxCooldown = Math.max(0, fallSfxCooldown - delta);
       if (fireCrackleCooldown > 0) fireCrackleCooldown = Math.max(0, fireCrackleCooldown - delta);
+      if (revSfxCooldown > 0) revSfxCooldown = Math.max(0, revSfxCooldown - delta);
+      if (birdChirpSfxCooldown > 0) birdChirpSfxCooldown = Math.max(0, birdChirpSfxCooldown - delta);
       if (blastShakeTimer > 0) blastShakeTimer = Math.max(0, blastShakeTimer - delta);
 
       // Process GTA-style Vehicle & Jet Plane Commands
@@ -1228,7 +1691,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
             heli.vy = 0;
             autoWalkTargetRef.current = null;
             playerStumbleTimer = 0;
+            wasThrottleRevActive = false;
             sound.playJetTakeoffChime();
+            sound.playEngineRev('helicopter', 0.85);
             worldToastCallbackRef.current?.(
               'Boarded Rescue Helicopter! Hold UP ↑ (or Space) to lift off vertically!'
             );
@@ -1238,9 +1703,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
             jet.vy = 0;
             autoWalkTargetRef.current = null;
             playerStumbleTimer = 0;
+            wasThrottleRevActive = false;
             sound.playJetTakeoffChime();
+            sound.playEngineRev('plane', 0.88);
             worldToastCallbackRef.current?.(
-              'Boarded Himalayan Jet! Hold GAS + UP ↑ (or Space) to take off down Runway 02!'
+              'Boarded Himalayan Jet! Push Joystick + hold UP ↑ to take off down Runway 02!'
             );
           } else if (bestVeh) {
             drivenVehicle = bestVeh;
@@ -1255,8 +1722,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
             }
             autoWalkTargetRef.current = null;
             playerStumbleTimer = 0;
-            if (bestVeh.kind === 'car') sound.playCarHorn();
-            else sound.playBikeHorn();
+            wasThrottleRevActive = false;
+            sound.playEngineRev(bestVeh.kind, 0.92);
             worldToastCallbackRef.current?.(
               bestVeh.fireHeat >= 0.5
                 ? `Hosiyar! ${bestVeh.label} ma aago lageko cha!`
@@ -1302,8 +1769,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
             dh.bodyGroup.rotation.set(0, 0, 0);
             const cosH = Math.cos(dh.yaw);
             const sinH = Math.sin(dh.yaw);
-            pPos.x = THREE.MathUtils.clamp(dh.x - cosH * 2.1, -114, 236);
-            pPos.z = THREE.MathUtils.clamp(dh.z + sinH * 2.1, -60, 58);
+            pPos.x = THREE.MathUtils.clamp(dh.x - cosH * 2.1, -220, 308);
+            pPos.z = THREE.MathUtils.clamp(dh.z + sinH * 2.1, -125, 120);
             pPos.y = getSurfaceFloorY(pPos.x, pPos.z, worldRefs.bounds, worldRefs.neighborHouses);
             pPos.yaw = dh.yaw;
           }
@@ -1352,8 +1819,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
             dp.bodyGroup.rotation.set(0, 0, 0);
             const cosP = Math.cos(dp.yaw);
             const sinP = Math.sin(dp.yaw);
-            pPos.x = THREE.MathUtils.clamp(dp.x - cosP * 2.5, -114, 236);
-            pPos.z = THREE.MathUtils.clamp(dp.z + sinP * 2.5, -60, 58);
+            pPos.x = THREE.MathUtils.clamp(dp.x - cosP * 2.5, -220, 308);
+            pPos.z = THREE.MathUtils.clamp(dp.z + sinP * 2.5, -125, 120);
             pPos.y = getSurfaceFloorY(pPos.x, pPos.z, worldRefs.bounds, worldRefs.neighborHouses);
             pPos.yaw = dp.yaw;
           }
@@ -1374,8 +1841,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
           const cosV = Math.cos(dv.yaw);
           const sinV = Math.sin(dv.yaw);
           const exitSide = dv.kind === 'car' ? 1.42 : 1.05;
-          pPos.x = THREE.MathUtils.clamp(dv.x - cosV * exitSide, -114, 236);
-          pPos.z = THREE.MathUtils.clamp(dv.z + sinV * exitSide, -60, 58);
+          pPos.x = THREE.MathUtils.clamp(dv.x - cosV * exitSide, -220, 308);
+          pPos.z = THREE.MathUtils.clamp(dv.z + sinV * exitSide, -125, 120);
           pPos.y = getSurfaceFloorY(pPos.x, pPos.z, worldRefs.bounds, worldRefs.neighborHouses);
           pPos.yaw = dv.yaw;
           purnima.root.scale.setScalar(0.75);
@@ -1385,7 +1852,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         } else if (vCmd.type === 'horn' && (drivenPlane || drivenHeli)) {
           sound.playJetTakeoffChime();
         } else if (vCmd.type === 'horn' && drivenVehicle) {
-          if (drivenVehicle.kind === 'car') sound.playCarHorn();
+          if (drivenVehicle.kind === 'car') sound.playCarHorn(1.0, 0.24, true);
           else sound.playBikeHorn();
           // Startle nearby pedestrians on horn blast
           for (let pi = 0; pi < worldRefs.outdoor.pedestrians.length; pi++) {
@@ -1525,6 +1992,15 @@ export const GameScene: React.FC<GameSceneProps> = ({
         const gasPressed = vCtrl.gas || Boolean(keys['ShiftLeft'] || keys['ShiftRight']);
         const brakePressed = vCtrl.brake || Boolean(keys['Space']);
         isPlayerTurbo = gasPressed;
+        const revEdge =
+          gasPressed ||
+          ((Boolean(keys['KeyW'] || keys['ArrowUp']) || (usingJoystick && hasManualInput)) &&
+            Math.abs(dv.speed) < 1.8);
+        if (revEdge && !wasThrottleRevActive && revSfxCooldown <= 0) {
+          sound.playEngineRev(dv.kind, gasPressed ? 1.0 : 0.72);
+          revSfxCooldown = 0.82;
+        }
+        wasThrottleRevActive = revEdge;
         let isBraking = false;
 
         if (usingJoystick && hasManualInput) {
@@ -1586,12 +2062,17 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
         const prevVX = dv.x;
         const prevVZ = dv.z;
-        let candX = THREE.MathUtils.clamp(dv.x + Math.sin(dv.yaw) * dv.speed * delta, -118, 238);
-        let candZ = THREE.MathUtils.clamp(dv.z + Math.cos(dv.yaw) * dv.speed * delta, -60, 58);
+        let candX = THREE.MathUtils.clamp(dv.x + Math.sin(dv.yaw) * dv.speed * delta, -225, 312);
+        let candZ = THREE.MathUtils.clamp(dv.z + Math.cos(dv.yaw) * dv.speed * delta, -130, 124);
 
-        // Keep driven vehicles out of enclosed house/garden compound, neighbor houses, shop, office, airport buildings, river water & world objects!
+        // Keep driven vehicles out of river water (except bridges), Phewa Lake, house/garden compound & buildings
+        const onAnyCarBridge =
+          (candZ >= 10.75 && candZ <= 16.85) ||
+          (candZ >= -38.9 && candZ <= -33.1) ||
+          (candZ >= 53.1 && candZ <= 58.9);
         const hitRiverWater =
-          Math.abs(candX - getNepalRiverCenterX(candZ)) < 4.4 && !(candZ >= 10.75 && candZ <= 16.85);
+          (Math.abs(candX - getNepalRiverCenterX(candZ)) < 4.0 && !onAnyCarBridge) ||
+          isInPhewaLake(candX, candZ);
         const inCompoundYard =
           candX > -12.6 && candX < 11.7 && candZ > -7.5 && candZ < 10.35 && !(candX >= 6.0 && candX <= 8.8 && candZ >= 6.2);
         const inShop = candX > -18.9 && candX < -12.3 && candZ > 1.4 && candZ < 7.6;
@@ -1735,11 +2216,17 @@ export const GameScene: React.FC<GameSceneProps> = ({
         const climbPressed = Boolean(vCtrl.climb || keys['Space'] || keys['KeyR']);
         const descendPressed = Boolean(vCtrl.descend || keys['KeyC'] || keys['KeyF']);
         isPlayerTurbo = gasPressed;
+        const revEdgePlane = gasPressed || (climbPressed && dp.speed < 8);
+        if (revEdgePlane && !wasThrottleRevActive && revSfxCooldown <= 0) {
+          sound.playEngineRev('plane', 0.95);
+          revSfxCooldown = 1.05;
+        }
+        wasThrottleRevActive = revEdgePlane;
 
         const floorNow = getNepalSurfaceFloorY(dp.x, dp.z);
         const inAir = dp.y > floorNow + 0.16;
         const cruiseAir = 24.0;
-        const turboAir = 40.0;
+        const turboAir = 38.0;
         const turnRate = inAir ? 1.58 : 2.15;
         let steerLean = 0;
 
@@ -1758,29 +2245,24 @@ export const GameScene: React.FC<GameSceneProps> = ({
           const clampedTurn = THREE.MathUtils.clamp(yDiff * 2.1, -1, 1);
           dp.yaw += clampedTurn * turnRate * delta;
           steerLean = clampedTurn;
-          if (brakePressed) {
-            if (inAir) {
-              dp.speed = THREE.MathUtils.damp(dp.speed, 10.5, 4.5, delta);
-            } else if (dp.speed > 0.35) {
-              dp.speed = THREE.MathUtils.damp(dp.speed, 0, 8.5, delta);
-            } else {
-              dp.speed = THREE.MathUtils.damp(dp.speed, -3.5, 4.0, delta);
-            }
+          if (!inAir && descendPressed && dp.speed > 0.2) {
+            dp.speed = THREE.MathUtils.damp(dp.speed, 0, 7.5, delta);
           } else if (gasPressed) {
             dp.speed = THREE.MathUtils.damp(dp.speed, turboAir, 3.2, delta);
           } else {
-            const targetSpd = inAir ? Math.max(13.5, Math.min(1, len) * cruiseAir) : Math.min(1, len) * cruiseAir;
+            const stickAirSpd = len > 0.78 ? 33.5 : Math.min(1, len) * cruiseAir;
+            const targetSpd = inAir ? Math.max(13.5, stickAirSpd) : Math.max(climbPressed ? 13.5 : 0, Math.min(1, len) * cruiseAir);
             dp.speed = THREE.MathUtils.damp(dp.speed, targetSpd, 3.4, delta);
           }
         } else {
           const throttle =
-            (gasPressed || keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) -
+            (gasPressed || climbPressed || keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) -
             (brakePressed ? 1 : 0);
           const steer =
             (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) -
             (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
 
-          if (brakePressed) {
+          if (brakePressed || (!inAir && descendPressed)) {
             if (inAir) {
               dp.speed = THREE.MathUtils.damp(dp.speed, 10.5, 4.5, delta);
             } else if (dp.speed > 0.35) {
@@ -1802,22 +2284,23 @@ export const GameScene: React.FC<GameSceneProps> = ({
             steerLean = steer;
           }
         }
+        isPlayerTurbo = isPlayerTurbo || dp.speed > 26;
 
-        // Lift / Climb / Descend vertical flight dynamics
+        // Lift / Climb / Descend vertical flight dynamics (take off seamlessly with UP ↑ + joystick!)
         let targetVy = 0;
-        if (climbPressed && (inAir || dp.speed >= 7.5)) {
-          targetVy = 11.8;
+        if (climbPressed && (inAir || dp.speed >= 6.8)) {
+          targetVy = 12.2;
         } else if (descendPressed && inAir) {
           targetVy = -11.4;
-        } else if (!inAir && dp.speed > 28) {
+        } else if (!inAir && dp.speed > 26) {
           targetVy = 2.6;
         }
         dp.vy = THREE.MathUtils.damp(dp.vy, targetVy, 5.2, delta);
 
         const prevPX = dp.x;
         const prevPZ = dp.z;
-        let candX = THREE.MathUtils.clamp(dp.x + Math.sin(dp.yaw) * dp.speed * delta, -155, 245);
-        let candZ = THREE.MathUtils.clamp(dp.z + Math.cos(dp.yaw) * dp.speed * delta, -95, 88);
+        let candX = THREE.MathUtils.clamp(dp.x + Math.sin(dp.yaw) * dp.speed * delta, -245, 330);
+        let candZ = THREE.MathUtils.clamp(dp.z + Math.cos(dp.yaw) * dp.speed * delta, -155, 150);
 
         // Taxiing obstacle checks when below rooftop altitude
         if (dp.y < 7.5) {
@@ -1834,7 +2317,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         dp.x = candX;
         dp.z = candZ;
         const groundY = getNepalSurfaceFloorY(dp.x, dp.z);
-        dp.y = THREE.MathUtils.clamp(dp.y + dp.vy * delta, groundY, 72);
+        dp.y = THREE.MathUtils.clamp(dp.y + dp.vy * delta, groundY, 95);
         if (dp.y <= groundY + 0.04 && dp.vy < 0) {
           dp.vy = 0;
         }
@@ -1890,10 +2373,16 @@ export const GameScene: React.FC<GameSceneProps> = ({
         const climbPressed = Boolean(vCtrl.climb || keys['Space'] || keys['KeyR']);
         const descendPressed = Boolean(vCtrl.descend || keys['KeyC'] || keys['KeyF']);
         isPlayerTurbo = gasPressed;
+        const revEdgeHeli = gasPressed || climbPressed;
+        if (revEdgeHeli && !wasThrottleRevActive && revSfxCooldown <= 0) {
+          sound.playEngineRev('helicopter', 0.92);
+          revSfxCooldown = 1.05;
+        }
+        wasThrottleRevActive = revEdgeHeli;
 
         const floorNow = getNepalSurfaceFloorY(dh.x, dh.z);
         const inAir = dh.y > floorNow + 0.16;
-        const cruiseHeli = 17.5;
+        const cruiseHeli = 18.5;
         const turboHeli = 28.0;
         const turnRate = 2.1;
         let steerLean = 0;
@@ -1913,12 +2402,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
           const clampedTurn = THREE.MathUtils.clamp(yDiff * 2.2, -1, 1);
           dh.yaw += clampedTurn * turnRate * delta;
           steerLean = clampedTurn;
-          if (brakePressed) {
-            dh.speed = THREE.MathUtils.damp(dh.speed, inAir ? 0 : -4.5, 5.2, delta);
-          } else if (gasPressed) {
+          if (gasPressed) {
             dh.speed = THREE.MathUtils.damp(dh.speed, turboHeli, 3.6, delta);
           } else {
-            const targetSpd = inAir ? Math.min(1, len) * cruiseHeli : Math.min(1, len) * 6.5;
+            const stickAirSpd = len > 0.78 ? 25.0 : Math.min(1, len) * cruiseHeli;
+            const targetSpd = inAir ? stickAirSpd : Math.min(1, len) * 6.5;
             dh.speed = THREE.MathUtils.damp(dh.speed, targetSpd, 4.0, delta);
           }
         } else {
@@ -1945,20 +2433,21 @@ export const GameScene: React.FC<GameSceneProps> = ({
             steerLean = steer;
           }
         }
+        isPlayerTurbo = isPlayerTurbo || dh.speed > 20;
 
         // True VTOL Helicopter Climb / Hover / Descend
         let targetVy = 0;
         if (climbPressed) {
-          targetVy = 10.6;
+          targetVy = 11.2;
         } else if (descendPressed && inAir) {
-          targetVy = -10.0;
+          targetVy = -10.4;
         }
         dh.vy = THREE.MathUtils.damp(dh.vy, targetVy, 5.8, delta);
 
-        dh.x = THREE.MathUtils.clamp(dh.x + Math.sin(dh.yaw) * dh.speed * delta, -155, 245);
-        dh.z = THREE.MathUtils.clamp(dh.z + Math.cos(dh.yaw) * dh.speed * delta, -95, 88);
+        dh.x = THREE.MathUtils.clamp(dh.x + Math.sin(dh.yaw) * dh.speed * delta, -245, 330);
+        dh.z = THREE.MathUtils.clamp(dh.z + Math.cos(dh.yaw) * dh.speed * delta, -155, 150);
         const groundY = getNepalSurfaceFloorY(dh.x, dh.z);
-        dh.y = THREE.MathUtils.clamp(dh.y + dh.vy * delta, groundY + 0.06, 68);
+        dh.y = THREE.MathUtils.clamp(dh.y + dh.vy * delta, groundY + 0.06, 90);
         if (dh.y <= groundY + 0.08 && dh.vy < 0) {
           dh.vy = 0;
         }
@@ -1989,6 +2478,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         pShadow.position.set(dh.x, groundY + 0.03, dh.z);
         playerStepSpeed = Math.abs(dh.speed);
       } else if (playerStumbleTimer > 0) {
+        wasThrottleRevActive = false;
         playerStumbleTimer = Math.max(0, playerStumbleTimer - delta);
         nextX += playerKnockVX * delta;
         nextZ += playerKnockVZ * delta;
@@ -1996,6 +2486,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         playerKnockVZ *= Math.exp(-5.0 * delta);
         speedMag = 0;
       } else if (hasManualInput) {
+        wasThrottleRevActive = false;
         autoWalkTargetRef.current = null;
         const len = Math.hypot(moveX, moveZ);
         const nx = moveX / Math.max(1, len);
@@ -2120,13 +2611,13 @@ export const GameScene: React.FC<GameSceneProps> = ({
         }
       }
 
-      // Apply neighborhood world bounds, door-only room wall collisions, furniture & enterable neighbor house collisions
+      // Apply neighborhood world bounds, door-only room wall collisions, furniture, vehicles/aircraft & enterable neighbor house collisions
       const prevPlayerZ = pPos.z;
       if ((!drivenVehicle && !drivenPlane && !drivenHeli) || isLiveChore) {
         isDrivingNow = false;
         isFlyingNow = false;
-        nextX = THREE.MathUtils.clamp(nextX, -114, 236);
-        nextZ = THREE.MathUtils.clamp(nextZ, -60, 58);
+        nextX = THREE.MathUtils.clamp(nextX, -220, 308);
+        nextZ = THREE.MathUtils.clamp(nextZ, -125, 120);
         if (!isLiveChore) {
           const wallPass1 = applyRoomWallCollisions(pPos.x, pPos.z, nextX, nextZ);
           const furnPass = resolveObstacleCollisions(wallPass1.x, wallPass1.z);
@@ -2139,11 +2630,56 @@ export const GameScene: React.FC<GameSceneProps> = ({
             worldRefs.neighborHouses
           );
 
+          // Solid collision pushout against street vehicles, police cruiser, family car & parked aircraft
+          let colX = neighPass.x;
+          let colZ = neighPass.z;
+          if (currentRoom === 'outdoor') {
+            const vehs = worldRefs.outdoor.vehicles;
+            for (let vi = 0; vi < vehs.length; vi++) {
+              const v = vehs[vi];
+              if (
+                pushOutOrientedBox(
+                  colX,
+                  colZ,
+                  v.x,
+                  v.z,
+                  v.yaw,
+                  v.width * 0.48,
+                  v.length * 0.48
+                )
+              ) {
+                colX = _vehColPos.x;
+                colZ = _vehColPos.z;
+              }
+            }
+            const pol = worldRefs.outdoor.police;
+            if (pushOutOrientedBox(colX, colZ, pol.x, pol.z, pol.yaw, 0.92, 2.08)) {
+              colX = _vehColPos.x;
+              colZ = _vehColPos.z;
+            }
+            if (worldRefs.drivewayCar) {
+              if (pushOutOrientedBox(colX, colZ, smoothCarPos.x, smoothCarPos.z, smoothCarPos.yaw, 0.9, 2.0)) {
+                colX = _vehColPos.x;
+                colZ = _vehColPos.z;
+              }
+            }
+            const jet = worldRefs.nepalWorld.airport.plane;
+            if (jet.y < 2.2 && pushOutOrientedBox(colX, colZ, jet.x, jet.z, jet.yaw, 1.35, 3.85)) {
+              colX = _vehColPos.x;
+              colZ = _vehColPos.z;
+            }
+            const heli = worldRefs.nepalWorld.airport.helicopter;
+            if (heli.y < 2.2 && pushOutOrientedBox(colX, colZ, heli.x, heli.z, heli.yaw, 1.15, 2.35)) {
+              colX = _vehColPos.x;
+              colZ = _vehColPos.z;
+            }
+          }
+
           // If auto-walk is blocked head-on by furniture (e.g. dining table or kitchen island), steer laterally
           if (
             !hasManualInput &&
             autoWalkTargetRef.current &&
-            Math.hypot(neighPass.x - pPos.x, neighPass.z - pPos.z) < 0.8 * delta
+            Math.hypot(colX - pPos.x, colZ - pPos.z) < 0.8 * delta
           ) {
             const g = autoWalkTargetRef.current;
             const dirAng = Math.atan2(g.x - pPos.x, g.z - pPos.z);
@@ -2162,8 +2698,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
             pPos.x = sn.x;
             pPos.z = sn.z;
           } else {
-            pPos.x = neighPass.x;
-            pPos.z = neighPass.z;
+            pPos.x = colX;
+            pPos.z = colZ;
           }
         } else {
           pPos.x = nextX;
@@ -2209,25 +2745,72 @@ export const GameScene: React.FC<GameSceneProps> = ({
         worldRefs.bounds,
         worldRefs.neighborHouses
       );
+      const inPhewaNow = isInPhewaLake(pPos.x, pPos.z);
+      const inRiverNow =
+        !drivenVehicle &&
+        !drivenPlane &&
+        !drivenHeli &&
+        !isLiveChore &&
+        currentRoom === 'outdoor' &&
+        (isInNepalRiverWater(pPos.x, pPos.z) || inPhewaNow);
+
+      if (inRiverNow && !wasInRiver) {
+        sound.playSplash();
+        if (worldToastCooldown <= 0) {
+          worldToastCallbackRef.current?.(
+            inPhewaNow
+              ? 'Phewa Taal ma swimming garna suru! Baira aauna jump garnu hos wa kinara tira janu hos!'
+              : 'Khola ma swimming garna suru! Baira aauna jump garnu hos wa kinara tira janu hos!'
+          );
+          worldToastCooldown = 3.2;
+        }
+      }
+      wasInRiver = inRiverNow;
 
       if (!drivenVehicle && !drivenPlane && !drivenHeli) {
-        if (jumpTriggerRef.current && pPos.y <= baseFloorY + 0.02) {
-          jumpVel = 5.4;
-        }
-        jumpTriggerRef.current = false;
-        pPos.y += jumpVel * delta;
-        jumpVel -= 15.0 * delta;
-        if (pPos.y < baseFloorY) {
-          pPos.y = baseFloorY;
-          jumpVel = 0;
+        if (inRiverNow) {
+          const swimFloatY = -0.05 + Math.sin(elapsed * 3.8) * 0.025;
+          if (jumpTriggerRef.current && pPos.y <= swimFloatY + 0.14) {
+            jumpVel = 5.6;
+          }
+          jumpTriggerRef.current = false;
+          if (jumpVel > 0 || pPos.y > swimFloatY + 0.08) {
+            pPos.y += jumpVel * delta;
+            jumpVel -= 14.5 * delta;
+            if (pPos.y <= swimFloatY) {
+              pPos.y = swimFloatY;
+              jumpVel = 0;
+            }
+          } else {
+            pPos.y = THREE.MathUtils.damp(pPos.y, swimFloatY, 8, delta);
+            jumpVel = 0;
+          }
+          pShadow.visible = false;
+          swimRipple.visible = true;
+          swimRipple.position.set(pPos.x, 0.108, pPos.z);
+          const ripScale = 1 + Math.sin(elapsed * (playerStepSpeed > 0.2 ? 9 : 4)) * 0.18;
+          swimRipple.scale.set(ripScale, 1, ripScale);
+        } else {
+          swimRipple.visible = false;
+          if (jumpTriggerRef.current && pPos.y <= baseFloorY + 0.02) {
+            jumpVel = 5.4;
+          }
+          jumpTriggerRef.current = false;
+          pPos.y += jumpVel * delta;
+          jumpVel -= 15.0 * delta;
+          if (pPos.y < baseFloorY) {
+            pPos.y = baseFloorY;
+            jumpVel = 0;
+          }
+          pShadow.visible = true;
+          pShadow.position.set(pPos.x, baseFloorY + 0.02, pPos.z);
         }
 
         purnima.root.scale.setScalar(0.75);
         purnima.root.position.set(pPos.x, pPos.y, pPos.z);
         purnima.root.rotation.y = pPos.yaw;
-        pShadow.visible = true;
-        pShadow.position.set(pPos.x, baseFloorY + 0.02, pPos.z);
       } else {
+        swimRipple.visible = false;
         jumpTriggerRef.current = false;
       }
 
@@ -2393,9 +2976,22 @@ export const GameScene: React.FC<GameSceneProps> = ({
           if (pRoom === 'bathroom') {
             uGoalX = -2.45;
             uGoalZ = 1.8;
-          } else if (pRoom === 'living' || pRoom === 'outdoor') {
+          } else if (pRoom === 'living') {
             uGoalX = THREE.MathUtils.clamp(pPos.x, -2.6, 6.0);
             uGoalZ = pPos.z > 2.4 ? pPos.z - 0.92 : pPos.z + 0.92;
+          } else if (pRoom === 'outdoor') {
+            if (isInsideCompound(pPos.x, pPos.z)) {
+              uGoalX = THREE.MathUtils.clamp(pPos.x, -10.8, 10.2);
+              uGoalZ = THREE.MathUtils.clamp(
+                pPos.z > worldRefs.bounds.maxZ + 1.2 ? pPos.z - 0.92 : worldRefs.bounds.maxZ + 0.95,
+                worldRefs.bounds.maxZ + 0.75,
+                9.25
+              );
+            } else {
+              // Purnima is out in the neighborhood: meet cleanly just outside front garden gate
+              uGoalX = THREE.MathUtils.clamp(pPos.x, -11.0, 11.0);
+              uGoalZ = THREE.MathUtils.clamp(pPos.z - 0.92, 10.75, 13.8);
+            }
           } else {
             uGoalX = pPos.x;
             uGoalZ = pPos.z + 0.85;
@@ -2523,8 +3119,28 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
           if (udist > 0.14) {
             const walkStep = Math.min(udist, delta * 2.85);
-            uPos.x += (udx / udist) * walkStep;
-            uPos.z += (udz / udist) * walkStep;
+            const prevUX = uPos.x;
+            const prevUZ = uPos.z;
+            const candUX = prevUX + (udx / udist) * walkStep;
+            const candUZ = prevUZ + (udz / udist) * walkStep;
+            const distToGoal = Math.hypot(uGoalX - candUX, uGoalZ - candUZ);
+            const allowSeatOverlap =
+              distToGoal < 0.55 &&
+              (umeshMode === 'sleep' ||
+                umeshMode === 'eat' ||
+                umeshMode === 'watchTV' ||
+                umeshMode === 'work');
+            const resolvedU = applyUmeshWallCollisions(
+              prevUX,
+              prevUZ,
+              candUX,
+              candUZ,
+              worldRefs.bounds,
+              worldRefs.obstacles,
+              allowSeatOverlap
+            );
+            uPos.x = resolvedU.x;
+            uPos.z = resolvedU.z;
             const moveYaw = Math.atan2(udx, udz);
             let yDiff = moveYaw - uPos.yaw;
             while (yDiff > Math.PI) yDiff -= Math.PI * 2;
@@ -2910,13 +3526,15 @@ export const GameScene: React.FC<GameSceneProps> = ({
             : 'rideBike'
           : playerStumbleTimer > 0
             ? 'stumble'
-            : actionRef.current !== 'idle'
-              ? actionRef.current
-              : speedMag > 0.75
-                ? 'run'
-                : speedMag > 0.08
-                  ? 'walk'
-                  : 'idle';
+            : inRiverNow && actionRef.current === 'idle'
+              ? 'swim'
+              : actionRef.current !== 'idle'
+                ? actionRef.current
+                : speedMag > 0.75
+                  ? 'run'
+                  : speedMag > 0.08
+                    ? 'walk'
+                    : 'idle';
       animatePurnima(
         purnima,
         resolvedAction,
@@ -3051,6 +3669,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
             fireCrackleCooldown = 0.28;
           }
         },
+        onBirdChirp: (species, dist) => {
+          if (birdChirpSfxCooldown <= 0 && !pausedRef.current && dist < 24) {
+            sound.playBirdChirp(THREE.MathUtils.clamp(1 - dist / 26, 0.28, 0.95), species);
+            birdChirpSfxCooldown = 0.45;
+          }
+        },
         onVehicleBlast: (v, bx, bz, wasDrivenByPlayer, playerDist, knockX, knockZ) => {
           if (playerDist < 60) {
             sound.playVehicleExplosion(Math.max(0.22, 1 - playerDist / 56));
@@ -3063,8 +3687,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
           if (wasDrivenByPlayer && drivenVehicle === v) {
             drivenVehicle = null;
             const ejectAngle = v.yaw + Math.PI / 2;
-            const ejX = THREE.MathUtils.clamp(bx + Math.sin(ejectAngle) * 1.9, -118, 238);
-            const ejZ = THREE.MathUtils.clamp(bz + Math.cos(ejectAngle) * 1.9, -60, 58);
+            const ejX = THREE.MathUtils.clamp(bx + Math.sin(ejectAngle) * 1.9, -220, 308);
+            const ejZ = THREE.MathUtils.clamp(bz + Math.cos(ejectAngle) * 1.9, -125, 120);
             pPos.x = ejX;
             pPos.z = ejZ;
             pPos.y = getNepalSurfaceFloorY(ejX, ejZ);
@@ -3079,8 +3703,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
           } else if (playerDist < 8.5 && !drivenPlane && !drivenHeli) {
             if (drivenVehicle && drivenVehicle !== v) {
               const pushScale = (1 - playerDist / 8.5) * 0.45;
-              drivenVehicle.x = THREE.MathUtils.clamp(drivenVehicle.x + knockX * pushScale * 0.25, -118, 238);
-              drivenVehicle.z = THREE.MathUtils.clamp(drivenVehicle.z + knockZ * pushScale * 0.25, -60, 58);
+              drivenVehicle.x = THREE.MathUtils.clamp(drivenVehicle.x + knockX * pushScale * 0.25, -225, 312);
+              drivenVehicle.z = THREE.MathUtils.clamp(drivenVehicle.z + knockZ * pushScale * 0.25, -130, 124);
               drivenVehicle.crashRoll = (Math.sin(elapsed * 7) >= 0 ? 1 : -1) * 0.18;
               drivenVehicle.crashPitch = -0.14;
               if (drivenVehicle.explodedTimer <= 0) {
@@ -3183,6 +3807,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
         bikeProximity,
         bikeSpeed: closestBikeSpeed,
         riverProximity,
+        birdFactor: inAnyIndoors ? 0.25 : isDuskOrNight ? 0.2 : 1.0,
+        isSwimming: inRiverNow,
+        swimSpeed: inRiverNow ? playerStepSpeed : 0,
         playerDriveActive: Boolean(drivenVehicle || drivenPlane || drivenHeli),
         playerDriveSpeed: drivenPlane
           ? Math.abs(drivenPlane.speed)
@@ -3644,6 +4271,10 @@ export const GameScene: React.FC<GameSceneProps> = ({
       }
 
       renderer.render(scene, camera);
+      if (!reportedSceneReady) {
+        reportedSceneReady = true;
+        sceneReadyCallbackRef.current?.();
+      }
       if (isSoftwareGl) {
         afterDraw(tick);
       } else {
@@ -3665,6 +4296,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
         bikeProximity: 0,
         bikeSpeed: 0,
         riverProximity: 0,
+        birdFactor: 0,
+        isSwimming: false,
+        swimSpeed: 0,
         playerDriveActive: false,
         playerDriveSpeed: 0,
         playerDriveKind: null,
@@ -3680,6 +4314,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       window.removeEventListener('pointercancel', onPointerUp);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
+      document.removeEventListener('fullscreenchange', onResize);
+      document.removeEventListener('webkitfullscreenchange', onResize);
       window.visualViewport?.removeEventListener('resize', onResize);
       resizeObserver?.disconnect();
       worldRefs.dispose();
@@ -3688,6 +4324,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       shadowDiscMat.dispose();
       beaconGeo.dispose();
       beaconMat.dispose();
+      swimRippleGeo.dispose();
+      swimRippleMat.dispose();
       rainGeo.dispose();
       rainMat.dispose();
       renderer.dispose();

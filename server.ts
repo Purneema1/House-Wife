@@ -44,11 +44,37 @@ function isTransientError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? '');
   return (
     msg.includes('503') ||
+    msg.includes('502') ||
+    msg.includes('504') ||
+    msg.includes('500') ||
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
     msg.includes('UNAVAILABLE') ||
+    msg.includes('INTERNAL') ||
+    msg.includes('DEADLINE_EXCEEDED') ||
     msg.includes('overloaded') ||
+    msg.includes('timed out') ||
     msg.includes('ECONNRESET') ||
     msg.includes('ETIMEDOUT')
   );
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }
 
 async function generateDialogueText(
@@ -56,35 +82,44 @@ async function generateDialogueText(
   contents: string,
   systemInstruction: string
 ): Promise<string> {
-  const attempts: Array<{ model: string; thinking?: boolean }> = [
-    { model: 'gemini-4-hydrogen', thinking: true },
-    { model: 'gemini-4-hydrogen', thinking: true },
-    { model: 'gemini-3.5-flash-lite', thinking: false },
+  const attempts: Array<{ model: string; thinking: boolean; timeoutMs: number }> = [
+    { model: 'gemini-4-hydrogen', thinking: true, timeoutMs: 11000 },
+    { model: 'gemini-3.5-flash-lite', thinking: false, timeoutMs: 10000 },
+    { model: 'gemini-4-hydrogen', thinking: true, timeoutMs: 12000 },
   ];
   let lastErr: unknown;
   for (let i = 0; i < attempts.length; i++) {
     const attempt = attempts[i];
     try {
-      const resp = await ai.models.generateContent({
-        model: attempt.model,
-        contents,
-        config: attempt.thinking
-          ? { systemInstruction, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-          : { systemInstruction },
-      });
+      const resp = await withTimeout(
+        ai.models.generateContent({
+          model: attempt.model,
+          contents,
+          config: attempt.thinking
+            ? { systemInstruction, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+            : { systemInstruction },
+        }),
+        attempt.timeoutMs,
+        `Dialogue (${attempt.model})`
+      );
       const text = (resp.text ?? '')
         .replace(/[*_#`~]/g, '')
         .replace(/\([^)]*\)/g, '')
         .replace(/\s+/g, ' ')
         .trim();
       if (text) return text;
+      lastErr = new Error('AI returned an empty reply.');
     } catch (err) {
       lastErr = err;
       if (!isTransientError(err) && i === 0) {
-        throw err;
+        // Non-transient API key / invalid request error: fail fast
+        const m = err instanceof Error ? err.message : '';
+        if (m.includes('API_KEY_INVALID') || m.includes('PERMISSION_DENIED') || m.includes('400')) {
+          throw err;
+        }
       }
       if (i < attempts.length - 1) {
-        await new Promise((r) => setTimeout(r, 350 * (i + 1)));
+        await new Promise((r) => setTimeout(r, 200));
       }
     }
   }
@@ -107,12 +142,12 @@ async function synthesizeSpeechWav(
   voiceStyle: string
 ): Promise<string> {
   const cleanText = sanitizeForTts(text);
-  const models = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
+  const models = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
   let lastErr: unknown;
   for (const modelName of models) {
-    for (let i = 0; i < 2; i++) {
-      try {
-        const ttsResp = await ttsAi.models.generateContent({
+    try {
+      const ttsResp = await withTimeout(
+        ttsAi.models.generateContent({
           model: modelName,
           contents: [
             {
@@ -131,16 +166,20 @@ async function synthesizeSpeechWav(
               voiceConfig: { prebuiltVoiceConfig: { voiceName } },
             },
           },
-        });
-        const parts = ttsResp.candidates?.[0]?.content?.parts ?? [];
-        const audioBase64 = parts.find((p) => Boolean(p.inlineData?.data))?.inlineData?.data ?? '';
-        if (audioBase64) return audioBase64;
-        lastErr = new Error('Speech audio was empty from Gemini TTS.');
-      } catch (err) {
-        lastErr = err;
-        if (!isTransientError(err)) break;
+        }),
+        12000,
+        `TTS (${modelName})`
+      );
+      const parts = ttsResp.candidates?.[0]?.content?.parts ?? [];
+      const audioBase64 = parts.find((p) => Boolean(p.inlineData?.data))?.inlineData?.data ?? '';
+      if (audioBase64) return audioBase64;
+      lastErr = new Error('Speech audio was empty from Gemini TTS.');
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientError(err)) {
+        const m = err instanceof Error ? err.message : '';
+        if (m.includes('API_KEY_INVALID') || m.includes('PERMISSION_DENIED')) break;
       }
-      if (i === 0) await new Promise((r) => setTimeout(r, 250));
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error('Speech synthesis failed');
@@ -153,7 +192,7 @@ interface ChatTurn {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '6mb' }));
+  app.use(express.json({ limit: '12mb' }));
 
   app.post('/api/chat-voice', async (req, res) => {
     const clients = getClients();
@@ -324,30 +363,34 @@ async function startServer() {
       let lastErr: unknown;
       for (let i = 0; i < 2; i++) {
         try {
-          const resp = await clients.ai.models.generateContent({
-            model: 'gemini-3.5-transcribe',
-            contents: {
-              parts: [
-                {
-                  inlineData: {
-                    mimeType,
-                    data: audioBase64,
+          const resp = await withTimeout(
+            clients.ai.models.generateContent({
+              model: 'gemini-3.5-transcribe',
+              contents: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType,
+                      data: audioBase64,
+                    },
                   },
-                },
-                {
-                  text: `Transcribe the spoken words accurately${
-                    hint ? ` (likely ${hint})` : ''
-                  } in Nepali (Devanagari or Romanized Nepali) or English. Return only the spoken text.`,
-                },
-              ],
-            },
-          });
+                  {
+                    text: `Transcribe the spoken words accurately${
+                      hint ? ` (likely ${hint})` : ''
+                    } in Nepali (Devanagari or Romanized Nepali) or English. Return only the spoken text.`,
+                  },
+                ],
+              },
+            }),
+            14000,
+            'Voice transcription'
+          );
           transcript = (resp.text ?? '').trim();
           if (transcript) break;
         } catch (err) {
           lastErr = err;
           if (!isTransientError(err) || i === 1) throw err;
-          await new Promise((r) => setTimeout(r, 300));
+          await new Promise((r) => setTimeout(r, 250));
         }
       }
       if (!transcript && lastErr) throw lastErr;
@@ -361,6 +404,39 @@ async function startServer() {
       res.status(500).json({ error: msg });
     }
   });
+
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      const status =
+        typeof (err as { status?: unknown })?.status === 'number'
+          ? ((err as { status: number }).status)
+          : typeof (err as { statusCode?: unknown })?.statusCode === 'number'
+            ? ((err as { statusCode: number }).statusCode)
+            : 500;
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unexpected server error occurred.';
+      if (req.path.startsWith('/api') || req.originalUrl.startsWith('/api')) {
+        res.status(status).json({ error: msg });
+        return;
+      }
+      res.status(status).send(msg);
+    }
+  );
 
   const httpServer = http.createServer(app);
 

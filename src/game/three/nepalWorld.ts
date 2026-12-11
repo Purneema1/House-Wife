@@ -1,11 +1,19 @@
 import * as THREE from 'three';
 import { AirportRig, createAirportComplex } from './airport';
+import {
+  CityWorldRig,
+  createCityWorld,
+  getCityBridgeFloorY,
+  getCityHillClearMask,
+  isOnCurvedRoadOrCity,
+} from './cityWorld';
 import { ObstacleBox } from './house';
 import { createRealisticTree } from './outdoor';
 
 export interface NepalSurroundingsRig {
   group: THREE.Group;
   airport: AirportRig;
+  cityWorld: CityWorldRig;
   waterTexture: THREE.CanvasTexture;
   prayerFlagMeshes: THREE.Mesh[];
   diyoFlames: THREE.Mesh[];
@@ -29,6 +37,16 @@ export interface NepalSurroundingsRig {
 
 export function getNepalRiverCenterX(z: number): number {
   return 42.5 + Math.sin(z * 0.065) * 1.15;
+}
+
+export function isInNepalRiverWater(x: number, z: number): boolean {
+  if (z < -145 || z > 134) return false;
+  // Clear on Arched Road Bridges (main z: 10.85..16.75, North z: -39..-33, South z: 53..59) & Jholunge Bridge (z: 21.48..23.52)
+  if (z >= 10.85 && z <= 16.75) return false;
+  if (z >= 21.48 && z <= 23.52) return false;
+  if (z >= -39.0 && z <= -33.0) return false;
+  if (z >= 53.0 && z <= 59.0) return false;
+  return Math.abs(x - getNepalRiverCenterX(z)) < 3.05;
 }
 
 function smoothHillDome(
@@ -75,7 +93,13 @@ export function getNepalHillHeight(x: number, z: number): number {
     smoothHillDome(x, z, -8, -46, 36, 18, 8.0), // North Himal Stupa Ridge
     smoothHillDome(x, z, 86, -28, 34, 24, 7.8), // East Dhadha Peak
     smoothHillDome(x, z, -84, 44, 32, 20, 4.0), // South-West Jungle Hill
-    smoothHillDome(x, z, 88, 44, 32, 20, 4.2) // South-East Surya Jungle Hill
+    smoothHillDome(x, z, 88, 44, 32, 20, 4.2), // South-East Surya Jungle Hill
+    smoothHillDome(x, z, -168, -44, 38, 26, 8.2), // Far West Valley Ridge
+    smoothHillDome(x, z, -172, 58, 36, 24, 5.4), // Far South-West Jungle Ridge
+    smoothHillDome(x, z, -20, -96, 52, 22, 9.0), // Far North Alpine Foothill
+    smoothHillDome(x, z, 25, 86, 56, 24, 5.2), // Far South Meadow Rise
+    smoothHillDome(x, z, 262, -40, 36, 24, 7.6), // Far East Pine Ridge
+    smoothHillDome(x, z, 264, 58, 36, 24, 5.0) // Far South-East Hill
   );
   if (rawH <= 0.001) return 0;
 
@@ -100,7 +124,16 @@ export function getNepalHillHeight(x: number, z: number): number {
   const eastPlazaMask = boxClearMask(x, z, 48, 66, 1, 28, 4.5);
   const airportMask = boxClearMask(x, z, 114, 244, -22, 52, 6.0);
 
-  return rawH * roadMask * riverMask * villageMask * westPlazaMask * eastPlazaMask * airportMask;
+  return (
+    rawH *
+    roadMask *
+    riverMask *
+    villageMask *
+    westPlazaMask *
+    eastPlazaMask *
+    airportMask *
+    getCityHillClearMask(x, z)
+  );
 }
 
 export function getNepalSurfaceFloorY(x: number, z: number): number {
@@ -108,6 +141,11 @@ export function getNepalSurfaceFloorY(x: number, z: number): number {
   if (z >= 10.9 && z <= 16.7 && x >= 36.0 && x <= 49.0) {
     const t = THREE.MathUtils.clamp((x - 36.0) / 13.0, 0, 1);
     return Math.sin(t * Math.PI) * 0.44;
+  }
+  // North & South Khola Arched Road Bridges connecting curved highways
+  const cityBridgeY = getCityBridgeFloorY(x, z);
+  if (cityBridgeY !== null) {
+    return cityBridgeY;
   }
   // Walkable Nepali Jholunge Suspension Bridge deck (z: 21.5..23.5, x: 35.4..49.2)
   if (z >= 21.5 && z <= 23.5 && x >= 35.4 && x <= 49.2) {
@@ -558,17 +596,18 @@ export function createNepalSurroundings(
     seed: number;
     fishtail?: boolean;
   }[] = [
-    { x: -138, z: -64, r: 26, h: 38, seed: 1.2 },
-    { x: -102, z: -86, r: 28, h: 48, seed: 2.6 },
-    { x: -64, z: -96, r: 30, h: 54, seed: 3.9 },
-    { x: -26, z: -104, r: 34, h: 60, seed: 5.1, fishtail: true }, // Machhapuchhre twin spire
-    { x: 10, z: -108, r: 36, h: 66, seed: 6.4 }, // Sagarmatha majestic central peak
-    { x: 46, z: -98, r: 32, h: 56, seed: 7.8 },
-    { x: 84, z: -86, r: 30, h: 50, seed: 9.1 },
-    { x: 122, z: -68, r: 27, h: 40, seed: 10.5 },
-    { x: -146, z: -26, r: 24, h: 34, seed: 11.7 },
-    { x: 172, z: -74, r: 28, h: 44, seed: 12.9 },
-    { x: 222, z: -78, r: 30, h: 48, seed: 14.1, fishtail: true },
+    { x: -232, z: -120, r: 34, h: 52, seed: 0.7 },
+    { x: -182, z: -146, r: 36, h: 58, seed: 1.2 },
+    { x: -124, z: -158, r: 38, h: 64, seed: 2.6 },
+    { x: -64, z: -166, r: 40, h: 70, seed: 3.9 },
+    { x: -12, z: -176, r: 44, h: 78, seed: 5.1, fishtail: true }, // Machhapuchhre twin spire
+    { x: 42, z: -180, r: 46, h: 84, seed: 6.4 }, // Sagarmatha majestic central peak
+    { x: 96, z: -170, r: 42, h: 74, seed: 7.8 },
+    { x: 152, z: -158, r: 38, h: 66, seed: 9.1 },
+    { x: 208, z: -148, r: 36, h: 58, seed: 10.5 },
+    { x: -242, z: -48, r: 30, h: 44, seed: 11.7 },
+    { x: 268, z: -136, r: 36, h: 56, seed: 12.9 },
+    { x: 312, z: -120, r: 34, h: 54, seed: 14.1, fishtail: true },
   ];
 
   himalPeakSpecs.forEach((p) => {
@@ -579,17 +618,17 @@ export function createNepalSurroundings(
     himalGroup.add(mesh);
   });
 
-  // Ring B: Distant Scenic Foothill Backdrop ("Pahad") pushed cleanly behind walkable bounds & Airport corridor
+  // Ring B: Distant Scenic Foothill Backdrop ("Pahad") pushed cleanly outside cities & walkable bounds
   const terracedHillSpecs: { x: number; z: number; rx: number; rz: number; h: number; seed: number }[] = [
-    { x: -96, z: -68, rx: 26, rz: 16, h: 14.5, seed: 1.1 },
-    { x: -46, z: -72, rx: 26, rz: 16, h: 16.0, seed: 2.4 },
-    { x: -4, z: -74, rx: 28, rz: 18, h: 17.5, seed: 3.7 },
-    { x: 36, z: -72, rx: 25, rz: 16, h: 15.5, seed: 4.9 },
-    { x: 88, z: -68, rx: 26, rz: 16, h: 15.0, seed: 6.2 },
-    { x: -140, z: -24, rx: 20, rz: 20, h: 13.0, seed: 7.4 },
-    { x: -142, z: 46, rx: 20, rz: 20, h: 12.0, seed: 8.6 },
-    { x: 148, z: -62, rx: 24, rz: 18, h: 14.5, seed: 9.8 },
-    { x: 168, z: 72, rx: 24, rz: 18, h: 13.0, seed: 10.9 },
+    { x: -165, z: -120, rx: 32, rz: 20, h: 17.5, seed: 1.1 },
+    { x: -95, z: -126, rx: 32, rz: 20, h: 18.5, seed: 2.4 },
+    { x: -22, z: -128, rx: 34, rz: 20, h: 20.0, seed: 3.7 },
+    { x: 52, z: -126, rx: 32, rz: 20, h: 18.5, seed: 4.9 },
+    { x: 128, z: -122, rx: 32, rz: 20, h: 17.5, seed: 6.2 },
+    { x: -236, z: -44, rx: 24, rz: 24, h: 15.0, seed: 7.4 },
+    { x: -232, z: 72, rx: 24, rz: 24, h: 14.0, seed: 8.6 },
+    { x: 215, z: -118, rx: 30, rz: 20, h: 17.0, seed: 9.8 },
+    { x: 318, z: 86, rx: 24, rz: 20, h: 15.0, seed: 10.9 },
   ];
 
   terracedHillSpecs.forEach((h) => {
@@ -600,11 +639,11 @@ export function createNepalSurroundings(
   });
 
   // Ring C: Continuous Walkable & Drivable 3D Dhadha Hills & Jungle Terrain Heightfield!
-  const terrainW = 268;
-  const terrainD = 168;
-  const terrainGeo = track(new THREE.PlaneGeometry(terrainW, terrainD, 108, 68));
+  const terrainW = 590;
+  const terrainD = 360;
+  const terrainGeo = track(new THREE.PlaneGeometry(terrainW, terrainD, 156, 94));
   terrainGeo.rotateX(-Math.PI / 2);
-  terrainGeo.translate(0, 0, -4);
+  terrainGeo.translate(42, 0, 0);
   const tPos = terrainGeo.attributes.position as THREE.BufferAttribute;
   const tColors = new Float32Array(tPos.count * 3);
   const cGrass = new THREE.Color(0x22c55e);
@@ -681,9 +720,17 @@ export function createNepalSurroundings(
       // Hilltop Rest Shelter Pavilion
       for (let k = 0; k < 4; k++) {
         const ang = (k / 4) * Math.PI * 2 + Math.PI / 4;
+        const postX = Math.cos(ang) * 1.9;
+        const postZ = Math.sin(ang) * 1.9;
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.3, 8), newariWoodMat);
-        post.position.set(Math.cos(ang) * 1.9, 1.2, Math.sin(ang) * 1.9);
+        post.position.set(postX, 1.2, postZ);
         summit.add(post);
+        obstacles.push({
+          minX: sx + postX - 0.16,
+          maxX: sx + postX + 0.16,
+          minZ: sz + postZ - 0.16,
+          maxZ: sz + postZ + 0.16,
+        });
       }
       const roof = new THREE.Mesh(new THREE.ConeGeometry(2.85, 1.1, 4), pagodaRoofMat);
       roof.rotation.y = Math.PI / 4;
@@ -700,6 +747,7 @@ export function createNepalSurroundings(
       const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 0.38, 10), whitewashMat);
       topCap.position.y = 1.02;
       summit.add(topCap);
+      obstacles.push({ minX: sx - 1.12, maxX: sx + 1.12, minZ: sz - 1.12, maxZ: sz + 1.12 });
     }
 
     const poleCoords: [number, number][] = [
@@ -712,6 +760,7 @@ export function createNepalSurroundings(
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 3.1, 7), newariWoodMat);
       pole.position.set(px, 1.55, pz);
       summit.add(pole);
+      obstacles.push({ minX: sx + px - 0.14, maxX: sx + px + 0.14, minZ: sz + pz - 0.14, maxZ: sz + pz + 0.14 });
     });
     addPrayerFlagLine(
       new THREE.Vector3(sx - 2.8, sy + 2.95, sz - 2.2),
@@ -730,6 +779,7 @@ export function createNepalSurroundings(
     const bench = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.12, 0.5), newariWoodMat);
     bench.position.set(0, 0.48, 2.15);
     summit.add(bench);
+    obstacles.push({ minX: sx - 0.9, maxX: sx + 0.9, minZ: sz + 1.82, maxZ: sz + 2.48 });
     himalGroup.add(summit);
   };
 
@@ -743,34 +793,43 @@ export function createNepalSurroundings(
     if (pz >= 7.0 && pz <= 21.0) return; // Highway & sidewalks completely clear!
     if (Math.abs(px - getNepalRiverCenterX(pz)) < 6.8) return; // Keep river gorge open
     if (px > -48 && px < 52 && pz > -24 && pz < 38) return; // Keep main neighborhood clear
-    // Keep summit overlooks clear
+    if (px > 112 && px < 248 && pz > -24 && pz < 54) return; // Keep airport tarmac, runway & apron clear
+    // Keep summit overlooks, curved roads, roundabouts, Phewa Lake & cities clear
     if (Math.hypot(px + 82, pz + 28) < 5.5) return;
     if (Math.hypot(px - 86, pz + 28) < 5.5) return;
     if (Math.hypot(px + 8, pz + 46) < 5.5) return;
+    if (isOnCurvedRoadOrCity(px, pz, 2.4)) return;
+    const sc = 0.85 + (seed % 5) * 0.16;
     pineCoords.push({
       x: px,
       z: pz,
-      sc: 0.85 + (seed % 5) * 0.16,
+      sc,
       rot: seed * 1.13,
+    });
+    obstacles.push({
+      minX: px - 0.28 * sc,
+      maxX: px + 0.28 * sc,
+      minZ: pz - 0.28 * sc,
+      maxZ: pz + 0.28 * sc,
     });
   };
 
-  const maxPines = isSoftwareGl ? 64 : 112;
+  const maxPines = isSoftwareGl ? 84 : 156;
   for (let i = 0; i < maxPines; i++) {
     let px = 0;
     let pz = 0;
-    if (i < maxPines * 0.5) {
-      const t = i / (maxPines * 0.5);
-      px = -106 + t * 212 + Math.sin(i * 2.9) * 3.5;
-      pz = -34 - (i % 5) * 5.2;
-    } else if (i < maxPines * 0.75) {
-      const j = i - Math.floor(maxPines * 0.5);
-      px = -58 - (j % 6) * 8.2;
-      pz = j % 2 === 0 ? -4 - (j % 4) * 9.5 : 26 + (j % 3) * 8.8;
+    if (i < maxPines * 0.48) {
+      const t = i / (maxPines * 0.48);
+      px = -195 + t * 475 + Math.sin(i * 2.9) * 4.5;
+      pz = -34 - (i % 7) * 9.5;
+    } else if (i < maxPines * 0.74) {
+      const j = i - Math.floor(maxPines * 0.48);
+      px = -58 - (j % 10) * 14.2;
+      pz = j % 2 === 0 ? -6 - (j % 5) * 14.5 : 26 + (j % 4) * 16.5;
     } else {
-      const j = i - Math.floor(maxPines * 0.75);
-      px = 60 + (j % 6) * 8.2;
-      pz = j % 2 === 0 ? -4 - (j % 4) * 9.5 : 27 + (j % 3) * 8.6;
+      const j = i - Math.floor(maxPines * 0.74);
+      px = 60 + (j % 12) * 17.5;
+      pz = j % 2 === 0 ? -6 - (j % 5) * 14.5 : 28 + (j % 4) * 16.5;
     }
     tryAddPine(px, pz, i);
   }
@@ -834,8 +893,8 @@ export function createNepalSurroundings(
     [94, 42, -0.75],
     [58, -40, 0.25],
     [-54, -44, -0.15],
-  ];
-  const hutCount = isSoftwareGl ? 6 : hutSpecs.length;
+  ].filter(([hx, hz]) => !isOnCurvedRoadOrCity(hx, hz, 3.0)) as [number, number, number][];
+  const hutCount = isSoftwareGl ? Math.min(6, hutSpecs.length) : hutSpecs.length;
   const hutWallGeo = track(new THREE.BoxGeometry(2.8, 1.8, 2.2));
   const hutRoofGeo = track(new THREE.ConeGeometry(2.55, 1.25, 4));
   const hutWallMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }));
@@ -865,7 +924,9 @@ export function createNepalSurroundings(
   if (hutWalls.instanceColor) hutWalls.instanceColor.needsUpdate = true;
   hutRoofs.instanceMatrix.needsUpdate = true;
   if (hutRoofs.instanceColor) hutRoofs.instanceColor.needsUpdate = true;
-  himalGroup.add(hutWalls, hutRoofs);
+  if (hutCount > 0) {
+    himalGroup.add(hutWalls, hutRoofs);
+  }
 
   // Crimson Laligurans (Rhododendron) Blooms scattered on hillside ridges
   const bloomCount = isSoftwareGl ? 24 : 46;
@@ -928,6 +989,7 @@ export function createNepalSurroundings(
   const jungleFoliagePalette = [0x15803d, 0x16a34a, 0x166534, 0x22c55e];
   for (let i = 0; i < activeJungleCount; i++) {
     const js = jungleSpots[i];
+    if (isOnCurvedRoadOrCity(js.x, js.z, 2.2)) continue;
     const jy = getNepalSurfaceFloorY(js.x, js.z);
     const treeStyle: 'shade' | 'blossom' | 'fruit' = js.blossoms
       ? 'blossom'
@@ -951,24 +1013,31 @@ export function createNepalSurroundings(
   }
 
   // Jungle Ground Ferns & Mossy Forest Boulders along walking trails
-  const fernCount = isSoftwareGl ? 36 : 72;
-  const fernGeo = track(new THREE.DodecahedronGeometry(0.45, 0));
-  const fernMat = track(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.85 }));
-  const ferns = new THREE.InstancedMesh(fernGeo, fernMat, fernCount);
-  for (let i = 0; i < fernCount; i++) {
+  const fernCoords: [number, number][] = [];
+  const rawFernCount = isSoftwareGl ? 36 : 72;
+  for (let i = 0; i < rawFernCount; i++) {
     const isEast = i % 2 === 0;
     const isNorth = i % 4 >= 2;
     const fx = (isEast ? 1 : -1) * (58 + ((i * 13) % 44));
     const fz = isNorth ? -4 - ((i * 7) % 34) : 24 + ((i * 7) % 28);
-    const fy = getNepalSurfaceFloorY(fx, fz);
-    dummy.position.set(fx, fy + 0.16, fz);
-    dummy.scale.set(1.2, 0.52, 1.2);
-    dummy.rotation.set(0, i * 0.9, 0);
-    dummy.updateMatrix();
-    ferns.setMatrixAt(i, dummy.matrix);
+    if (!isOnCurvedRoadOrCity(fx, fz, 1.8)) fernCoords.push([fx, fz]);
   }
-  ferns.instanceMatrix.needsUpdate = true;
-  himalGroup.add(ferns);
+  const fernGeo = track(new THREE.DodecahedronGeometry(0.45, 0));
+  const fernMat = track(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.85 }));
+  if (fernCoords.length > 0) {
+    const ferns = new THREE.InstancedMesh(fernGeo, fernMat, fernCoords.length);
+    for (let i = 0; i < fernCoords.length; i++) {
+      const [fx, fz] = fernCoords[i];
+      const fy = getNepalSurfaceFloorY(fx, fz);
+      dummy.position.set(fx, fy + 0.16, fz);
+      dummy.scale.set(1.2, 0.52, 1.2);
+      dummy.rotation.set(0, i * 0.9, 0);
+      dummy.updateMatrix();
+      ferns.setMatrixAt(i, dummy.matrix);
+    }
+    ferns.instanceMatrix.needsUpdate = true;
+    himalGroup.add(ferns);
+  }
 
   // Wooden Trail Entrance Archways leading from Road Sidewalk into Surya Jungle & West Forest!
   [
@@ -1076,9 +1145,9 @@ export function createNepalSurroundings(
   // 3. FLOWING 3D HIMALAYAN KHOLA RIVER + STONES + ROAD BRIDGE + JHOLUNGE PUL
   // =========================================================================
   const riverGroup = new THREE.Group();
-  const zMin = -88;
-  const zMax = 76;
-  const zSegs = 132;
+  const zMin = -148;
+  const zMax = 136;
+  const zSegs = 210;
   const riverHalfW = 3.15;
 
   // Build curved ribbon geometry for both dark riverbed and animated water surface
@@ -1158,12 +1227,16 @@ export function createNepalSurroundings(
   const bankRocks: { x: number; y: number; z: number; sx: number; sy: number; sz: number; rot: number; col: number }[] = [];
   const rockTints = [0x94a3b8, 0x64748b, 0xa8a29e, 0x78716c, 0xcbd5e1];
 
-  for (let rz = -52; rz <= 54; rz += 1.65) {
-    // Keep Road Bridge approach clean (z: 10.6..17.0) and Ghat steps clear (z: 19.6..25.4 on west bank)
+  for (let rz = -120; rz <= 110; rz += 2.2) {
+    // Keep Road Bridges (main z: 10.6..17.0, North z: -39.5..-32.5, South z: 52.5..59.5) and Ghat steps clear
     const cx = getNepalRiverCenterX(rz);
     const bankW = riverHalfW + 0.25 + Math.sin(rz * 0.14) * 0.28;
 
-    if (rz < 10.5 || rz > 17.2) {
+    const onBridgeGap =
+      (rz >= 10.5 && rz <= 17.2) ||
+      (rz >= -39.5 && rz <= -32.5) ||
+      (rz >= 52.5 && rz <= 59.5);
+    if (!onBridgeGap) {
       if (!(rz >= 19.4 && rz <= 25.6)) {
         bankRocks.push({
           x: cx - bankW - ((Math.abs(rz * 7) % 5) * 0.08),
@@ -1236,11 +1309,10 @@ export function createNepalSurroundings(
   bankInstanced.receiveShadow = true;
   riverGroup.add(bankInstanced);
 
-  // River Obstacle Boxes (leave BOTH Road Bridge z:10.9..16.7 AND Suspension Bridge z:21.55..23.45 wide open!)
+  // Road Bridge parapet curbs (leave Khola river banks & Ghat steps open so Purnima can enter to swim!)
   obstacles.push(
-    { minX: 39.3, maxX: 46.2, minZ: -64.0, maxZ: 10.85 },
-    { minX: 39.3, maxX: 46.2, minZ: 16.75, maxZ: 21.48 },
-    { minX: 39.3, maxX: 46.2, minZ: 23.52, maxZ: 60.0 }
+    { minX: 36.2, maxX: 48.8, minZ: 10.86, maxZ: 11.12 },
+    { minX: 36.2, maxX: 48.8, minZ: 16.48, maxZ: 16.74 }
   );
 
   // 3A. Arched Stone Road Bridge across the Khola (z = 13.8, x = 36.0..49.0)
@@ -1411,6 +1483,7 @@ export function createNepalSurroundings(
   const dharaFrame = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.85, 0.9), stoneDarkMat);
   dharaFrame.position.set(38.1, 0.44, 20.3);
   ghatGroup.add(dharaFrame);
+  obstacles.push({ minX: 37.8, maxX: 38.45, minZ: 19.75, maxZ: 20.85 });
   const dharaSpout = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.16, 0.22), copperTrimMat);
   dharaSpout.position.set(38.55, 0.58, 20.3);
   ghatGroup.add(dharaSpout);
@@ -1456,6 +1529,7 @@ export function createNepalSurroundings(
   const dungaBoat = new THREE.Group();
   dungaBoat.position.set(40.15, 0.14, 24.8);
   dungaBoat.rotation.y = 0.12;
+  obstacles.push({ minX: 39.6, maxX: 40.75, minZ: 23.3, maxZ: 26.2 });
   const boatHull = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.24, 2.45), newariWoodMat);
   dungaBoat.add(boatHull);
   const boatBow = new THREE.Mesh(new THREE.ConeGeometry(0.44, 0.8, 4), newariWoodMat);
@@ -1857,6 +1931,12 @@ export function createNepalSurroundings(
     col.position.set(gx, 1.5, gz);
     col.castShadow = true;
     gazebo.add(col);
+    obstacles.push({
+      minX: 60.5 + gx - 0.22,
+      maxX: 60.5 + gx + 0.22,
+      minZ: 22.5 + gz - 0.22,
+      maxZ: 22.5 + gz + 0.22,
+    });
   }
   const gRoof = new THREE.Mesh(new THREE.ConeGeometry(3.75, 1.45, 6), pagodaRoofMat);
   gRoof.position.y = 3.55;
@@ -1943,6 +2023,12 @@ export function createNepalSurroundings(
   const airport = createAirportComplex(obstacles, isSoftwareGl);
   group.add(airport.group);
 
+  // =========================================================================
+  // 7. WINDING HIGHWAYS ("GUMAURO BATO"), ROUNDABOUTS, PHEWA LAKE & 4 CITIES
+  // =========================================================================
+  const cityWorld = createCityWorld(obstacles, isSoftwareGl);
+  group.add(cityWorld.group);
+
   // Bell oscillation physics state
   let bellAmp = 0;
   let bellTime = 0;
@@ -2004,11 +2090,15 @@ export function createNepalSurroundings(
 
     // 6. Airport ATC Radar, Windsock, Runway Lights & Flyable Jet/Heli Rotors
     airport.update(elapsed, delta, isNightOrDusk, planeDriven, planeBoost, heliDriven, heliBoost);
+
+    // 7. Curved Highways, Phewa Lake Boats & 4 City District Lights
+    cityWorld.update(elapsed, delta, isNightOrDusk);
   };
 
   return {
     group,
     airport,
+    cityWorld,
     waterTexture,
     prayerFlagMeshes,
     diyoFlames,
@@ -2021,6 +2111,7 @@ export function createNepalSurroundings(
     update,
     dispose: () => {
       airport.dispose();
+      cityWorld.dispose();
       disposables.forEach((d) => d.dispose());
     },
   };

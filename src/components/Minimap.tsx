@@ -1,5 +1,12 @@
 import React, { useState } from 'react';
 import { Compass, MapPin, Maximize2, Minimize2, X } from 'lucide-react';
+import * as THREE from 'three';
+import {
+  CITY_DISTRICTS,
+  PHEWA_LAKE,
+  ROUNDABOUT_CENTERS,
+  WINDING_ROADS,
+} from '../game/three/cityWorld';
 import { HOUSE_ROOMS, getHouseBounds } from '../game/three/house';
 import { HouseLevel, RoomId } from '../game/types';
 import { MinimapSnapshot } from './GameScene';
@@ -11,6 +18,23 @@ interface MinimapProps {
   onToggleExpanded?: () => void;
   onSelectMapPoint?: (worldX: number, worldZ: number, targetRoom?: RoomId) => void;
 }
+
+const SAMPLED_CURVED_ROADS: Array<{ id: string; width: number; pts: [number, number][] }> =
+  WINDING_ROADS.map((road) => {
+    const curve = new THREE.CatmullRomCurve3(
+      road.points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+      Boolean(road.closed),
+      'catmullrom',
+      0.45
+    );
+    const segs = Math.max(14, road.points.length * 5);
+    const pts: [number, number][] = [];
+    for (let i = 0; i <= segs; i++) {
+      const p = curve.getPointAt(i / segs);
+      pts.push([p.x, p.z]);
+    }
+    return { id: road.id, width: road.width, pts };
+  });
 
 const NEIGHBORHOOD_LANDMARKS: Array<{
   label: string;
@@ -24,15 +48,15 @@ const NEIGHBORHOOD_LANDMARKS: Array<{
   { label: 'Skyline Office', x: 18.5, z: 9.0, room: 'outdoor', color: 'bg-sky-500' },
   { label: 'Pashupati Mandir', x: 28.6, z: 22.8, room: 'outdoor', color: 'bg-rose-600' },
   { label: 'Suspension Bridge', x: 42.0, z: 22.5, room: 'outdoor', color: 'bg-cyan-500' },
+  { label: 'Lalitpur City', x: -124.0, z: 74.0, room: 'outdoor', color: 'bg-amber-600' },
+  { label: 'Pokhara Lakeside', x: -158.0, z: -12.0, room: 'outdoor', color: 'bg-sky-500' },
+  { label: 'Phewa Lake', x: -143.0, z: 31.5, room: 'outdoor', color: 'bg-cyan-500' },
+  { label: 'Surya Nagar City', x: 92.0, z: 74.5, room: 'outdoor', color: 'bg-indigo-500' },
+  { label: 'Birat Metro', x: 268.0, z: 22.0, room: 'outdoor', color: 'bg-violet-600' },
   { label: 'East Himal Gazebo', x: 60.5, z: 22.5, room: 'outdoor', color: 'bg-emerald-600' },
-  { label: 'East Chautari', x: 56.5, z: 6.0, room: 'outdoor', color: 'bg-teal-600' },
   { label: 'Police Office', x: 71.0, z: 7.4, room: 'outdoor', color: 'bg-blue-700' },
-  { label: 'West Tea Plaza', x: -48.5, z: 6.0, room: 'outdoor', color: 'bg-amber-600' },
-  { label: 'South Meadow Trail', x: 12.0, z: 33.4, room: 'outdoor', color: 'bg-lime-600' },
   { label: 'West Dhadha Hill', x: -82.0, z: -28.0, room: 'outdoor', color: 'bg-emerald-500' },
   { label: 'East Dhadha Peak', x: 86.0, z: -28.0, room: 'outdoor', color: 'bg-green-600' },
-  { label: 'Surya Jungle', x: 76.0, z: 34.0, room: 'outdoor', color: 'bg-emerald-700' },
-  { label: 'West Forest Trail', x: -76.0, z: 34.0, room: 'outdoor', color: 'bg-teal-700' },
   { label: 'Tribhuvan Airport', x: 136.0, z: 21.0, room: 'outdoor', color: 'bg-sky-600' },
   { label: 'Helipad (H)', x: 148.0, z: 19.4, room: 'outdoor', color: 'bg-rose-600' },
 ];
@@ -51,10 +75,10 @@ export const Minimap: React.FC<MinimapProps> = ({
     const W = large ? 320 : 112;
     const H = large ? 200 : 82;
 
-    const worldMinX = indoorZoom ? bounds.minX - 0.9 : Math.min(-116, bounds.minX - 2.0);
-    const worldMaxX = indoorZoom ? bounds.maxX + 0.9 : Math.max(242, bounds.maxX + 4.0);
-    const worldMinZ = indoorZoom ? bounds.minZ - 0.8 : Math.min(-62, bounds.minZ - 1.2);
-    const worldMaxZ = indoorZoom ? bounds.maxZ + 1.0 : Math.max(60, bounds.maxZ + 12.0);
+    const worldMinX = indoorZoom ? bounds.minX - 0.9 : Math.min(-222, bounds.minX - 2.0);
+    const worldMaxX = indoorZoom ? bounds.maxX + 0.9 : Math.max(310, bounds.maxX + 4.0);
+    const worldMinZ = indoorZoom ? bounds.minZ - 0.8 : Math.min(-126, bounds.minZ - 1.2);
+    const worldMaxZ = indoorZoom ? bounds.maxZ + 1.0 : Math.max(122, bounds.maxZ + 12.0);
 
     const spanX = worldMaxX - worldMinX;
     const spanZ = worldMaxZ - worldMinZ;
@@ -70,10 +94,10 @@ export const Minimap: React.FC<MinimapProps> = ({
       const rect = e.currentTarget.getBoundingClientRect();
       const svgX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * W;
       const svgY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * H;
-      const wx = worldMinX + (svgX - offsetX) / scale;
-      const wz = worldMinZ + (svgY - offsetY) / scale;
-      const clampedX = Math.max(-112, Math.min(236, wx));
-      const clampedZ = Math.max(-58, Math.min(56, wz));
+      const wx = worldMinX + (svgX - offsetX) * 1 / scale;
+      const wz = worldMinZ + (svgY - offsetY) * 1 / scale;
+      const clampedX = Math.max(-220, Math.min(308, wx));
+      const clampedZ = Math.max(-125, Math.min(120, wz));
 
       let targetRoom: RoomId = 'outdoor';
       if (
@@ -219,6 +243,54 @@ export const Minimap: React.FC<MinimapProps> = ({
               stroke="#22c55e"
               strokeWidth="0.6"
             />
+            {/* 4 City District Plazas (Lalitpur, Pokhara Lakeside, Surya Nagar & Birat Metro) */}
+            {CITY_DISTRICTS.map((cd) => {
+              const cx = toMapX(cd.minX);
+              const cy = toMapY(cd.minZ);
+              const cw = Math.max(6, toMapX(cd.maxX) - cx);
+              const ch = Math.max(6, toMapY(cd.maxZ) - cy);
+              return (
+                <g key={cd.id}>
+                  <rect
+                    x={cx}
+                    y={cy}
+                    width={cw}
+                    height={ch}
+                    rx="3"
+                    fill="#334155"
+                    fillOpacity="0.62"
+                    stroke="#f59e0b"
+                    strokeOpacity="0.7"
+                    strokeWidth="0.7"
+                  />
+                  {large && (
+                    <text
+                      x={cx + cw * 0.5}
+                      y={cy + 9}
+                      fontSize={fs * 0.85}
+                      fontWeight="bold"
+                      textAnchor="middle"
+                      fill="#fde68a"
+                    >
+                      {cd.name.toUpperCase()}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+
+            {/* Phewa Mirror Lake in Pokhara Lakeside */}
+            <ellipse
+              cx={toMapX(PHEWA_LAKE.cx)}
+              cy={toMapY(PHEWA_LAKE.cz)}
+              rx={Math.max(4, PHEWA_LAKE.rx * scale)}
+              ry={Math.max(3, PHEWA_LAKE.rz * scale)}
+              fill="#0284c7"
+              fillOpacity="0.88"
+              stroke="#7dd3fc"
+              strokeWidth="0.8"
+            />
+
             {/* Main East-West Highway */}
             <rect
               x={0}
@@ -227,6 +299,43 @@ export const Minimap: React.FC<MinimapProps> = ({
               height={Math.max(4, toMapY(16.4) - toMapY(11.1))}
               fill="#475569"
             />
+
+            {/* Winding Curved Highways ("Gumauro Bato") & City Roundabouts (Chowks) */}
+            {SAMPLED_CURVED_ROADS.map((road) => {
+              const ptsAttr = road.pts
+                .map(([rx, rz]) => `${toMapX(rx).toFixed(1)},${toMapY(rz).toFixed(1)}`)
+                .join(' ');
+              const strokeW = Math.max(large ? 3.2 : 1.6, road.width * scale);
+              return (
+                <polyline
+                  key={road.id}
+                  points={ptsAttr}
+                  fill="none"
+                  stroke="#475569"
+                  strokeWidth={strokeW}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              );
+            })}
+            {ROUNDABOUT_CENTERS.map((rb) => (
+              <g key={rb.id}>
+                <circle
+                  cx={toMapX(rb.x)}
+                  cy={toMapY(rb.z)}
+                  r={Math.max(2.5, rb.outerR * scale)}
+                  fill="#475569"
+                />
+                <circle
+                  cx={toMapX(rb.x)}
+                  cy={toMapY(rb.z)}
+                  r={Math.max(1.2, rb.innerR * scale)}
+                  fill="#22c55e"
+                  stroke="#cbd5e1"
+                  strokeWidth="0.5"
+                />
+              </g>
+            ))}
             {/* South Meadow Stroll Trail */}
             <rect
               x={toMapX(-34)}
@@ -373,7 +482,7 @@ export const Minimap: React.FC<MinimapProps> = ({
               </text>
             )}
 
-            {/* Flowing Khola Mountain River + Road & Jholunge Suspension Bridges */}
+            {/* Flowing Khola Mountain River + North/Main/South Road Bridges & Jholunge Bridge */}
             <path
               d={`M ${toMapX(43.2)} ${0} Q ${toMapX(41.2)} ${toMapY(10)} ${toMapX(42.8)} ${toMapY(20)} T ${toMapX(42.2)} ${H}`}
               fill="none"
@@ -381,15 +490,18 @@ export const Minimap: React.FC<MinimapProps> = ({
               strokeWidth={Math.max(3, toMapX(45.8) - toMapX(40.0))}
               strokeOpacity="0.82"
             />
-            <rect
-              x={toMapX(36.0)}
-              y={toMapY(11.1)}
-              width={Math.max(3, toMapX(49.0) - toMapX(36.0))}
-              height={Math.max(3, toMapY(16.4) - toMapY(11.1))}
-              fill="#64748b"
-              stroke="#cbd5e1"
-              strokeWidth="0.7"
-            />
+            {[-36.0, 13.8, 56.0].map((bz) => (
+              <rect
+                key={bz}
+                x={toMapX(36.0)}
+                y={toMapY(bz - 2.7)}
+                width={Math.max(3, toMapX(49.0) - toMapX(36.0))}
+                height={Math.max(2.5, toMapY(bz + 2.7) - toMapY(bz - 2.7))}
+                fill="#64748b"
+                stroke="#cbd5e1"
+                strokeWidth="0.7"
+              />
+            ))}
             <rect
               x={toMapX(35.6)}
               y={toMapY(21.6)}

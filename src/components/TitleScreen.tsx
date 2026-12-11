@@ -38,9 +38,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     };
     window.addEventListener('resize', syncOrientation);
     window.addEventListener('orientationchange', syncOrientation);
+    document.addEventListener('fullscreenchange', syncOrientation);
     return () => {
       window.removeEventListener('resize', syncOrientation);
       window.removeEventListener('orientationchange', syncOrientation);
+      document.removeEventListener('fullscreenchange', syncOrientation);
     };
   }, []);
 
@@ -50,22 +52,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   return (
     <div
-      onClick={() => {
-        if (!isFullscreen) onEnterFullscreen?.();
-      }}
       className="fixed inset-0 w-full h-full z-40 overflow-hidden select-none bg-gradient-to-b from-sky-400 via-amber-200 to-emerald-600"
     >
 
-      {/* Fast WebP full-bleed animated illustrated scene featuring the House, Purnima & Umesh */}
+      {/* Fast WebP full-bleed illustrated scene featuring the House, Purnima & Umesh (steady 1:1 framing, no zoom) */}
       {!imageFailed && (
         <img
           src={activeTitleSrc}
           alt="House Wife cozy home with Purnima and Umesh in the sunny garden"
           fetchPriority="high"
-          decoding="async"
+          loading="eager"
+          decoding="sync"
           referrerPolicy="no-referrer"
           onError={() => setImageFailed(true)}
-          className="absolute inset-0 w-full h-full object-cover object-center title-bg-pan"
+          className="absolute inset-0 w-full h-full object-cover object-center"
         />
       )}
 
@@ -217,7 +217,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               onClick={() => {
                 sound.unlockAudio();
                 sound.playTap();
-                onEnterFullscreen?.();
                 onPlay();
               }}
               className="title-play-pulse relative overflow-hidden w-full h-14 sm:h-16 rounded-2xl bg-gradient-to-b from-fuchsia-400 via-purple-500 to-purple-700 border-2 border-purple-950 shadow-[0_6px_0_#3b0764,0_12px_24px_rgba(15,23,42,0.45)] flex items-center justify-center hover:brightness-110 active:translate-y-1 active:shadow-[0_2px_0_#3b0764] transition duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300 whitespace-nowrap"
@@ -239,7 +238,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     onClick={() => {
                       sound.unlockAudio();
                       sound.playTap();
-                      onEnterFullscreen?.();
                       onNewGame();
                     }}
                     className="group title-btn-float-a relative overflow-hidden w-full h-12 rounded-2xl bg-gradient-to-b from-sky-300 via-sky-500 to-blue-700 border-2 border-blue-950 shadow-[0_4px_0_#1e3a8a,0_8px_16px_rgba(15,23,42,0.4)] px-4 flex items-center justify-center gap-2 text-white font-display font-extrabold text-sm tracking-wide hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_#1e3a8a] transition duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-amber-300 whitespace-nowrap shrink-0"
@@ -256,7 +254,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     onClick={() => {
                       sound.unlockAudio();
                       sound.playTap();
-                      onEnterFullscreen?.();
                       onOpenSettings();
                     }}
                     aria-label="Settings"
@@ -276,7 +273,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   onClick={() => {
                     sound.unlockAudio();
                     sound.playTap();
-                    onEnterFullscreen?.();
                     onOpenSettings();
                   }}
                   className="group title-btn-float-a relative overflow-hidden w-full h-12 rounded-2xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 border-2 border-amber-950 shadow-[0_4px_0_#78350f,0_8px_16px_rgba(15,23,42,0.4)] px-5 flex items-center justify-center gap-2 text-amber-950 font-display font-black text-base tracking-wide hover:brightness-105 active:translate-y-0.5 active:shadow-[0_2px_0_#78350f] transition duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white whitespace-nowrap"

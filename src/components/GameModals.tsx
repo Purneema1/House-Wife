@@ -70,6 +70,8 @@ interface GameModalsProps {
   onUpdateSettings: (patch: Partial<GameState['settings']>) => void;
   onWeatherChange: (mode: GameState['weatherMode']) => void;
   onOpenHudCustomizer: () => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   onResetSave: () => void;
 }
 
@@ -394,6 +396,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
   onUpdateSettings,
   onWeatherChange,
   onOpenHudCustomizer,
+  isFullscreen = false,
+  onToggleFullscreen,
   onResetSave,
 }) => {
   const [shopTab, setShopTab] = useState<ShopCategory>('groceries');
@@ -1586,6 +1590,30 @@ export const GameModals: React.FC<GameModalsProps> = ({
                   ))}
                 </div>
               </div>
+
+              {onToggleFullscreen && (
+                <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">Browser Fullscreen</div>
+                    <div className="text-xs text-slate-500">
+                      Expand view edge-to-edge (Install App hides browser bar without banner)
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      onToggleFullscreen();
+                    }}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold min-h-[40px] whitespace-nowrap ${
+                      isFullscreen
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {isFullscreen ? 'On' : 'Off'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
