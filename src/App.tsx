@@ -17,6 +17,7 @@ import {
   Menu,
   MessageCircle,
   Moon,
+  Music,
   Pause,
   Plane,
   RotateCcw,
@@ -448,11 +449,18 @@ export default function App() {
     showToast,
   ]);
 
-  // Sync sound setting & master volume
+  // Sync sound setting, background music & master volume
   useEffect(() => {
-    sound.enabled = gameState.settings.soundEnabled;
-    sound.volume = gameState.settings.soundVolume ?? 0.9;
-  }, [gameState.settings.soundEnabled, gameState.settings.soundVolume]);
+    sound.syncMusicSettings(
+      gameState.settings.soundEnabled,
+      gameState.settings.musicEnabled ?? true,
+      gameState.settings.soundVolume ?? 0.9
+    );
+  }, [
+    gameState.settings.soundEnabled,
+    gameState.settings.musicEnabled,
+    gameState.settings.soundVolume,
+  ]);
 
   // Clear pedal & flight holds when exiting a vehicle or plane, and collapse tasks list while driving for clear view
   useEffect(() => {
@@ -521,6 +529,12 @@ export default function App() {
     } else if (activeMiniGame === 'feed_fish') {
       autoWalkTargetRef.current = null;
       setActiveAction('feedFish');
+    } else if (activeMiniGame === 'feed_cat') {
+      autoWalkTargetRef.current = null;
+      setActiveAction('feedCat');
+    } else if (activeMiniGame === 'feed_dog') {
+      autoWalkTargetRef.current = null;
+      setActiveAction('feedDog');
     } else if (activeMiniGame === 'water_garden') {
       autoWalkTargetRef.current = null;
       setActiveAction('waterGarden');
@@ -537,6 +551,8 @@ export default function App() {
       activeAction === 'eat' ||
       activeAction === 'watchTV' ||
       activeAction === 'feedFish' ||
+      activeAction === 'feedCat' ||
+      activeAction === 'feedDog' ||
       activeAction === 'waterGarden'
     ) {
       setActiveAction('idle');
@@ -869,6 +885,11 @@ export default function App() {
         }
       }
 
+      if (station.id === 'sofa_tv') {
+        setActiveMiniGame('watch_tv');
+        return;
+      }
+
       const matchingTasks = visibleTasks.filter((t) => t.stationId === station.id);
       if (matchingTasks.length === 0) return;
 
@@ -941,8 +962,6 @@ export default function App() {
 
       // Brief 3D character animation pose for modal-based chores
       const poseMap: Partial<Record<MiniGameId, PurnimaAction>> = {
-        feed_cat: 'feed',
-        feed_dog: 'feed',
         sleep: 'sleep',
       };
       const pose = poseMap[id] ?? 'idle';
@@ -1170,14 +1189,33 @@ export default function App() {
     [showToast]
   );
 
+  const gameStateRef = useRef(gameState);
+  gameStateRef.current = gameState;
+
   // Shopping handler
   const handleBuyItem = useCallback(
     (item: ShopItemDef) => {
+      const cur = gameStateRef.current;
+      if (cur.money < item.price) return;
+      if (!item.consumable && cur.ownedItems.includes(item.id)) return;
+
+      sound.playCoin();
+      const isWearable =
+        item.category === 'dresses' ||
+        item.category === 'shoes' ||
+        item.category === 'sunglasses';
+      showToast(
+        item.consumable
+          ? `Restocked ${item.name} (+3 in kitchen pantry)`
+          : isWearable
+            ? `Purchased ${item.name}! Placed inside your Bedroom Daraz.`
+            : `Purchased ${item.name}! Placed in ${item.roomLabel}.`
+      );
+
       setGameState((prev) => {
         if (prev.money < item.price) return prev;
         if (!item.consumable && prev.ownedItems.includes(item.id)) return prev;
 
-        sound.playCoin();
         const nextMoney = prev.money - item.price;
         const groceries = { ...prev.groceries };
         const ownedItems = item.consumable ? prev.ownedItems : [...prev.ownedItems, item.id];
@@ -1209,18 +1247,6 @@ export default function App() {
 
         const nextChallenges = prev.weeklyChallenges.map((c) =>
           c.id === 'wc_shop_5' ? { ...c, progress: c.progress + 1 } : c
-        );
-
-        const isWearable =
-          item.category === 'dresses' ||
-          item.category === 'shoes' ||
-          item.category === 'sunglasses';
-        showToast(
-          item.consumable
-            ? `Restocked ${item.name} (+3 in kitchen pantry)`
-            : isWearable
-              ? `Purchased ${item.name}! Placed inside your Bedroom Daraz.`
-              : `Purchased ${item.name}! Placed in ${item.roomLabel}.`
         );
 
         return {
@@ -1365,12 +1391,13 @@ export default function App() {
   const handleGuideToTask = (taskId: TaskId) => {
     const task = DAILY_TASKS.find((t) => t.id === taskId);
     if (!task) return;
-    if (gameState.completedTasksToday.includes(taskId)) {
+    const isAnytimeTv = taskId === 'watch_tv';
+    if (!isAnytimeTv && gameState.completedTasksToday.includes(taskId)) {
       sound.playTap();
       showToast(`"${task.title}" is already completed today!`);
       return;
     }
-    if (activeSequentialTask && taskId !== activeSequentialTask.id) {
+    if (!isAnytimeTv && activeSequentialTask && taskId !== activeSequentialTask.id) {
       sound.playTap();
       showToast(`Locked! Complete "${activeSequentialTask.title}" first.`);
       return;
@@ -1548,6 +1575,7 @@ export default function App() {
 
   const nearStationLocked = Boolean(
     nearStation?.taskId &&
+      nearStation.id !== 'sofa_tv' &&
       activeSequentialTask &&
       activeSequentialTask.stationId !== nearStation.id
   );
@@ -1680,7 +1708,10 @@ export default function App() {
                 onClick={() => {
                   const nextSound = !gameState.settings.soundEnabled;
                   sound.enabled = nextSound;
-                  if (nextSound) sound.playTap();
+                  if (nextSound) {
+                    sound.unlockAudio(true);
+                    sound.playTap();
+                  }
                   setGameState((p) => ({
                     ...p,
                     settings: { ...p.settings, soundEnabled: nextSound },
@@ -1695,6 +1726,26 @@ export default function App() {
                 ) : (
                   <VolumeX className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-400" />
                 )}
+              </button>
+              <button
+                onClick={() => {
+                  const nextMusic = !(gameState.settings.musicEnabled ?? true);
+                  sound.unlockAudio(true);
+                  sound.playTap();
+                  setGameState((p) => ({
+                    ...p,
+                    settings: { ...p.settings, musicEnabled: nextMusic },
+                  }));
+                }}
+                aria-label={(gameState.settings.musicEnabled ?? true) ? 'Mute Background Music' : 'Enable Background Music'}
+                title={(gameState.settings.musicEnabled ?? true) ? 'Music On' : 'Music Off'}
+                className={`p-1 sm:p-1.5 rounded-lg border shrink-0 active:scale-95 transition ${
+                  (gameState.settings.musicEnabled ?? true) && gameState.settings.soundEnabled
+                    ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-300/40 text-emerald-300'
+                    : 'bg-white/10 hover:bg-white/20 border-white/15 text-slate-400'
+                }`}
+              >
+                <Music className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               </button>
               <button
                 onClick={() => {
@@ -1784,14 +1835,15 @@ export default function App() {
               <div className="max-h-40 sm:max-h-52 overflow-y-auto game-scroll border-t border-white/10 divide-y divide-white/10">
                 {visibleTasks.map((task) => {
                   const done = gameState.completedTasksToday.includes(task.id);
-                  const isActive = !done && activeSequentialTask?.id === task.id;
+                  const isAnytime = task.id === 'watch_tv';
+                  const isActive = (!done && activeSequentialTask?.id === task.id) || isAnytime;
                   const isLocked = !done && !isActive;
                   return (
                     <button
                       key={task.id}
                       onClick={() => handleGuideToTask(task.id)}
                       className={`w-full px-2 sm:px-3 py-1.5 sm:py-2 text-left text-[10px] sm:text-[11px] flex items-center justify-between gap-2 ${
-                        done
+                        done && !isAnytime
                           ? 'opacity-55 line-through'
                           : isActive
                             ? 'bg-amber-500/20 hover:bg-amber-500/30'
@@ -1801,10 +1853,12 @@ export default function App() {
                       <span className="truncate flex items-center gap-1 min-w-0">
                         {done && <Check className="w-3 h-3 text-emerald-400 shrink-0" />}
                         {isLocked && <Lock className="w-3 h-3 text-slate-400 shrink-0" />}
-                        {isActive && <Compass className="w-3 h-3 text-amber-300 shrink-0" />}
+                        {isActive && !done && <Compass className="w-3 h-3 text-amber-300 shrink-0" />}
                         <span className="truncate">
-                          <strong className="text-amber-300">{task.timeLabel}</strong> ·{' '}
-                          {task.title}
+                          <strong className="text-amber-300">
+                            {isAnytime ? 'Anytime' : task.timeLabel}
+                          </strong>{' '}
+                          · {task.title}
                         </span>
                       </span>
                       <span className="font-mono-num text-emerald-300 shrink-0">
@@ -2571,7 +2625,8 @@ export default function App() {
                 .filter((t) => t.stationId === stationChooser.id)
                 .map((t) => {
                   const done = gameState.completedTasksToday.includes(t.id);
-                  const isActive = !done && activeSequentialTask?.id === t.id;
+                  const isAnytime = t.id === 'watch_tv';
+                  const isActive = (!done && activeSequentialTask?.id === t.id) || isAnytime;
                   const isLocked = !done && !isActive;
                   return (
                     <button

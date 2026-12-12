@@ -11,6 +11,7 @@ import {
   Lock,
   Monitor,
   Move,
+  Music,
   Package,
   PawPrint,
   Play,
@@ -1428,6 +1429,37 @@ export const GameModals: React.FC<GameModalsProps> = ({
                   }`}
                 >
                   {gameState.settings.soundEnabled ? 'On' : 'Off'}
+                </button>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <Music
+                    className={`w-5 h-5 ${
+                      (gameState.settings.musicEnabled ?? true) && gameState.settings.soundEnabled
+                        ? 'text-sky-600'
+                        : 'text-slate-400'
+                    }`}
+                  />
+                  <div>
+                    <div className="font-bold text-sm text-slate-900">Background Music</div>
+                    <div className="text-xs text-slate-500">Cozy acoustic melody that softens during AI voice</div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    const nextMusic = !(gameState.settings.musicEnabled ?? true);
+                    sound.unlockAudio(true);
+                    sound.playTap();
+                    onUpdateSettings({ musicEnabled: nextMusic });
+                  }}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold min-h-[40px] whitespace-nowrap ${
+                    (gameState.settings.musicEnabled ?? true)
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {(gameState.settings.musicEnabled ?? true) ? 'On' : 'Off'}
                 </button>
               </div>
 

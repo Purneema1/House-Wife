@@ -71,7 +71,7 @@ export const HudCustomizerToolbar: React.FC<HudCustomizerToolbarProps> = ({
           : 'bottom-[max(0.5rem,env(safe-area-inset-bottom))] sm:bottom-3'
       }`}
     >
-      <div className="pointer-events-auto w-full max-w-xl rounded-2xl bg-slate-950/92 backdrop-blur-md border border-amber-400/50 shadow-2xl text-white overflow-hidden">
+      <div className="pointer-events-auto w-full max-w-xl rounded-2xl bg-slate-950/95 border border-amber-400/50 shadow-2xl text-white overflow-hidden">
         {/* Compact Header */}
         <div className="px-3 py-2 bg-slate-900/90 border-b border-white/10 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">

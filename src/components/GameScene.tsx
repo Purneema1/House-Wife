@@ -14,6 +14,7 @@ import {
 import {
   HOUSE_ROOMS,
   HouseWorldRefs,
+  ReusedExteriorContext,
   buildHouseWorld,
   getInteractiveStations,
 } from '../game/three/house';
@@ -38,7 +39,13 @@ import {
   triggerPoliceChase,
   updateOutdoorWorld,
 } from '../game/three/outdoor';
-import { animateAquarium, animateCarWheels } from '../game/three/pets';
+import {
+  animateAquarium,
+  animateCarWheels,
+  animateCatPet,
+  animateDogPet,
+  animatePetFeedingStation,
+} from '../game/three/pets';
 import { createSkyAtmosphere } from '../game/three/sky';
 import {
   GameState,
@@ -46,6 +53,7 @@ import {
   MiniGameId,
   PurnimaAction,
   RoomId,
+  ShopItemId,
   StationId,
   WeatherType,
 } from '../game/types';
@@ -55,6 +63,25 @@ export interface JoystickInput {
   dy: number;
   active: boolean;
 }
+
+const STRUCTURAL_SHOP_IDS = new Set<ShopItemId>([
+  'refrigerator',
+  'washing_machine',
+  'television',
+  'digital_clock',
+  'vacuum_cleaner',
+  'microwave',
+  'kitchen_appliances',
+  'sofa',
+  'chairs_upgrade',
+  'curtains',
+  'wardrobe',
+  'bed_upgrade',
+  'dining_table_upgrade',
+  'decorations',
+  'ring_light',
+  'car',
+]);
 
 export interface MinimapSnapshot {
   purnimaX: number;
@@ -809,13 +836,25 @@ export const GameScene: React.FC<GameSceneProps> = ({
   sceneReadyCallbackRef.current = onSceneReady;
   const deliveredDayRef = useRef<number>(-1);
 
-  const worldKey = `${gameState.level}|${gameState.ownedItems.slice().sort().join(',')}|${gameState.dirtSpotsRemaining}`;
-  const worldKeyRef = useRef(worldKey);
+  const structuralWorldKey = `${gameState.level}|${gameState.ownedItems
+    .filter((id) => STRUCTURAL_SHOP_IDS.has(id))
+    .sort()
+    .join(',')}`;
+  const worldKeyRef = useRef(structuralWorldKey);
   const rebuildFlagRef = useRef(false);
 
-  if (worldKeyRef.current !== worldKey) {
-    worldKeyRef.current = worldKey;
+  if (worldKeyRef.current !== structuralWorldKey) {
+    worldKeyRef.current = structuralWorldKey;
     rebuildFlagRef.current = true;
+  }
+
+  const ownedItemsSig = gameState.ownedItems.slice().sort().join(',');
+  const ownedItemsSigRef = useRef(ownedItemsSig);
+  const syncItemsFlagRef = useRef(false);
+
+  if (ownedItemsSigRef.current !== ownedItemsSig) {
+    ownedItemsSigRef.current = ownedItemsSig;
+    syncItemsFlagRef.current = true;
   }
 
   useEffect(() => {
@@ -1106,6 +1145,20 @@ export const GameScene: React.FC<GameSceneProps> = ({
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
+
+    const onWebGLContextLost = (e: Event) => {
+      e.preventDefault();
+      cancelAnimationFrame(frameId);
+      clearTimeout(frameId);
+    };
+    const onWebGLContextRestored = () => {
+      if (!disposed) {
+        lastTime = performance.now();
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+    canvasEl.addEventListener('webglcontextlost', onWebGLContextLost);
+    canvasEl.addEventListener('webglcontextrestored', onWebGLContextRestored);
 
     const onResize = () => {
       if (!container) return;
@@ -1479,19 +1532,25 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       if (rebuildFlagRef.current) {
         rebuildFlagRef.current = false;
+        syncItemsFlagRef.current = false;
         drivenVehicle = null;
         drivenPlane = null;
         drivenHeli = null;
-        worldRefs.dispose();
+        const reusedExt: ReusedExteriorContext = worldRefs.detachExterior();
+        worldRefs.dispose(true);
         scene.remove(worldRefs.root);
         worldRefs = buildHouseWorld(
           gs.level,
           gs.ownedItems,
           gs.dirtSpotsRemaining,
           mats,
-          isSoftwareGl
+          isSoftwareGl,
+          reusedExt
         );
         scene.add(worldRefs.root);
+      } else if (syncItemsFlagRef.current) {
+        syncItemsFlagRef.current = false;
+        worldRefs.syncOwnedItems(gs.ownedItems);
       }
 
       if (lastOutfit !== gs.equippedOutfit) {
@@ -1624,6 +1683,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       const isEatChore = actionRef.current === 'eat';
       const isWatchTVChore = actionRef.current === 'watchTV';
       const isFeedFishChore = actionRef.current === 'feedFish';
+      const isFeedCatChore = actionRef.current === 'feedCat';
+      const isFeedDogChore = actionRef.current === 'feedDog';
       const isGardenChore = actionRef.current === 'waterGarden';
       const isOfficeWorkChore = liveChoreKindRef.current === 'umesh_office';
       const isLiveChore =
@@ -1637,6 +1698,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
         isEatChore ||
         isWatchTVChore ||
         isFeedFishChore ||
+        isFeedCatChore ||
+        isFeedDogChore ||
         isGardenChore ||
         isOfficeWorkChore;
 
@@ -1969,6 +2032,20 @@ export const GameScene: React.FC<GameSceneProps> = ({
         doorsOpen.bedroom = false;
         nextX = THREE.MathUtils.damp(pPos.x, -2.35, 8, delta);
         nextZ = THREE.MathUtils.damp(pPos.z, -3.92, 8, delta);
+        pPos.yaw = Math.PI;
+      } else if (isFeedCatChore) {
+        doorsOpen.bathroom = false;
+        doorsOpen.kitchen = false;
+        doorsOpen.bedroom = false;
+        nextX = THREE.MathUtils.damp(pPos.x, -1.22, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, 0.66, 8, delta);
+        pPos.yaw = Math.PI;
+      } else if (isFeedDogChore) {
+        doorsOpen.bathroom = false;
+        doorsOpen.kitchen = false;
+        doorsOpen.bedroom = false;
+        nextX = THREE.MathUtils.damp(pPos.x, -4.65, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, 8.56, 8, delta);
         pPos.yaw = Math.PI;
       } else if (isGardenChore) {
         doorsOpen.bathroom = false;
@@ -3255,7 +3332,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       worldRefs.wardrobeRightPivot.rotation.y = -doorAngles.wardrobe;
 
       // Full realistic house exterior when outside; hidden automatically when inside so all rooms stay clear!
-      const isLiveIndoorChore = isLiveChore && !isOfficeWorkChore && !isGardenChore;
+      const isLiveIndoorChore =
+        isLiveChore && !isOfficeWorkChore && !isGardenChore && !isFeedDogChore;
       const showFullHouseExterior =
         currentRoom === 'outdoor' && !isLiveIndoorChore && !wardrobeOpenRef.current;
       worldRefs.houseExteriorGroup.visible = showFullHouseExterior;
@@ -3472,7 +3550,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       }
       worldRefs.tvGlowLight.intensity = tvIsOn ? 1.55 + Math.sin(elapsed * 5) * 0.25 : 0;
       worldRefs.tvGlowLight.color.setHex(
-        tvChannel === 1 ? 0xe879f9 : tvChannel === 2 ? 0xfb923c : 0x38bdf8
+        tvChannel === 1 ? 0xe879f9 : tvChannel === 2 ? 0x38bdf8 : 0xf97316
       );
       worldRefs.tvCoffeeRemote.visible = !(isWatchTVChore && step < 2);
       worldRefs.tvCoffeeDrinks.visible = !(isWatchTVChore && step >= 1);
@@ -3545,8 +3623,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
         brushBurstRef.current
       );
 
-      // 3. Animate Pets
-      if (worldRefs.aquarium) {
+      // 3. Animate Pets & Pet Play Tower
+      if (worldRefs.aquarium.group.visible) {
         animateAquarium(
           worldRefs.aquarium,
           delta,
@@ -3556,22 +3634,132 @@ export const GameScene: React.FC<GameSceneProps> = ({
           brushBurstRef.current
         );
       }
-      if (worldRefs.cat) {
-        const cx = -1.2 + Math.sin(elapsed * 0.55) * 0.85;
-        const cz = 0.2 + Math.cos(elapsed * 0.42) * 0.7;
-        worldRefs.cat.group.position.set(cx, 0.14, cz);
-        worldRefs.cat.group.rotation.y = Math.atan2(
-          Math.cos(elapsed * 0.55) * 0.85,
-          -Math.sin(elapsed * 0.42) * 0.7
+      if (worldRefs.catFeeding.group.visible) {
+        animatePetFeedingStation(
+          worldRefs.catFeeding,
+          delta,
+          elapsed,
+          isFeedCatChore,
+          liveStepCountRef.current,
+          brushBurstRef.current
         );
-        worldRefs.cat.tail.rotation.z = Math.sin(elapsed * 4) * 0.3;
       }
-      if (worldRefs.dog) {
-        const dx = -4.4 + Math.cos(elapsed * 0.9) * 1.3;
-        const dz = 7.4 + Math.sin(elapsed * 0.9) * 1.0;
-        worldRefs.dog.group.position.set(dx, 0, dz);
-        worldRefs.dog.group.rotation.y = -elapsed * 0.9;
-        worldRefs.dog.tail.rotation.z = Math.sin(elapsed * 10) * 0.45;
+      if (worldRefs.cat.group.visible) {
+        if (isFeedCatChore) {
+          const catStep = liveStepCountRef.current;
+          const targetCX = catStep === 0 ? -1.36 : catStep === 1 ? -1.08 : -1.22;
+          const targetCZ = catStep >= 2 ? 0.08 : -0.05;
+          worldRefs.cat.group.position.x = THREE.MathUtils.damp(
+            worldRefs.cat.group.position.x,
+            targetCX,
+            8,
+            delta
+          );
+          worldRefs.cat.group.position.y = 0.14;
+          worldRefs.cat.group.position.z = THREE.MathUtils.damp(
+            worldRefs.cat.group.position.z,
+            targetCZ,
+            8,
+            delta
+          );
+          worldRefs.cat.group.rotation.y = THREE.MathUtils.damp(
+            worldRefs.cat.group.rotation.y,
+            0,
+            8,
+            delta
+          );
+          animateCatPet(
+            worldRefs.cat,
+            elapsed,
+            catStep === 0 ? 'eatFood' : catStep === 1 ? 'drinkLiquid' : 'petBliss',
+            brushBurstRef.current
+          );
+        } else {
+          const cx = -1.22 + Math.sin(elapsed * 0.55) * 0.68;
+          const cz = -0.25 + Math.cos(elapsed * 0.42) * 0.56;
+          worldRefs.cat.group.position.set(cx, 0.14, cz);
+          worldRefs.cat.group.rotation.y = Math.atan2(
+            Math.cos(elapsed * 0.55) * 0.68 * 0.55,
+            -Math.sin(elapsed * 0.42) * 0.56 * 0.42
+          );
+          animateCatPet(worldRefs.cat, elapsed, 'roam');
+        }
+      }
+      if (worldRefs.dogFeeding.group.visible) {
+        animatePetFeedingStation(
+          worldRefs.dogFeeding,
+          delta,
+          elapsed,
+          isFeedDogChore,
+          liveStepCountRef.current,
+          brushBurstRef.current
+        );
+      }
+      if (worldRefs.dog.group.visible) {
+        if (isFeedDogChore) {
+          const dogStep = liveStepCountRef.current;
+          if (dogStep < 2) {
+            const targetDX = dogStep === 0 ? -4.81 : -4.48;
+            const targetDZ = 7.64;
+            worldRefs.dog.group.position.x = THREE.MathUtils.damp(
+              worldRefs.dog.group.position.x,
+              targetDX,
+              8,
+              delta
+            );
+            worldRefs.dog.group.position.y = 0;
+            worldRefs.dog.group.position.z = THREE.MathUtils.damp(
+              worldRefs.dog.group.position.z,
+              targetDZ,
+              8,
+              delta
+            );
+            worldRefs.dog.group.rotation.y = THREE.MathUtils.damp(
+              worldRefs.dog.group.rotation.y,
+              0,
+              8,
+              delta
+            );
+            animateDogPet(
+              worldRefs.dog,
+              elapsed,
+              dogStep === 0 ? 'eatFood' : 'drinkLiquid',
+              brushBurstRef.current
+            );
+          } else {
+            // Bruno sprints across the front lawn to fetch the thrown red ball & trots back!
+            const cycle = (elapsed * 0.72) % 1.0;
+            let fx = -4.35;
+            let fz = 8.1;
+            let fYaw = 0.8;
+            if (cycle < 0.52) {
+              const arcT = cycle / 0.52;
+              fx = THREE.MathUtils.lerp(-4.5, -2.55, arcT);
+              fz = THREE.MathUtils.lerp(7.78, 9.02, arcT);
+              fYaw = Math.atan2(-2.55 - -4.5, 9.02 - 7.78);
+            } else {
+              const retT = (cycle - 0.52) / 0.48;
+              fx = THREE.MathUtils.lerp(-2.55, -4.35, retT);
+              fz = THREE.MathUtils.lerp(9.02, 8.15, retT);
+              fYaw = Math.atan2(-4.35 - -2.55, 8.15 - 9.02);
+            }
+            worldRefs.dog.group.position.set(fx, 0, fz);
+            worldRefs.dog.group.rotation.y = fYaw;
+            animateDogPet(worldRefs.dog, elapsed, 'fetchSprint', brushBurstRef.current);
+          }
+        } else {
+          const dx = -4.65 + Math.cos(elapsed * 0.9) * 1.15;
+          const dz = 7.45 + Math.sin(elapsed * 0.9) * 0.95;
+          worldRefs.dog.group.position.set(dx, 0, dz);
+          worldRefs.dog.group.rotation.y = Math.atan2(
+            -Math.sin(elapsed * 0.9) * 1.15,
+            Math.cos(elapsed * 0.9) * 0.95
+          );
+          animateDogPet(worldRefs.dog, elapsed, 'roam');
+        }
+      }
+      if (worldRefs.petTower.group.visible) {
+        worldRefs.petTower.toyBall.rotation.z = Math.sin(elapsed * 2.8) * 0.18;
       }
 
       // 3b. Animate Outdoor Road Traffic, Accidents, Pedestrian Falls, Khola River & Mandir Bell
@@ -4091,12 +4279,34 @@ export const GameScene: React.FC<GameSceneProps> = ({
           } else {
             _camGoal.set(-1.12, 1.66, -2.95);
           }
+        } else if (isFeedCatChore) {
+          _lookTarget.set(-1.22, 0.56, 0.14);
+          if (isPortrait) {
+            _camGoal.set(-0.08 + 0.24 * pull, 1.48 + 0.2 * pull, 1.42 + 0.36 * pull);
+          } else {
+            _camGoal.set(-0.06, 1.34, 1.12);
+          }
+        } else if (isFeedDogChore) {
+          const isFetchPhase = liveStepCountRef.current >= 2;
+          _lookTarget.set(isFetchPhase ? -3.85 : -4.65, 0.58, isFetchPhase ? 8.32 : 8.05);
+          if (isPortrait) {
+            _camGoal.set(-2.72 + 0.32 * pull, 1.84 + 0.25 * pull, 10.68 + 0.44 * pull);
+          } else {
+            _camGoal.set(-2.62, 1.56, 10.22);
+          }
         } else if (isGardenChore) {
           _lookTarget.set(3.2, 0.72, 6.45);
           if (isPortrait) {
             _camGoal.set(4.55 + 0.35 * pull, 1.92 + 0.25 * pull, 9.45 + 0.45 * pull);
           } else {
             _camGoal.set(4.85, 1.78, 8.95);
+          }
+        } else if (isWatchTVChore) {
+          _lookTarget.set(-0.15, 1.12, -4.35);
+          if (isPortrait) {
+            _camGoal.set(0.22 + 0.18 * pull, 1.72 + 0.18 * pull, -1.22 + 0.32 * pull);
+          } else {
+            _camGoal.set(0.46, 1.62, -1.52);
           }
         } else if (isOfficeWorkChore) {
           _lookTarget.set(18.42, 0.96, 4.18);
@@ -4309,6 +4519,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       window.removeEventListener('keyup', onKeyUp);
       canvasEl.removeEventListener('pointerdown', onPointerDown);
       canvasEl.removeEventListener('wheel', onWheel);
+      canvasEl.removeEventListener('webglcontextlost', onWebGLContextLost);
+      canvasEl.removeEventListener('webglcontextrestored', onWebGLContextRestored);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
@@ -4318,7 +4530,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       document.removeEventListener('webkitfullscreenchange', onResize);
       window.visualViewport?.removeEventListener('resize', onResize);
       resizeObserver?.disconnect();
-      worldRefs.dispose();
+      worldRefs.dispose(false);
       skyAtmosphere.dispose();
       mats.dispose();
       shadowDiscMat.dispose();

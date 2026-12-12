@@ -135,31 +135,75 @@ function sanitizeForTts(raw: string): string {
     .trim();
 }
 
+function ensureRiffWavBase64(base64Audio: string, mimeType = ''): string {
+  const raw = Buffer.from(base64Audio, 'base64');
+  if (raw.length === 0) return '';
+  // Already a valid RIFF/WAVE container
+  if (
+    raw.length >= 12 &&
+    raw[0] === 0x52 && // 'R'
+    raw[1] === 0x49 && // 'I'
+    raw[2] === 0x46 && // 'F'
+    raw[3] === 0x46 && // 'F'
+    raw[8] === 0x57 && // 'W'
+    raw[9] === 0x41 && // 'A'
+    raw[10] === 0x56 && // 'V'
+    raw[11] === 0x45 // 'E'
+  ) {
+    return base64Audio;
+  }
+  // Wrap headerless 16-bit mono PCM (e.g. audio/L16;rate=24000) in a standard 44-byte RIFF WAV header
+  const rateMatch = /rate=(\d+)/i.exec(mimeType);
+  const sampleRate = rateMatch ? Math.max(8000, Math.min(96000, Number(rateMatch[1]))) : 24000;
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + raw.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16); // PCM subchunk size
+  header.writeUInt16LE(1, 20); // Linear PCM format
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(raw.length, 40);
+  return Buffer.concat([header, raw]).toString('base64');
+}
+
 async function synthesizeSpeechWav(
   ttsAi: GoogleGenAI,
   text: string,
   voiceName: string,
   voiceStyle: string
 ): Promise<string> {
-  const cleanText = sanitizeForTts(text);
-  const models = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+  const cleanText = sanitizeForTts(text) || text.trim();
+  if (!cleanText) {
+    throw new Error('Empty text for speech synthesis.');
+  }
+  const attempts: Array<{ model: string; withStyle: boolean; timeoutMs: number }> = [
+    { model: 'gemini-3.8-flash-lite-tts', withStyle: true, timeoutMs: 16000 },
+    { model: 'gemini-3.8-flash-tts', withStyle: true, timeoutMs: 18000 },
+    { model: 'gemini-3.8-flash-lite-tts', withStyle: false, timeoutMs: 15000 },
+  ];
   let lastErr: unknown;
-  for (const modelName of models) {
+  for (const attempt of attempts) {
     try {
+      const part = attempt.withStyle
+        ? {
+            text: cleanText,
+            speechMetadata: { style: `${voiceStyle}; clear crisp diction at natural speaking speed` },
+          }
+        : { text: cleanText };
       const ttsResp = await withTimeout(
         ttsAi.models.generateContent({
-          model: modelName,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: cleanText,
-                  speechMetadata: { style: `${voiceStyle}; clear crisp diction at natural speaking speed` },
-                },
-              ],
-            },
-          ],
+          model: attempt.model,
+          contents: [{ role: 'user', parts: [part] }],
           config: {
             responseModalities: ['AUDIO'],
             speechConfig: {
@@ -167,12 +211,16 @@ async function synthesizeSpeechWav(
             },
           },
         }),
-        12000,
-        `TTS (${modelName})`
+        attempt.timeoutMs,
+        `TTS (${attempt.model})`
       );
       const parts = ttsResp.candidates?.[0]?.content?.parts ?? [];
-      const audioBase64 = parts.find((p) => Boolean(p.inlineData?.data))?.inlineData?.data ?? '';
-      if (audioBase64) return audioBase64;
+      const audioPart = parts.find((p) => Boolean(p.inlineData?.data));
+      const rawBase64 = audioPart?.inlineData?.data ?? '';
+      if (rawBase64) {
+        const wavBase64 = ensureRiffWavBase64(rawBase64, audioPart?.inlineData?.mimeType ?? '');
+        if (wavBase64) return wavBase64;
+      }
       lastErr = new Error('Speech audio was empty from Gemini TTS.');
     } catch (err) {
       lastErr = err;
@@ -193,6 +241,10 @@ interface ChatTurn {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '12mb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, hasApiKey: Boolean(getClients()) });
+  });
 
   app.post('/api/chat-voice', async (req, res) => {
     const clients = getClients();

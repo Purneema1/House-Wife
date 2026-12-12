@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ObstacleBox } from './house';
+import { createDetailedGrassTuftGeometry, createMeadowFlowerGeometry } from './materials';
 
 export interface CityRoadDef {
   id: string;
@@ -136,6 +137,56 @@ export const WINDING_ROADS: CityRoadDef[] = [
     ],
   },
   {
+    id: 'airport_terminal_drive',
+    width: 5.2,
+    points: [
+      [120, 13.8],
+      [128, 11.4],
+      [144, 11.4],
+      [152, 13.8],
+    ],
+  },
+  {
+    id: 'lalitpur_market_ave',
+    width: 4.4,
+    points: [
+      [-148, 74.8],
+      [-124, 74.8],
+      [-102, 74.8],
+    ],
+  },
+  {
+    id: 'pokhara_hotel_street',
+    width: 4.8,
+    points: [
+      [-136, -26.5],
+      [-162, -26.5],
+      [-170, -24],
+      [-170, -8],
+      [-170, 6],
+      [-170, 13.8],
+    ],
+  },
+  {
+    id: 'suryanagar_hospital_ave',
+    width: 4.6,
+    points: [
+      [70, 74.8],
+      [92, 74.8],
+      [116, 74.8],
+    ],
+  },
+  {
+    id: 'birat_center_ave',
+    width: 4.6,
+    points: [
+      [274, 25],
+      [274, 13.8],
+      [274, -2],
+      [274, -14],
+    ],
+  },
+  {
     id: 'birat_north_avenue',
     width: 5.2,
     points: [
@@ -157,14 +208,17 @@ export const WINDING_ROADS: CityRoadDef[] = [
   },
 ];
 
-// Continuous closed traffic circuits for AI vehicles driving through curved roads & city districts
+// Continuous closed traffic circuits aligned strictly to paved curved roads, highways & roundabouts
 export const WEST_CITY_TRAFFIC_POINTS: [number, number][] = [
-  [-56, 15.1],
-  [-62, 28],
-  [-78, 40],
-  [-104, 52],
-  [-120, 56],
-  [-132, 61],
+  [-56, 13.8],
+  [-58, 25],
+  [-70, 36],
+  [-92, 46],
+  [-114, 59],
+  [-118.5, 57.5],
+  [-124, 56.3],
+  [-130, 58.2],
+  [-133, 62],
   [-164, 50],
   [-184, 32],
   [-188, 6],
@@ -173,55 +227,116 @@ export const WEST_CITY_TRAFFIC_POINTS: [number, number][] = [
   [-120, -22],
   [-94, -10],
   [-74, 4],
-  [-62, 12.6],
+  [-62, 13.8],
+];
+
+export const NORTH_LOOP_TRAFFIC_POINTS: [number, number][] = [
+  [-74, 4],
+  [-62, -16],
+  [-44, -34],
+  [-22, -40],
+  [4, -36],
+  [28, -36],
+  [42.5, -36],
+  [60, -34],
+  [84, -44],
+  [104, -22],
+  [106, 13.8],
+  [96, 13.8],
+  [68, 13.8],
+  [42.5, 13.8],
+  [16, 13.8],
+  [-12, 13.8],
+  [-40, 13.8],
+  [-62, 13.8],
+  [-67, 13.8],
 ];
 
 export const EAST_CITY_TRAFFIC_POINTS: [number, number][] = [
-  [54, 15.1],
-  [92, 15.1],
-  [106, 15.1],
-  [108, 34],
-  [102, 52],
-  [96, 62],
-  [126, 67],
-  [178, 66],
+  [106, 13.8],
+  [114, -12],
+  [146, -24],
+  [196, -24],
+  [242, -14],
+  [266, 2],
+  [268, 13.8],
+  [272, 26],
+  [278.5, 28],
+  [281.4, 34],
+  [278, 40.5],
+  [271, 40.8],
+  [266, 36],
+  [252, 46],
   [224, 58],
-  [254, 45],
-  [272, 34],
-  [268, 14],
-  [254, -6],
-  [222, -21],
-  [172, -25],
-  [124, -19],
-  [105, -2],
-  [100, -24],
-  [82, -43],
-  [58, -34],
-  [42.5, -36],
-  [12, -36],
-  [-22, -40],
-  [-44, -34],
-  [-62, -16],
-  [-72, 4],
-  [-58, 12.6],
-  [22, 15.1],
+  [178, 66],
+  [132, 68],
+  [101, 64],
+  [98, 69],
+  [92, 71.7],
+  [85.8, 68.5],
+  [84.6, 62.5],
+  [88.5, 57.5],
+  [94, 56],
+  [104, 48],
+  [108, 32],
 ];
 
 export const SOUTH_LOOP_TRAFFIC_POINTS: [number, number][] = [
-  [-42, 15.1],
-  [-44, 33],
-  [-32, 49],
-  [-6, 56],
+  [-42, 13.8],
+  [-44, 32],
+  [-34, 48],
+  [-8, 56],
   [24, 56],
   [42.5, 56],
   [66, 58],
-  [86, 64],
-  [98, 62],
-  [106, 44],
-  [106, 18],
-  [92, 12.5],
-  [42.5, 12.5],
-  [-10, 12.5],
+  [83, 64],
+  [86, 59],
+  [94, 56],
+  [104, 48],
+  [108, 32],
+  [106, 13.8],
+  [95, 13.8],
+  [70, 13.8],
+  [42.5, 13.8],
+  [14, 13.8],
+  [-14, 13.8],
+  [-34, 13.8],
+];
+
+// Dedicated inner-city circuits keeping lively local cars, bikes & scooters right inside Pokhara, Lalitpur & Birat Metro
+export const POKHARA_LALITPUR_LOCAL_POINTS: [number, number][] = [
+  [-142, 13.8],
+  [-138, 32],
+  [-132, 50],
+  [-124, 56.3],
+  [-130, 58.2],
+  [-133, 62],
+  [-164, 50],
+  [-184, 32],
+  [-188, 6],
+  [-174, -15],
+  [-162, -26.5],
+  [-170, -24],
+  [-170, -8],
+  [-170, 6],
+  [-170, 13.8],
+  [-156, 13.8],
+];
+
+export const BIRAT_METRO_TRAFFIC_POINTS: [number, number][] = [
+  [274, -18],
+  [286, 4],
+  [278, 27],
+  [281.4, 34],
+  [277, 41],
+  [288, 54],
+  [268, 62],
+  [248, 50],
+  [252, 46],
+  [266.6, 34],
+  [268, 13.8],
+  [266, 2],
+  [248, -14],
 ];
 
 // Phewa Mirror Lake bounds (Pokhara Lakeside south-west scenic waterfront!)
@@ -438,8 +553,11 @@ export interface CityWorldRig {
   group: THREE.Group;
   trafficCurves: {
     westLoop: THREE.CatmullRomCurve3;
+    northLoop: THREE.CatmullRomCurve3;
     eastLoop: THREE.CatmullRomCurve3;
     southLoop: THREE.CatmullRomCurve3;
+    pokharaLalitpurLoop: THREE.CatmullRomCurve3;
+    biratLoop: THREE.CatmullRomCurve3;
   };
   update: (elapsed: number, delta: number, isNightOrDusk: boolean) => void;
   dispose: () => void;
@@ -741,6 +859,31 @@ export function createCityWorld(
     bulbs.computeBoundingSphere();
     group.add(poles, arms, bulbs);
   }
+
+  // Smooth paved asphalt junction aprons where curved avenues meet main highways
+  const juncGeo = track(new THREE.CircleGeometry(3.8, 22));
+  const juncCurbGeo = track(new THREE.CircleGeometry(4.4, 22));
+  [
+    [-142, 13.8],
+    [-170, 13.8],
+    [-74, 4],
+    [-62, 13.8],
+    [-56, 13.8],
+    [-42, 13.8],
+    [106, 13.8],
+    [268, 13.8],
+    [274, 13.8],
+  ].forEach(([jx, jz]) => {
+    const jCurb = new THREE.Mesh(juncCurbGeo, roadShoulderMat);
+    jCurb.rotation.x = -Math.PI / 2;
+    jCurb.position.set(jx, 0.008, jz);
+    group.add(jCurb);
+    const jAsphalt = new THREE.Mesh(juncGeo, roundaboutAsphaltMat);
+    jAsphalt.rotation.x = -Math.PI / 2;
+    jAsphalt.position.set(jx, 0.018, jz);
+    jAsphalt.receiveShadow = true;
+    group.add(jAsphalt);
+  });
 
   // =========================================================================
   // 2. THREE GRANITE-CURBED CITY ROUNDABOUTS ("CHOWKS") WITH MONUMENTS
@@ -1216,10 +1359,221 @@ export function createCityWorld(
     { x: -124, z: 82, w: 9.2, d: 6.8, h: 8.6, rotY: Math.PI, wallHex: 0xb91c1c, accentHex: 0xfde68a, roofStyle: 'pagoda', signTitle: 'PATAN BAZAAR', signSub: 'Crafts · Clothes · Gifts', signColor: '#7f1d1d' },
     { x: -104, z: 80, w: 8.0, d: 6.2, h: 7.2, rotY: Math.PI, wallHex: 0xd97706, accentHex: 0x78350f, roofStyle: 'pagoda', signTitle: 'BOOK HOUSE', signSub: 'Library & Stationery', signColor: '#451a03' },
     { x: -102, z: 48, w: 7.8, d: 6.2, h: 6.8, rotY: 0, wallHex: 0xea580c, accentHex: 0xfef3c7, roofStyle: 'flat', signTitle: 'MITHAI PALACE', signSub: 'Fresh Sweets & Bakery', signColor: '#9a3412' },
-    { x: -145, z: 48, w: 7.6, d: 6.0, h: 7.8, rotY: 0, wallHex: 0x0f766e, accentHex: 0x99f6e4, roofStyle: 'flat', signTitle: 'CITY BANK', signSub: 'ATM & Finance', signColor: '#134e4a' },
     { x: -104, z: 64, w: 6.4, d: 8.4, h: 9.2, rotY: -Math.PI / 2, wallHex: 0x991b1b, accentHex: 0xfacc15, roofStyle: 'pagoda' },
   ];
   lalitpurBuildings.forEach(addCompositeCityBuilding);
+
+  // --- BESPOKE LANDMARK A: REALISTIC NEPAL CITY BANK (-145, 48) ---
+  const buildDetailedCityBank = (bx: number, bz: number, rotY: number) => {
+    const bank = new THREE.Group();
+    bank.position.set(bx, 0, bz);
+    bank.rotation.y = rotY;
+
+    const marbleMat = track(new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.38, metalness: 0.08 }));
+    const tealStoneMat = track(new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.55 }));
+    const bankLobbyGlassMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x0c4a6e,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.28,
+        roughness: 0.1,
+        metalness: 0.65,
+      })
+    );
+    const atmScreenMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 0.95,
+        roughness: 0.15,
+      })
+    );
+    const steelMat = track(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.3, metalness: 0.78 }));
+
+    // 1. Stepped Granite Plinth & Front Entry Steps
+    const plinth = new THREE.Mesh(track(new THREE.BoxGeometry(9.2, 0.42, 6.8)), stoneMat);
+    plinth.position.y = 0.21;
+    plinth.receiveShadow = true;
+    bank.add(plinth);
+    for (let st = 0; st < 3; st++) {
+      const step = new THREE.Mesh(
+        track(new THREE.BoxGeometry(3.8, 0.13, 0.34)),
+        marbleMat
+      );
+      step.position.set(-0.7, 0.065 + st * 0.13, 3.45 + (2 - st) * 0.32);
+      step.receiveShadow = true;
+      bank.add(step);
+    }
+
+    // 2. Main Two-Tone Marble & Emerald Stone Banking Hall
+    const lowerCladding = new THREE.Mesh(track(new THREE.BoxGeometry(8.5, 2.55, 6.1)), tealStoneMat);
+    lowerCladding.position.y = 0.42 + 1.275;
+    lowerCladding.castShadow = true;
+    lowerCladding.receiveShadow = true;
+    bank.add(lowerCladding);
+
+    const upperFacade = new THREE.Mesh(track(new THREE.BoxGeometry(8.6, 5.2, 6.2)), marbleMat);
+    upperFacade.position.y = 0.42 + 2.55 + 2.6;
+    upperFacade.castShadow = true;
+    upperFacade.receiveShadow = true;
+    bank.add(upperFacade);
+
+    // Architectural cornice bands & gold frieze trim
+    [3.0, 5.65, 8.2].forEach((cy) => {
+      const cornice = new THREE.Mesh(track(new THREE.BoxGeometry(8.85, 0.18, 6.42)), goldMat);
+      cornice.position.y = cy;
+      bank.add(cornice);
+    });
+
+    // Multi-story tall vertical banking windows
+    for (let fl = 0; fl < 2; fl++) {
+      const wy = 4.2 + fl * 2.55;
+      [-2.85, -1.45, 0, 1.45, 2.85].forEach((wx) => {
+        const winPane = new THREE.Mesh(track(new THREE.BoxGeometry(0.95, 1.55, 6.32)), windowGlowMat);
+        winPane.position.set(wx, wy, 0);
+        bank.add(winPane);
+        const frame = new THREE.Mesh(track(new THREE.BoxGeometry(1.06, 0.1, 6.38)), darkTrimMat);
+        frame.position.set(wx, wy - 0.78, 0);
+        bank.add(frame);
+      });
+      const sideGlass = new THREE.Mesh(track(new THREE.BoxGeometry(8.7, 1.45, 3.6)), windowGlowMat);
+      sideGlass.position.set(0, wy, 0);
+      bank.add(sideGlass);
+    }
+
+    // 3. Classical Monumental Portico with 4 Fluted Columns & Triangular Pediment
+    const porticoDeck = new THREE.Mesh(track(new THREE.BoxGeometry(4.4, 0.42, 1.4)), marbleMat);
+    porticoDeck.position.set(-0.7, 0.21, 3.55);
+    bank.add(porticoDeck);
+
+    [-2.45, -1.35, -0.05, 1.05].forEach((cx) => {
+      const base = new THREE.Mesh(track(new THREE.BoxGeometry(0.46, 0.24, 0.46)), stoneMat);
+      base.position.set(cx, 0.54, 3.85);
+      bank.add(base);
+      const col = new THREE.Mesh(track(new THREE.CylinderGeometry(0.17, 0.21, 3.3, 12)), marbleMat);
+      col.position.set(cx, 2.28, 3.85);
+      col.castShadow = true;
+      bank.add(col);
+      const cap = new THREE.Mesh(track(new THREE.BoxGeometry(0.48, 0.22, 0.48)), goldMat);
+      cap.position.set(cx, 3.98, 3.85);
+      bank.add(cap);
+    });
+
+    const entablature = new THREE.Mesh(track(new THREE.BoxGeometry(4.65, 0.42, 1.55)), marbleMat);
+    entablature.position.set(-0.7, 4.3, 3.45);
+    bank.add(entablature);
+
+    // Triangular pediment cap + Golden Emblem Crest + Analog Bank Clock
+    const pedGeo = track(new THREE.ConeGeometry(2.65, 1.05, 4));
+    const pediment = new THREE.Mesh(pedGeo, tealStoneMat);
+    pediment.rotation.y = Math.PI / 4;
+    pediment.scale.set(1.25, 1, 0.42);
+    pediment.position.set(-0.7, 5.02, 3.6);
+    bank.add(pediment);
+
+    const emblem = new THREE.Mesh(track(new THREE.CylinderGeometry(0.36, 0.36, 0.1, 16)), goldMat);
+    emblem.rotation.x = Math.PI / 2;
+    emblem.position.set(-0.7, 4.88, 4.18);
+    bank.add(emblem);
+
+    // Double Glass & Brushed Gold Revolving/Sliding Entrance Doors
+    const entranceFrame = new THREE.Mesh(track(new THREE.BoxGeometry(2.6, 2.45, 0.22)), goldMat);
+    entranceFrame.position.set(-0.7, 1.64, 3.06);
+    bank.add(entranceFrame);
+    const entranceGlass = new THREE.Mesh(track(new THREE.BoxGeometry(2.26, 2.22, 0.26)), bankLobbyGlassMat);
+    entranceGlass.position.set(-0.7, 1.6, 3.08);
+    bank.add(entranceGlass);
+    const doorMullion = new THREE.Mesh(track(new THREE.BoxGeometry(0.08, 2.24, 0.3)), goldMat);
+    doorMullion.position.set(-0.7, 1.6, 3.09);
+    bank.add(doorMullion);
+
+    // 4. 24/7 Illuminated ATM Vestibule & Dual ATM Machines (Right Wing)
+    const atmAwning = new THREE.Mesh(track(new THREE.BoxGeometry(2.55, 0.16, 1.15)), tealStoneMat);
+    atmAwning.position.set(2.75, 2.85, 3.55);
+    bank.add(atmAwning);
+    const atmStripe = new THREE.Mesh(track(new THREE.BoxGeometry(2.58, 0.12, 0.14)), goldMat);
+    atmStripe.position.set(2.75, 2.77, 4.1);
+    bank.add(atmStripe);
+
+    [2.15, 3.32].forEach((ax) => {
+      const atmBody = new THREE.Mesh(track(new THREE.BoxGeometry(0.84, 1.65, 0.48)), steelMat);
+      atmBody.position.set(ax, 1.24, 3.2);
+      atmBody.castShadow = true;
+      bank.add(atmBody);
+      const atmHood = new THREE.Mesh(track(new THREE.BoxGeometry(0.88, 0.24, 0.56)), tealStoneMat);
+      atmHood.position.set(ax, 2.1, 3.24);
+      bank.add(atmHood);
+      const screen = new THREE.Mesh(track(new THREE.PlaneGeometry(0.46, 0.36)), atmScreenMat);
+      screen.position.set(ax, 1.58, 3.45);
+      bank.add(screen);
+      const keypad = new THREE.Mesh(track(new THREE.BoxGeometry(0.42, 0.08, 0.24)), darkTrimMat);
+      keypad.position.set(ax, 1.24, 3.48);
+      keypad.rotation.x = 0.22;
+      bank.add(keypad);
+      const cardGlow = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.14, 0.04, 0.04)),
+        track(new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 1.4 }))
+      );
+      cardGlow.position.set(ax + 0.24, 1.46, 3.45);
+      bank.add(cardGlow);
+    });
+
+    const atmSignTex = track(createNeonSignTexture('24H ATM', 'Cash · Deposit · Card', '#0f766e', '#fde047'));
+    const atmSignMat = track(
+      new THREE.MeshStandardMaterial({
+        map: atmSignTex,
+        emissive: 0xffffff,
+        emissiveMap: atmSignTex,
+        emissiveIntensity: 0.45,
+        roughness: 0.25,
+      })
+    );
+    citySignMats.push(atmSignMat);
+    const atmHeader = new THREE.Mesh(track(new THREE.BoxGeometry(2.3, 0.52, 0.12)), atmSignMat);
+    atmHeader.position.set(2.75, 2.86, 4.14);
+    bank.add(atmHeader);
+
+    // 5. Steel Security Bollards & Illuminated Rooftop Vault Skylight + Marquee
+    [-3.6, -2.5, -1.4, 0.1, 1.25, 2.5, 3.8].forEach((sx) => {
+      const bollard = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.09, 0.68, 8)), steelMat);
+      bollard.position.set(sx, 0.34, 4.55);
+      bank.add(bollard);
+      const capRing = new THREE.Mesh(track(new THREE.CylinderGeometry(0.085, 0.085, 0.08, 8)), goldMat);
+      capRing.position.set(sx, 0.62, 4.55);
+      bank.add(capRing);
+    });
+
+    const parapet = new THREE.Mesh(track(new THREE.BoxGeometry(8.9, 0.44, 6.5)), marbleMat);
+    parapet.position.y = 8.42;
+    bank.add(parapet);
+    const skylight = new THREE.Mesh(track(new THREE.BoxGeometry(3.6, 0.55, 2.4)), bankLobbyGlassMat);
+    skylight.position.set(0, 8.75, -0.2);
+    bank.add(skylight);
+
+    const bankSignTex = track(createNeonSignTexture('NEPAL CITY BANK', 'Vault · Loans · 24H ATM', '#064e3b', '#facc15'));
+    const bankSignMat = track(
+      new THREE.MeshStandardMaterial({
+        map: bankSignTex,
+        emissive: 0xffffff,
+        emissiveMap: bankSignTex,
+        emissiveIntensity: 0.45,
+        roughness: 0.22,
+      })
+    );
+    citySignMats.push(bankSignMat);
+    const bankSign = new THREE.Mesh(track(new THREE.BoxGeometry(5.6, 1.12, 0.18)), bankSignMat);
+    bankSign.position.set(0, 6.95, 3.22);
+    bank.add(bankSign);
+
+    group.add(bank);
+    obstacles.push({
+      minX: bx - 4.55,
+      maxX: bx + 4.55,
+      minZ: bz - 3.45,
+      maxZ: bz + 4.25,
+    });
+  };
+  buildDetailedCityBank(-145, 48, 0);
 
   // --- CITY 2: POKHARA LAKESIDE & THAMEL METRO (x: -198..-132, z: -44..10) ---
   const pokharaBuildings: BuildingSpec[] = [
@@ -1234,12 +1588,288 @@ export function createCityWorld(
 
   // --- CITY 3: SURYA NAGAR MODERN CITY (x: 62..118, z: 50..96) ---
   const suryaBuildings: BuildingSpec[] = [
-    { x: 74, z: 82, w: 10.4, d: 7.0, h: 9.8, rotY: Math.PI, wallHex: 0xf1f5f9, accentHex: 0xef4444, roofStyle: 'flat', signTitle: 'CITY HOSPITAL', signSub: '24H Emergency & Care', signColor: '#991b1b' },
     { x: 96, z: 82, w: 9.4, d: 7.2, h: 15.6, rotY: Math.PI, wallHex: 0x334155, accentHex: 0x38bdf8, roofStyle: 'spire', signTitle: 'SURYA TOWER', signSub: 'Corporate Plaza', signColor: '#0f172a' },
     { x: 114, z: 80, w: 8.0, d: 6.8, h: 11.4, rotY: Math.PI, wallHex: 0x0ea5e9, accentHex: 0xfacc15, roofStyle: 'flat', signTitle: 'MEGA MART', signSub: 'City Hypermarket', signColor: '#0369a1' },
     { x: 72, z: 54, w: 7.6, d: 6.0, h: 10.2, rotY: 0, wallHex: 0x6366f1, accentHex: 0xe0e7ff, roofStyle: 'flat', signTitle: 'METRO SUITES', signSub: 'Luxury Apartments', signColor: '#312e81' },
   ];
   suryaBuildings.forEach(addCompositeCityBuilding);
+
+  // --- BESPOKE LANDMARK B: REALISTIC CITY HOSPITAL & TRAUMA CENTER (74, 83.2) ---
+  const hospRedBeacons: THREE.MeshStandardMaterial[] = [];
+  const hospBlueBeacons: THREE.MeshStandardMaterial[] = [];
+  const hospCrossMats: THREE.MeshStandardMaterial[] = [];
+
+  const buildDetailedCityHospital = (hx: number, hz: number, rotY: number) => {
+    const hosp = new THREE.Group();
+    hosp.position.set(hx, 0, hz);
+    hosp.rotation.y = rotY;
+
+    const clinicalWhiteMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.42 }));
+    const medicalTealMat = track(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.18 }));
+    const erCrimsonMat = track(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.38 }));
+    const hospGlassMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.25,
+        roughness: 0.08,
+        metalness: 0.72,
+      })
+    );
+    const ambRedLightMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1.5, roughness: 0.2 })
+    );
+    const ambBlueLightMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x3b82f6, emissiveIntensity: 0.25, roughness: 0.2 })
+    );
+    const redCrossMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.75, roughness: 0.25 })
+    );
+    hospRedBeacons.push(ambRedLightMat);
+    hospBlueBeacons.push(ambBlueLightMat);
+    hospCrossMats.push(redCrossMat);
+
+    // 1. Hospital Campus Plinth + Wheelchair Access Ramp
+    const basePlinth = new THREE.Mesh(track(new THREE.BoxGeometry(11.8, 0.38, 7.4)), stoneMat);
+    basePlinth.position.y = 0.19;
+    basePlinth.receiveShadow = true;
+    hosp.add(basePlinth);
+
+    const ramp = new THREE.Mesh(track(new THREE.BoxGeometry(3.2, 0.22, 1.15)), stoneMat);
+    ramp.position.set(-2.6, 0.22, 3.85);
+    ramp.rotation.z = -0.11;
+    hosp.add(ramp);
+    const rail = new THREE.Mesh(track(new THREE.BoxGeometry(3.1, 0.05, 0.05)), darkTrimMat);
+    rail.position.set(-2.6, 0.84, 4.35);
+    rail.rotation.z = -0.11;
+    hosp.add(rail);
+
+    // 2. Main 4-Story Inpatient Medical Tower + Stepped Emergency Wing
+    const mainTower = new THREE.Mesh(track(new THREE.BoxGeometry(8.0, 10.2, 6.4)), clinicalWhiteMat);
+    mainTower.position.set(-1.3, 0.38 + 5.1, -0.1);
+    mainTower.castShadow = true;
+    mainTower.receiveShadow = true;
+    hosp.add(mainTower);
+
+    const erWing = new THREE.Mesh(track(new THREE.BoxGeometry(3.6, 5.2, 5.8)), clinicalWhiteMat);
+    erWing.position.set(4.1, 0.38 + 2.6, 0.15);
+    erWing.castShadow = true;
+    erWing.receiveShadow = true;
+    hosp.add(erWing);
+
+    // Medical teal architectural louvers & floor bands
+    for (let fl = 0; fl < 4; fl++) {
+      const fy = 0.38 + (fl + 0.55) * 2.48;
+      if (fl > 0) {
+        const band = new THREE.Mesh(track(new THREE.BoxGeometry(8.22, 0.16, 6.62)), medicalTealMat);
+        band.position.set(-1.3, 0.38 + fl * 2.48, -0.1);
+        hosp.add(band);
+        const wRow = new THREE.Mesh(track(new THREE.BoxGeometry(7.2, 1.32, 6.48)), windowGlowMat);
+        wRow.position.set(-1.3, fy, -0.1);
+        hosp.add(wRow);
+        const wSide = new THREE.Mesh(track(new THREE.BoxGeometry(8.08, 1.24, 4.6)), windowGlowMat);
+        wSide.position.set(-1.3, fy, -0.1);
+        hosp.add(wSide);
+      }
+    }
+    const erBand = new THREE.Mesh(track(new THREE.BoxGeometry(3.75, 0.18, 5.95)), erCrimsonMat);
+    erBand.position.set(4.1, 3.0, 0.15);
+    hosp.add(erBand);
+    const erWin = new THREE.Mesh(track(new THREE.BoxGeometry(2.6, 1.25, 5.88)), windowGlowMat);
+    erWin.position.set(4.1, 4.2, 0.15);
+    hosp.add(erWin);
+
+    // 3. Glass Atrium Entrance & Automatic Double Doors
+    const lobbyGlass = new THREE.Mesh(track(new THREE.BoxGeometry(3.6, 2.75, 0.34)), hospGlassMat);
+    lobbyGlass.position.set(-1.3, 1.75, 3.16);
+    hosp.add(lobbyGlass);
+    const lobbyCanopy = new THREE.Mesh(track(new THREE.BoxGeometry(4.2, 0.18, 1.45)), medicalTealMat);
+    lobbyCanopy.position.set(-1.3, 3.12, 3.72);
+    hosp.add(lobbyCanopy);
+
+    // 4. Covered Emergency / Ambulance Portico + Red/White Bay Pavement
+    const erCanopy = new THREE.Mesh(track(new THREE.BoxGeometry(4.2, 0.24, 3.2)), erCrimsonMat);
+    erCanopy.position.set(4.0, 3.35, 3.95);
+    erCanopy.castShadow = true;
+    hosp.add(erCanopy);
+    const erCanopyTrim = new THREE.Mesh(track(new THREE.BoxGeometry(4.26, 0.1, 3.26)), clinicalWhiteMat);
+    erCanopyTrim.position.set(4.0, 3.48, 3.95);
+    hosp.add(erCanopyTrim);
+    [2.15, 5.85].forEach((px) => {
+      const col = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.16, 3.0, 8)), clinicalWhiteMat);
+      col.position.set(px, 1.85, 5.3);
+      hosp.add(col);
+      const colRed = new THREE.Mesh(track(new THREE.CylinderGeometry(0.155, 0.155, 0.45, 8)), erCrimsonMat);
+      colRed.position.set(px, 0.72, 5.3);
+      hosp.add(colRed);
+    });
+
+    // Red-striped Emergency Drop-off Bay on ground
+    const bayPad = new THREE.Mesh(
+      track(new THREE.BoxGeometry(3.8, 0.03, 3.6)),
+      track(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 }))
+    );
+    bayPad.position.set(4.0, 0.02, 4.35);
+    hosp.add(bayPad);
+    [-1.7, 1.7].forEach((bx) => {
+      const stripe = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 0.035, 3.5)), erCrimsonMat);
+      stripe.position.set(4.0 + bx, 0.024, 4.35);
+      hosp.add(stripe);
+    });
+
+    // 5. Detailed Parked 3D Ambulance inside Emergency Bay
+    const amb = new THREE.Group();
+    amb.position.set(4.0, 0, 4.45);
+    amb.rotation.y = Math.PI * 0.5;
+    const ambBox = new THREE.Mesh(track(new THREE.BoxGeometry(2.15, 1.18, 1.34)), clinicalWhiteMat);
+    ambBox.position.set(-0.35, 0.84, 0);
+    ambBox.castShadow = true;
+    amb.add(ambBox);
+    const ambCab = new THREE.Mesh(track(new THREE.BoxGeometry(0.95, 0.92, 1.28)), clinicalWhiteMat);
+    ambCab.position.set(1.12, 0.72, 0);
+    ambCab.castShadow = true;
+    amb.add(ambCab);
+    const ambWindshield = new THREE.Mesh(track(new THREE.BoxGeometry(0.28, 0.46, 1.14)), hospGlassMat);
+    ambWindshield.position.set(1.38, 0.96, 0);
+    ambWindshield.rotation.z = -0.35;
+    amb.add(ambWindshield);
+    const ambStripe = new THREE.Mesh(track(new THREE.BoxGeometry(3.0, 0.18, 1.36)), erCrimsonMat);
+    ambStripe.position.set(0.08, 0.68, 0);
+    amb.add(ambStripe);
+    // Ambulance side Red Crosses
+    [-0.68, 0.68].forEach((sz) => {
+      const ch = new THREE.Mesh(track(new THREE.BoxGeometry(0.42, 0.14, 0.02)), redCrossMat);
+      ch.position.set(-0.35, 1.06, sz);
+      amb.add(ch);
+      const cv = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 0.42, 0.02)), redCrossMat);
+      cv.position.set(-0.35, 1.06, sz);
+      amb.add(cv);
+    });
+    // Flashing Red/Blue Emergency Roof Lightbar
+    const barRed = new THREE.Mesh(track(new THREE.BoxGeometry(0.22, 0.14, 0.44)), ambRedLightMat);
+    barRed.position.set(0.88, 1.26, -0.26);
+    amb.add(barRed);
+    const barBlue = new THREE.Mesh(track(new THREE.BoxGeometry(0.22, 0.14, 0.44)), ambBlueLightMat);
+    barBlue.position.set(0.88, 1.26, 0.26);
+    amb.add(barBlue);
+    // Ambulance Wheels
+    const wheelMat = track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.78 }));
+    const rimMat = track(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3, metalness: 0.7 }));
+    [-0.95, 1.15].forEach((wx) => {
+      [-0.66, 0.66].forEach((wz) => {
+        const tire = new THREE.Mesh(track(new THREE.CylinderGeometry(0.26, 0.26, 0.18, 12)), wheelMat);
+        tire.rotation.x = Math.PI / 2;
+        tire.position.set(wx, 0.26, wz);
+        amb.add(tire);
+        const rim = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.14, 0.2, 10)), rimMat);
+        rim.rotation.x = Math.PI / 2;
+        rim.position.set(wx, 0.26, wz);
+        amb.add(rim);
+      });
+    });
+    hosp.add(amb);
+
+    // 6. Glowing 3D Red Medical Crosses on Tower Facade & Rooftop Beacon
+    const addMedicalCross = (cx: number, cy: number, cz: number, scale: number) => {
+      const cGrp = new THREE.Group();
+      cGrp.position.set(cx, cy, cz);
+      const back = new THREE.Mesh(track(new THREE.BoxGeometry(1.3 * scale, 1.3 * scale, 0.14)), clinicalWhiteMat);
+      cGrp.add(back);
+      const barH = new THREE.Mesh(track(new THREE.BoxGeometry(0.92 * scale, 0.28 * scale, 0.2)), redCrossMat);
+      cGrp.add(barH);
+      const barV = new THREE.Mesh(track(new THREE.BoxGeometry(0.28 * scale, 0.92 * scale, 0.2)), redCrossMat);
+      cGrp.add(barV);
+      hosp.add(cGrp);
+    };
+    addMedicalCross(-1.3, 8.95, 3.18, 1.15);
+    addMedicalCross(4.1, 4.55, 3.12, 0.82);
+
+    // 7. Rooftop Helipad ('H') & Medical HVAC Deck
+    const roofY = 10.58;
+    const helipadDeck = new THREE.Mesh(track(new THREE.CylinderGeometry(2.55, 2.7, 0.24, 24)), darkTrimMat);
+    helipadDeck.position.set(-1.3, roofY + 0.12, -0.1);
+    hosp.add(helipadDeck);
+    const helipadRing = new THREE.Mesh(
+      track(new THREE.RingGeometry(2.05, 2.3, 24)),
+      track(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 }))
+    );
+    helipadRing.rotation.x = -Math.PI / 2;
+    helipadRing.position.set(-1.3, roofY + 0.25, -0.1);
+    hosp.add(helipadRing);
+    [-0.55, 0.55].forEach((hxOff) => {
+      const hSide = new THREE.Mesh(track(new THREE.BoxGeometry(0.26, 0.04, 1.65)), clinicalWhiteMat);
+      hSide.position.set(-1.3 + hxOff, roofY + 0.25, -0.1);
+      hosp.add(hSide);
+    });
+    const hCross = new THREE.Mesh(track(new THREE.BoxGeometry(1.1, 0.04, 0.26)), clinicalWhiteMat);
+    hCross.position.set(-1.3, roofY + 0.25, -0.1);
+    hosp.add(hCross);
+    // Perimeter helipad corner guide lights
+    for (let hl = 0; hl < 4; hl++) {
+      const ang = (hl / 4) * Math.PI * 2 + Math.PI / 4;
+      const gLight = new THREE.Mesh(track(new THREE.SphereGeometry(0.11, 8, 8)), cityLampBulbMat);
+      gLight.position.set(-1.3 + Math.cos(ang) * 2.42, roofY + 0.3, -0.1 + Math.sin(ang) * 2.42);
+      hosp.add(gLight);
+    }
+
+    // Illuminated CITY HOSPITAL & EMERGENCY Signboards
+    const hospSignTex = track(createNeonSignTexture('CITY HOSPITAL', '24H Emergency · ICU · Trauma', '#991b1b', '#ffffff'));
+    const hospSignMat = track(
+      new THREE.MeshStandardMaterial({
+        map: hospSignTex,
+        emissive: 0xffffff,
+        emissiveMap: hospSignTex,
+        emissiveIntensity: 0.45,
+        roughness: 0.22,
+      })
+    );
+    citySignMats.push(hospSignMat);
+    const hospSign = new THREE.Mesh(track(new THREE.BoxGeometry(5.6, 1.12, 0.18)), hospSignMat);
+    hospSign.position.set(-1.3, 6.7, 3.22);
+    hosp.add(hospSign);
+
+    const erSignTex = track(createNeonSignTexture('EMERGENCY 24H', 'Ambulance Drop-Off Bay', '#dc2626', '#fef08a'));
+    const erSignMat = track(
+      new THREE.MeshStandardMaterial({
+        map: erSignTex,
+        emissive: 0xffffff,
+        emissiveMap: erSignTex,
+        emissiveIntensity: 0.52,
+        roughness: 0.22,
+      })
+    );
+    citySignMats.push(erSignMat);
+    const erSign = new THREE.Mesh(track(new THREE.BoxGeometry(3.4, 0.56, 0.14)), erSignMat);
+    erSign.position.set(4.0, 3.65, 5.58);
+    hosp.add(erSign);
+
+    group.add(hosp);
+    // Footprint collision rotated by Math.PI (local +Z points to world -Z)
+    const cosR = Math.cos(rotY);
+    const sinR = Math.sin(rotY);
+    const toWorld = (lx: number, lz: number): [number, number] => [
+      hx + lx * cosR + lz * sinR,
+      hz - lx * sinR + lz * cosR,
+    ];
+    const [b1x, b1z] = toWorld(-5.9, -3.7);
+    const [b2x, b2z] = toWorld(5.9, 3.6);
+    obstacles.push({
+      minX: Math.min(b1x, b2x),
+      maxX: Math.max(b1x, b2x),
+      minZ: Math.min(b1z, b2z),
+      maxZ: Math.max(b1z, b2z),
+    });
+    // Ambulance collision box in the emergency bay
+    const [a1x, a1z] = toWorld(3.0, 3.5);
+    const [a2x, a2z] = toWorld(5.0, 5.4);
+    obstacles.push({
+      minX: Math.min(a1x, a2x),
+      maxX: Math.max(a1x, a2x),
+      minZ: Math.min(a1z, a2z),
+      maxZ: Math.max(a1z, a2z),
+    });
+  };
+  buildDetailedCityHospital(74, 83.2, Math.PI);
 
   // Sunrise Petrol & EV Charging Station near Surya Nagar (x: 113, z: 55)
   const fuelStation = new THREE.Group();
@@ -1278,9 +1908,12 @@ export function createCityWorld(
   ];
   biratBuildings.forEach(addCompositeCityBuilding);
 
-  // Decorative Plaza Park Trees & Benches in all 4 City Districts
-  const trunkGeo = track(new THREE.CylinderGeometry(0.14, 0.22, 1.4, 7));
-  const crownGeo = track(new THREE.IcosahedronGeometry(1.05, 1));
+  // Detailed Multi-Tiered City Park Trees (layered canopies + blossoms) in all 4 City Districts
+  const trunkGeo = track(new THREE.CylinderGeometry(0.13, 0.24, 1.55, 8));
+  const crownGeo = track(new THREE.IcosahedronGeometry(0.98, 1));
+  const subCrownGeo = track(new THREE.IcosahedronGeometry(0.72, 1));
+  const crownMatMain = track(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.78 }));
+  const crownMatLight = track(new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.74 }));
   const treeCoords: [number, number][] = [
     [-135, 65],
     [-113, 65],
@@ -1290,6 +1923,8 @@ export function createCityWorld(
     [-172, 10],
     [-152, -20],
     [-172, -20],
+    [-141, 23],
+    [-141, 39],
     [80, 65],
     [104, 65],
     [82, 74],
@@ -1298,37 +1933,357 @@ export function createCityWorld(
     [260, 42],
     [282, 24],
     [282, 42],
+    [262, -6],
+    [282, -6],
   ];
   const trunksInst = new THREE.InstancedMesh(trunkGeo, woodMat, treeCoords.length);
-  const crownsInst = new THREE.InstancedMesh(
-    crownGeo,
-    track(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.78 })),
-    treeCoords.length
-  );
+  const crownsInst = new THREE.InstancedMesh(crownGeo, crownMatMain, treeCoords.length);
+  const crownsTopInst = new THREE.InstancedMesh(subCrownGeo, crownMatLight, treeCoords.length);
+  const crownsSideInst = new THREE.InstancedMesh(subCrownGeo, crownMatMain, treeCoords.length);
   const tDummy = new THREE.Object3D();
   treeCoords.forEach(([tx, tz], i) => {
-    tDummy.position.set(tx, 0.7, tz);
+    const sc = 0.92 + (i % 3) * 0.14;
+    tDummy.position.set(tx, 0.76 * sc, tz);
     tDummy.rotation.set(0, i * 0.7, 0);
-    tDummy.scale.setScalar(1);
+    tDummy.scale.setScalar(sc);
     tDummy.updateMatrix();
     trunksInst.setMatrixAt(i, tDummy.matrix);
 
-    tDummy.position.set(tx, 2.0, tz);
-    tDummy.scale.set(1.0, 1.15, 1.0);
+    tDummy.position.set(tx, 2.05 * sc, tz);
+    tDummy.scale.set(1.05 * sc, 0.95 * sc, 1.05 * sc);
     tDummy.updateMatrix();
     crownsInst.setMatrixAt(i, tDummy.matrix);
 
+    tDummy.position.set(tx + 0.18, 2.68 * sc, tz - 0.12);
+    tDummy.scale.set(sc, sc * 0.92, sc);
+    tDummy.updateMatrix();
+    crownsTopInst.setMatrixAt(i, tDummy.matrix);
+
+    tDummy.position.set(tx - 0.42, 1.88 * sc, tz + 0.34);
+    tDummy.scale.set(sc * 0.9, sc * 0.85, sc * 0.9);
+    tDummy.updateMatrix();
+    crownsSideInst.setMatrixAt(i, tDummy.matrix);
+
     obstacles.push({ minX: tx - 0.25, maxX: tx + 0.25, minZ: tz - 0.25, maxZ: tz + 0.25 });
   });
-  trunksInst.instanceMatrix.needsUpdate = true;
-  crownsInst.instanceMatrix.needsUpdate = true;
-  trunksInst.computeBoundingSphere();
-  crownsInst.computeBoundingSphere();
-  group.add(trunksInst, crownsInst);
+  [trunksInst, crownsInst, crownsTopInst, crownsSideInst].forEach((inst) => {
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+  });
+  group.add(trunksInst, crownsInst, crownsTopInst, crownsSideInst);
+
+  // =========================================================================
+  // 6. URBAN STREET DETAILS ACROSS ALL 4 CITIES (CROSSWALKS, BENCHES,
+  //    FLOWER PLANTERS, STREET KIOSKS, LAKESIDE RAILINGS & MEADOW GRASS)
+  // =========================================================================
+  // 6a. City Zebra Crosswalks on internal boulevards & chowk approaches
+  const addCityZebra = (cx: number, cz: number, yaw: number) => {
+    const zGrp = new THREE.Group();
+    zGrp.position.set(cx, 0.029, cz);
+    zGrp.rotation.y = yaw;
+    for (let s = -2; s <= 2; s++) {
+      const bar = new THREE.Mesh(track(new THREE.PlaneGeometry(0.42, 2.5)), whiteStripeMat);
+      bar.rotation.x = -Math.PI / 2;
+      bar.position.set(s * 0.72, 0, 0);
+      zGrp.add(bar);
+    }
+    group.add(zGrp);
+  };
+  // Lalitpur
+  addCityZebra(-124, 74.8, 0);
+  addCityZebra(-137, 64, Math.PI / 2);
+  // Pokhara
+  addCityZebra(-154, -26.5, 0);
+  addCityZebra(-170, -14, Math.PI / 2);
+  // Surya Nagar
+  addCityZebra(92, 74.8, 0);
+  addCityZebra(104, 64, Math.PI / 2);
+  // Birat Metro
+  addCityZebra(274, 6, Math.PI / 2);
+  addCityZebra(274, 48, Math.PI / 2);
+
+  // 6b. City Plaza Benches & Colorful Marigold Flower Planters
+  const benchWoodMat = track(new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.72 }));
+  const benchIronMat = track(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.6 }));
+  const planterBrickMat = track(new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.85 }));
+  const soilMat = track(new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.95 }));
+  const leafBedMat = track(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 }));
+  const flowerColors = [0xf43f5e, 0xfacc15, 0xf97316, 0xa855f7, 0x38bdf8];
+  const flowerMats = flowerColors.map((hex) =>
+    track(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.48 }))
+  );
+
+  const addCityBench = (bx: number, bz: number, yaw: number) => {
+    const bGrp = new THREE.Group();
+    bGrp.position.set(bx, 0, bz);
+    bGrp.rotation.y = yaw;
+    const seat = new THREE.Mesh(track(new THREE.BoxGeometry(1.55, 0.08, 0.52)), benchWoodMat);
+    seat.position.y = 0.44;
+    seat.castShadow = true;
+    bGrp.add(seat);
+    const back = new THREE.Mesh(track(new THREE.BoxGeometry(1.55, 0.4, 0.07)), benchWoodMat);
+    back.position.set(0, 0.68, -0.22);
+    back.rotation.x = -0.15;
+    bGrp.add(back);
+    [-0.64, 0.64].forEach((lx) => {
+      const leg = new THREE.Mesh(track(new THREE.BoxGeometry(0.08, 0.44, 0.48)), benchIronMat);
+      leg.position.set(lx, 0.22, 0);
+      bGrp.add(leg);
+    });
+    group.add(bGrp);
+    obstacles.push({ minX: bx - 0.82, maxX: bx + 0.82, minZ: bz - 0.36, maxZ: bz + 0.36 });
+  };
+
+  const addCityPlanter = (px: number, pz: number) => {
+    const pGrp = new THREE.Group();
+    pGrp.position.set(px, 0, pz);
+    const box = new THREE.Mesh(track(new THREE.BoxGeometry(1.9, 0.34, 0.95)), planterBrickMat);
+    box.position.y = 0.17;
+    box.castShadow = true;
+    pGrp.add(box);
+    const soil = new THREE.Mesh(track(new THREE.BoxGeometry(1.74, 0.08, 0.8)), soilMat);
+    soil.position.y = 0.34;
+    pGrp.add(soil);
+    for (let f = 0; f < 5; f++) {
+      const fx = -0.64 + f * 0.32;
+      const fz = (f % 2 === 0 ? 1 : -1) * 0.16;
+      const bush = new THREE.Mesh(track(new THREE.DodecahedronGeometry(0.18, 0)), leafBedMat);
+      bush.position.set(fx, 0.44, fz);
+      pGrp.add(bush);
+      const bloom = new THREE.Mesh(
+        track(new THREE.SphereGeometry(0.09, 7, 7)),
+        flowerMats[(f + Math.abs(Math.round(px))) % flowerMats.length]
+      );
+      bloom.position.set(fx, 0.57, fz);
+      pGrp.add(bloom);
+    }
+    group.add(pGrp);
+    obstacles.push({ minX: px - 1.0, maxX: px + 1.0, minZ: pz - 0.52, maxZ: pz + 0.52 });
+  };
+
+  // Lalitpur benches & planters
+  addCityBench(-138, 60, Math.PI / 2);
+  addCityBench(-138, 68, Math.PI / 2);
+  addCityBench(-111, 55, -Math.PI / 2);
+  addCityBench(-135, 55, Math.PI / 2);
+  addCityPlanter(-139, 64);
+  addCityPlanter(-110, 60);
+  addCityPlanter(-124, 51);
+  addCityPlanter(-138, 77.6);
+
+  // Pokhara Lakeside benches & planters
+  addCityBench(-150, 19.6, 0);
+  addCityBench(-162, 19.6, 0);
+  addCityBench(-172, 19.6, 0);
+  addCityBench(-142.2, 29.0, -Math.PI / 2);
+  addCityPlanter(-156, 19.6);
+  addCityPlanter(-167, 19.6);
+  addCityPlanter(-152, -14);
+  addCityPlanter(-162, -14);
+
+  // Surya Nagar benches & planters
+  addCityBench(79, 62, Math.PI / 2);
+  addCityBench(105, 62, -Math.PI / 2);
+  addCityBench(80, 77.6, Math.PI);
+  addCityBench(105, 77.6, Math.PI);
+  addCityPlanter(79, 66);
+  addCityPlanter(105, 66);
+  addCityPlanter(86, 54);
+  addCityPlanter(99, 54);
+
+  // Birat Metro benches & planters
+  addCityBench(263, 21, Math.PI / 2);
+  addCityBench(263, 46, Math.PI / 2);
+  addCityBench(282, 20, -Math.PI / 2);
+  addCityBench(282, 47, -Math.PI / 2);
+  addCityPlanter(260, 19);
+  addCityPlanter(260, 47);
+  addCityPlanter(282, 8);
+  addCityPlanter(282, 55);
+
+  // 6c. Vibrant Street Market Kiosks (Tea/Momo Stalls, Boat Tickets & Book/Fruit Carts)
+  const addStreetKiosk = (
+    kx: number,
+    kz: number,
+    yaw: number,
+    awningHex: number,
+    stripeHex: number
+  ) => {
+    const kGrp = new THREE.Group();
+    kGrp.position.set(kx, 0, kz);
+    kGrp.rotation.y = yaw;
+    const baseMat = track(new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.78 }));
+    const counter = new THREE.Mesh(track(new THREE.BoxGeometry(2.1, 0.92, 1.15)), baseMat);
+    counter.position.y = 0.46;
+    counter.castShadow = true;
+    kGrp.add(counter);
+
+    const topMat = track(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.5 }));
+    const tableTop = new THREE.Mesh(track(new THREE.BoxGeometry(2.26, 0.08, 1.28)), topMat);
+    tableTop.position.y = 0.95;
+    kGrp.add(tableTop);
+
+    [-0.95, 0.95].forEach((px) => {
+      [-0.48, 0.48].forEach((pz) => {
+        const post = new THREE.Mesh(track(new THREE.CylinderGeometry(0.04, 0.04, 1.35, 6)), benchIronMat);
+        post.position.set(px, 1.62, pz);
+        kGrp.add(post);
+      });
+    });
+
+    const roofMat = track(new THREE.MeshStandardMaterial({ color: awningHex, roughness: 0.6 }));
+    const roof = new THREE.Mesh(track(new THREE.BoxGeometry(2.45, 0.14, 1.55)), roofMat);
+    roof.position.y = 2.34;
+    roof.rotation.x = 0.08;
+    roof.castShadow = true;
+    kGrp.add(roof);
+
+    const trim = new THREE.Mesh(
+      track(new THREE.BoxGeometry(2.48, 0.14, 0.24)),
+      track(new THREE.MeshStandardMaterial({ color: stripeHex, roughness: 0.5 }))
+    );
+    trim.position.set(0, 2.24, 0.72);
+    kGrp.add(trim);
+
+    // Display jars/crates + hanging warm bulb
+    [-0.55, 0, 0.55].forEach((cx, ci) => {
+      const crate = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.38, 0.22, 0.34)),
+        flowerMats[(ci + 1) % flowerMats.length]
+      );
+      crate.position.set(cx, 1.1, 0.14);
+      kGrp.add(crate);
+    });
+    const bulb = new THREE.Mesh(track(new THREE.SphereGeometry(0.09, 8, 8)), cityLampBulbMat);
+    bulb.position.set(0, 2.16, 0.52);
+    kGrp.add(bulb);
+
+    group.add(kGrp);
+    obstacles.push({ minX: kx - 1.15, maxX: kx + 1.15, minZ: kz - 0.72, maxZ: kz + 0.72 });
+  };
+
+  // Two lively street kiosks in every city!
+  addStreetKiosk(-139, 70.6, 0, 0xdc2626, 0xfacc15); // Lalitpur Newari Tea Stall
+  addStreetKiosk(-110, 70.6, 0, 0x0f766e, 0xfde047); // Lalitpur Handicraft Stand
+  addStreetKiosk(-142.5, 34.8, -Math.PI / 2, 0x0284c7, 0xf8fafc); // Pokhara Boating Ticket Booth
+  addStreetKiosk(-150, -21.2, 0, 0xf97316, 0xfef08a); // Pokhara Momo & Juice Cart
+  addStreetKiosk(78, 70.6, 0, 0x16a34a, 0xfef08a); // Surya Nagar Fresh Juice Kiosk
+  addStreetKiosk(106, 70.6, 0, 0x2563eb, 0xfde047); // Surya Nagar Book & Coffee Stall
+  addStreetKiosk(258, 30, Math.PI / 2, 0xe11d48, 0xfacc15); // Birat Metro Snack & Chai Hub
+  addStreetKiosk(258, 38, Math.PI / 2, 0x7c3aed, 0x38bdf8); // Birat Metro Bus Ticket Kiosk
+
+  // 6d. Pokhara Phewa Lake Wooden Waterfront Railings & Lantern Bollards
+  for (let lx = -175; lx <= -147; lx += 4.2) {
+    const lz = 20.6;
+    const post = new THREE.Mesh(track(new THREE.CylinderGeometry(0.06, 0.08, 0.78, 6)), woodMat);
+    post.position.set(lx, 0.39, lz);
+    group.add(post);
+    const lantern = new THREE.Mesh(track(new THREE.SphereGeometry(0.11, 7, 7)), cityLampBulbMat);
+    lantern.position.set(lx, 0.84, lz);
+    group.add(lantern);
+  }
+  const lakeRail = new THREE.Mesh(track(new THREE.BoxGeometry(28.4, 0.07, 0.08)), woodMat);
+  lakeRail.position.set(-161, 0.66, 20.6);
+  group.add(lakeRail);
+
+  // 6e. Lush 3D Meadow Grass Tufts & Wildflowers in City Parks & Roadside Strips
+  const cityGrassGeo = track(createDetailedGrassTuftGeometry());
+  const cityGrassMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.78,
+      side: THREE.DoubleSide,
+    })
+  );
+  const cityFlowerGeo = track(createMeadowFlowerGeometry());
+  const cityFlowerMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 }));
+  const cityGrassPts: { x: number; z: number; sc: number; rot: number; ci: number }[] = [];
+  const cityFlowerPts: { x: number; z: number; sc: number; ci: number }[] = [];
+
+  const grassParks: { cx: number; cz: number; rx: number; rz: number; count: number }[] = [
+    { cx: -124, cz: 64, rx: 3.8, rz: 3.8, count: 24 }, // Lalitpur roundabout island
+    { cx: -152, cz: 58, rx: 5.5, rz: 9.0, count: 32 }, // Lalitpur west park edge
+    { cx: -161, cz: 20, rx: 14.0, rz: 2.0, count: 26 }, // Pokhara lakeside lawn strip
+    { cx: -186, cz: -14, rx: 4.5, rz: 8.5, count: 28 }, // Pokhara west edge
+    { cx: 92, cz: 64, rx: 3.6, rz: 3.6, count: 20 }, // Surya Nagar roundabout island
+    { cx: 68, cz: 66, rx: 4.5, rz: 8.5, count: 28 }, // Surya Nagar west park edge
+    { cx: 274, cz: 34, rx: 3.6, rz: 3.6, count: 20 }, // Birat roundabout island
+    { cx: 252, cz: 24, rx: 4.8, rz: 14.0, count: 36 }, // Birat Metro park promenade
+  ];
+  let gIdx = 0;
+  grassParks.forEach((pk) => {
+    for (let k = 0; k < pk.count; k++) {
+      gIdx += 1;
+      const a = gIdx * 2.39996;
+      const rad = Math.sqrt(((k + 0.5) / pk.count));
+      const gx = pk.cx + Math.cos(a) * pk.rx * rad;
+      const gz = pk.cz + Math.sin(a) * pk.rz * rad;
+      if (isInPhewaLake(gx, gz)) continue;
+      cityGrassPts.push({
+        x: gx,
+        z: gz,
+        sc: 0.8 + (gIdx % 4) * 0.14,
+        rot: (gIdx * 1.13) % (Math.PI * 2),
+        ci: gIdx % 4,
+      });
+      if (k % 4 === 0) {
+        cityFlowerPts.push({
+          x: gx + 0.14,
+          z: gz - 0.12,
+          sc: 0.82 + (gIdx % 3) * 0.16,
+          ci: gIdx % 5,
+        });
+      }
+    }
+  });
+
+  if (cityGrassPts.length > 0) {
+    const cGrassInst = new THREE.InstancedMesh(cityGrassGeo, cityGrassMat, cityGrassPts.length);
+    const cgDummy = new THREE.Object3D();
+    const cgCol = new THREE.Color();
+    const tints = [0x4ade80, 0x22c55e, 0x84cc16, 0x16a34a];
+    cityGrassPts.forEach((g, idx) => {
+      cgDummy.position.set(g.x, 0.015, g.z);
+      cgDummy.rotation.set(0, g.rot, 0);
+      cgDummy.scale.setScalar(g.sc);
+      cgDummy.updateMatrix();
+      cGrassInst.setMatrixAt(idx, cgDummy.matrix);
+      cGrassInst.setColorAt(idx, cgCol.setHex(tints[g.ci]));
+    });
+    cGrassInst.instanceMatrix.needsUpdate = true;
+    if (cGrassInst.instanceColor) cGrassInst.instanceColor.needsUpdate = true;
+    cGrassInst.computeBoundingSphere();
+    group.add(cGrassInst);
+  }
+  if (cityFlowerPts.length > 0) {
+    const cFlowerInst = new THREE.InstancedMesh(cityFlowerGeo, cityFlowerMat, cityFlowerPts.length);
+    const cfDummy = new THREE.Object3D();
+    const cfCol = new THREE.Color();
+    const flPalette = [0xfef08a, 0xffffff, 0xfb7185, 0xc084fc, 0x38bdf8];
+    cityFlowerPts.forEach((fl, idx) => {
+      cfDummy.position.set(fl.x, 0.015, fl.z);
+      cfDummy.rotation.set(0, idx * 0.85, 0);
+      cfDummy.scale.setScalar(fl.sc);
+      cfDummy.updateMatrix();
+      cFlowerInst.setMatrixAt(idx, cfDummy.matrix);
+      cFlowerInst.setColorAt(idx, cfCol.setHex(flPalette[fl.ci]));
+    });
+    cFlowerInst.instanceMatrix.needsUpdate = true;
+    if (cFlowerInst.instanceColor) cFlowerInst.instanceColor.needsUpdate = true;
+    cFlowerInst.computeBoundingSphere();
+    group.add(cFlowerInst);
+  }
 
   // Build Traffic Loops
   const westLoop = new THREE.CatmullRomCurve3(
     WEST_CITY_TRAFFIC_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    true,
+    'catmullrom',
+    0.45
+  );
+  const northLoop = new THREE.CatmullRomCurve3(
+    NORTH_LOOP_TRAFFIC_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
     true,
     'catmullrom',
     0.45
@@ -1341,6 +2296,18 @@ export function createCityWorld(
   );
   const southLoop = new THREE.CatmullRomCurve3(
     SOUTH_LOOP_TRAFFIC_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    true,
+    'catmullrom',
+    0.45
+  );
+  const pokharaLalitpurLoop = new THREE.CatmullRomCurve3(
+    POKHARA_LALITPUR_LOCAL_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    true,
+    'catmullrom',
+    0.45
+  );
+  const biratLoop = new THREE.CatmullRomCurve3(
+    BIRAT_METRO_TRAFFIC_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
     true,
     'catmullrom',
     0.45
@@ -1362,14 +2329,27 @@ export function createCityWorld(
     for (let i = 0; i < citySignMats.length; i++) {
       citySignMats[i].emissiveIntensity = isNightOrDusk ? 1.45 : 0.35;
     }
+    const flash = Math.floor(elapsed * 4.5) % 2 === 0;
+    for (let i = 0; i < hospRedBeacons.length; i++) {
+      hospRedBeacons[i].emissiveIntensity = flash ? 2.2 : 0.25;
+    }
+    for (let i = 0; i < hospBlueBeacons.length; i++) {
+      hospBlueBeacons[i].emissiveIntensity = flash ? 0.25 : 2.2;
+    }
+    for (let i = 0; i < hospCrossMats.length; i++) {
+      hospCrossMats[i].emissiveIntensity = isNightOrDusk ? 1.6 : 0.65;
+    }
   };
 
   return {
     group,
     trafficCurves: {
       westLoop,
+      northLoop,
       eastLoop,
       southLoop,
+      pokharaLalitpurLoop,
+      biratLoop,
     },
     update,
     dispose: () => {

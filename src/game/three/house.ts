@@ -9,11 +9,15 @@ import { NepalSurroundingsRig, createNepalSurroundings } from './nepalWorld';
 import {
   AquariumRig,
   CarRig,
+  PetFeedingStationRig,
+  PetPlayTowerRig,
   PetRig,
   createAquariumModel,
   createCarModel,
   createCatModel,
   createDogModel,
+  createPetFeedingStationModel,
+  createPetPlayTowerModel,
   createRealisticVacuumModel,
 } from './pets';
 import { OutdoorWorldRig, buildGardenAndStreetWorld } from './outdoor';
@@ -25,12 +29,28 @@ export interface ObstacleBox {
   maxZ: number;
 }
 
+export interface ReusedExteriorContext {
+  level: HouseLevel;
+  outdoorGroup: THREE.Group;
+  outdoor: OutdoorWorldRig;
+  outdoorObstacles: ObstacleBox[];
+  outdoorLights: THREE.PointLight[];
+  neighborsGroup: THREE.Group;
+  neighborHouses: NeighborHouseRig[];
+  nepalWorld: NepalSurroundingsRig;
+  staticExteriorObstacles: ObstacleBox[];
+  staticExteriorLights: THREE.PointLight[];
+}
+
 export interface HouseWorldRefs {
   root: THREE.Group;
   obstacles: ObstacleBox[];
-  aquarium: AquariumRig | null;
-  cat: PetRig | null;
-  dog: PetRig | null;
+  aquarium: AquariumRig;
+  cat: PetRig;
+  dog: PetRig;
+  catFeeding: PetFeedingStationRig;
+  dogFeeding: PetFeedingStationRig;
+  petTower: PetPlayTowerRig;
   drivewayCar: CarRig | null;
   dirtGroup: THREE.Group;
   tvScreenMat: THREE.MeshStandardMaterial | null;
@@ -108,7 +128,9 @@ export interface HouseWorldRefs {
   nepalWorld: NepalSurroundingsRig;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   updateHouseNightLights: (isNightOrDusk: boolean) => void;
-  dispose: () => void;
+  syncOwnedItems: (ownedItems: ShopItemId[]) => void;
+  detachExterior: () => ReusedExteriorContext;
+  dispose: (keepExterior?: boolean) => void;
 }
 
 export const HOUSE_ROOMS = {
@@ -476,9 +498,12 @@ export function buildHouseWorld(
   ownedItems: ShopItemId[],
   dirtSpotsRemaining: number,
   mats: ProceduralMaterialLibrary,
-  isSoftwareGl: boolean
+  isSoftwareGl: boolean,
+  reusedExterior?: ReusedExteriorContext
 ): HouseWorldRefs {
+  const sceneRoot = new THREE.Group();
   const root = new THREE.Group();
+  sceneRoot.add(root);
   const obstacles: ObstacleBox[] = [];
   const has = (id: ShopItemId) => ownedItems.includes(id);
   const bounds = getHouseBounds(level);
@@ -1361,13 +1386,11 @@ export function buildHouseWorld(
   hangerRod.position.set(0, 1.48, 0);
   darazGroup.add(hangerRod);
 
-  // Render owned dresses physically hanging inside the Daraz!
-  const ownedDresses = DRESS_CATALOG.filter((d) => !d.shopItemId || has(d.shopItemId));
-  ownedDresses.forEach((dress, idx) => {
-    const spread = ownedDresses.length > 1 ? 0.92 / (ownedDresses.length - 1) : 0;
-    const xPos = ownedDresses.length === 1 ? 0 : -0.46 + idx * spread;
+  // Build all Daraz dress hangers upfront and toggle visibility/spacing dynamically on purchase
+  const darazHangers: { dressShopId?: ShopItemId; group: THREE.Group }[] = [];
+  DRESS_CATALOG.forEach((dress) => {
     const hanger = new THREE.Group();
-    hanger.position.set(xPos, 1.48, 0);
+    hanger.position.set(0, 1.48, 0);
 
     const hook = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.005, 6, 10), mats.chrome);
     hook.position.y = -0.01;
@@ -1386,7 +1409,23 @@ export function buildHouseWorld(
     hanger.add(skirt);
 
     darazGroup.add(hanger);
+    darazHangers.push({ dressShopId: dress.shopItemId, group: hanger });
   });
+
+  const syncDarazHangers = (curHas: (id: ShopItemId) => boolean) => {
+    const active = darazHangers.filter((d) => !d.dressShopId || curHas(d.dressShopId));
+    darazHangers.forEach((d) => {
+      const idx = active.indexOf(d);
+      if (idx === -1) {
+        d.group.visible = false;
+      } else {
+        d.group.visible = true;
+        const spread = active.length > 1 ? 0.92 / (active.length - 1) : 0;
+        d.group.position.x = active.length === 1 ? 0 : -0.46 + idx * spread;
+      }
+    });
+  };
+  syncDarazHangers(has);
 
   root.add(darazGroup);
 
@@ -2426,8 +2465,8 @@ export function buildHouseWorld(
 
   // Animated 2D CanvasTexture Television (modest CRT in Lv1 -> 4K Smart TV when upgraded!)
   const tvCanvas = document.createElement('canvas');
-  tvCanvas.width = 256;
-  tvCanvas.height = 144;
+  tvCanvas.width = 512;
+  tvCanvas.height = 288;
   const tvCtx = tvCanvas.getContext('2d');
   const tvTexture = new THREE.CanvasTexture(tvCanvas);
   tvTexture.colorSpace = THREE.SRGBColorSpace;
@@ -2435,24 +2474,98 @@ export function buildHouseWorld(
   let lastTvWasOn: boolean | null = null;
   let lastTvChannel = -1;
 
+  const drawPersonSilhouette = (
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    scale: number,
+    outfitColor: string,
+    skinColor: string,
+    armL: number,
+    armR: number,
+    legSpread: number,
+    scarfColor?: string
+  ) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    // Scarf / Dupatta flowing trail
+    if (scarfColor) {
+      ctx.strokeStyle = scarfColor;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-6, -24);
+      ctx.quadraticCurveTo(-22, -16 + armL * 8, -28, -4 + armR * 10);
+      ctx.stroke();
+    }
+
+    // Legs
+    ctx.strokeStyle = outfitColor;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-4, -2);
+    ctx.lineTo(-7 - legSpread, 18);
+    ctx.moveTo(4, -2);
+    ctx.lineTo(7 + legSpread, 18);
+    ctx.stroke();
+
+    // Torso / Tunic or Skirt
+    ctx.fillStyle = outfitColor;
+    ctx.beginPath();
+    ctx.moveTo(-8, -28);
+    ctx.lineTo(8, -28);
+    ctx.lineTo(scarfColor ? 13 : 9, 0);
+    ctx.lineTo(scarfColor ? -13 : -9, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Arms
+    ctx.strokeStyle = skinColor;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-7, -25);
+    ctx.lineTo(-18, -25 - armL * 14);
+    ctx.moveTo(7, -25);
+    ctx.lineTo(18, -25 - armR * 14);
+    ctx.stroke();
+
+    // Head + Hair
+    ctx.fillStyle = skinColor;
+    ctx.beginPath();
+    ctx.arc(0, -37, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(0, -40, 7.2, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
   const updateTvScreen = (channel: number, elapsed: number, isOn: boolean) => {
     if (!tvCtx) return;
     if (!isOn) {
       if (lastTvWasOn === false) return;
       lastTvWasOn = false;
-      tvCtx.fillStyle = '#0f172a';
+      tvCtx.fillStyle = '#090d16';
       tvCtx.fillRect(0, 0, tvCanvas.width, tvCanvas.height);
-      tvCtx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+      tvCtx.fillStyle = 'rgba(56, 189, 248, 0.16)';
       tvCtx.beginPath();
-      tvCtx.arc(tvCanvas.width / 2, tvCanvas.height / 2, 18, 0, Math.PI * 2);
+      tvCtx.arc(tvCanvas.width / 2, tvCanvas.height / 2, 34, 0, Math.PI * 2);
       tvCtx.fill();
+      tvCtx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+      tvCtx.font = 'bold 14px sans-serif';
+      tvCtx.textAlign = 'center';
+      tvCtx.fillText('SMART TV · STANDBY', tvCanvas.width / 2, tvCanvas.height / 2 + 5);
       tvTexture.needsUpdate = true;
       return;
     }
     if (
       lastTvWasOn === true &&
       lastTvChannel === channel &&
-      elapsed - lastTvDrawTime < 0.14 &&
+      elapsed - lastTvDrawTime < 0.05 &&
       lastTvDrawTime >= 0
     ) {
       return;
@@ -2466,88 +2579,336 @@ export function buildHouseWorld(
 
     const ch = Math.max(0, channel % 3);
     if (ch === 0) {
-      // Channel 1: Family Comedy Stage Show
-      const grad = tvCtx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, '#1e3a8a');
-      grad.addColorStop(1, '#3b82f6');
-      tvCtx.fillStyle = grad;
+      // Channel 1: BOLLYWOOD ACTION MOVIE (Widescreen Cinema, Helicopter, Explosion, Stunt Fight!)
+      const skyGrad = tvCtx.createLinearGradient(0, 0, 0, h);
+      skyGrad.addColorStop(0, '#1e1b4b');
+      skyGrad.addColorStop(0.55, '#9a3412');
+      skyGrad.addColorStop(1, '#f97316');
+      tvCtx.fillStyle = skyGrad;
       tvCtx.fillRect(0, 0, w, h);
 
-      // Stage floor & curtains
-      tvCtx.fillStyle = '#f59e0b';
-      tvCtx.fillRect(0, h - 26, w, 26);
-      tvCtx.fillStyle = '#be123c';
-      tvCtx.fillRect(0, 0, 22, h);
-      tvCtx.fillRect(w - 22, 0, 22, h);
-
-      // Two cute cartoon hosts bouncing
-      const bob1 = Math.sin(elapsed * 5) * 6;
-      const bob2 = Math.cos(elapsed * 5) * 6;
-      tvCtx.fillStyle = '#fde047';
+      // Fiery action sun / lens flare
+      tvCtx.fillStyle = 'rgba(254, 240, 138, 0.35)';
       tvCtx.beginPath();
-      tvCtx.arc(88, 72 + bob1, 18, 0, Math.PI * 2);
-      tvCtx.fill();
-      tvCtx.fillStyle = '#38bdf8';
-      tvCtx.beginPath();
-      tvCtx.arc(168, 72 + bob2, 18, 0, Math.PI * 2);
+      tvCtx.arc(w * 0.72, 108, 56, 0, Math.PI * 2);
       tvCtx.fill();
 
-      tvCtx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-      tvCtx.fillRect(28, h - 22, w - 56, 16);
+      // City skyline silhouettes + Bridge deck
+      tvCtx.fillStyle = '#1e293b';
+      const blds = [32, 68, 48, 86, 54, 72, 94, 44, 66, 82, 50];
+      blds.forEach((bh, bi) => {
+        tvCtx.fillRect(bi * 48, 188 - bh, 42, bh);
+      });
+      tvCtx.fillStyle = '#0f172a';
+      tvCtx.fillRect(0, 188, w, 78);
+      tvCtx.fillStyle = '#475569';
+      tvCtx.fillRect(0, 188, w, 5);
+
+      // Speeding Action Chase Helicopter + Searchlight Cone
+      const heliX = 115 + Math.sin(elapsed * 1.4) * 32;
+      const heliY = 66 + Math.cos(elapsed * 2.3) * 7;
+      tvCtx.fillStyle = 'rgba(254, 249, 195, 0.18)';
+      tvCtx.beginPath();
+      tvCtx.moveTo(heliX + 18, heliY + 12);
+      tvCtx.lineTo(heliX - 35 + Math.sin(elapsed * 3) * 35, 215);
+      tvCtx.lineTo(heliX + 75 + Math.sin(elapsed * 3) * 35, 215);
+      tvCtx.closePath();
+      tvCtx.fill();
+
+      tvCtx.fillStyle = '#0f172a';
+      tvCtx.beginPath();
+      tvCtx.ellipse(heliX, heliY, 26, 10, -0.1, 0, Math.PI * 2);
+      tvCtx.fill();
+      tvCtx.fillRect(heliX - 48, heliY - 3, 28, 5);
+      const bladeSpan = 28 + Math.abs(Math.sin(elapsed * 28)) * 34;
+      tvCtx.fillStyle = '#e2e8f0';
+      tvCtx.fillRect(heliX - bladeSpan, heliY - 13, bladeSpan * 2, 3);
+
+      // Speeding Action Stunt Car racing on bridge
+      const carX = ((elapsed * 195) % (w + 140)) - 70;
+      tvCtx.fillStyle = '#dc2626';
+      tvCtx.fillRect(carX, 170, 56, 15);
+      tvCtx.fillStyle = '#0f172a';
+      tvCtx.beginPath();
+      tvCtx.arc(carX + 12, 186, 6, 0, Math.PI * 2);
+      tvCtx.arc(carX + 44, 186, 6, 0, Math.PI * 2);
+      tvCtx.fill();
+      tvCtx.fillStyle = '#fef08a';
+      tvCtx.fillRect(carX + 54, 173, 18, 5);
+
+      // Fiery Explosion Burst behind Action Hero
+      const blastCycle = (elapsed * 1.65) % 1.0;
+      const blastR = 18 + Math.sin(blastCycle * Math.PI) * 44;
+      const exGrad = tvCtx.createRadialGradient(256, 176, 4, 256, 176, blastR);
+      exGrad.addColorStop(0, '#ffffff');
+      exGrad.addColorStop(0.35, '#fef08a');
+      exGrad.addColorStop(0.7, '#f97316');
+      exGrad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+      tvCtx.fillStyle = exGrad;
+      tvCtx.beginPath();
+      tvCtx.arc(256, 176, blastR, 0, Math.PI * 2);
+      tvCtx.fill();
+
+      // Dynamic Flying Kick Action Hero & Stunt Rival
+      const kickPhase = Math.sin(elapsed * 6.5);
+      drawPersonSilhouette(
+        tvCtx,
+        220 + kickPhase * 12,
+        186 - Math.abs(kickPhase) * 14,
+        1.15,
+        '#0f172a',
+        '#f59e0b',
+        0.9,
+        -0.3,
+        Math.abs(kickPhase) * 8
+      );
+      drawPersonSilhouette(
+        tvCtx,
+        304 - kickPhase * 10,
+        192,
+        1.08,
+        '#334155',
+        '#cbd5e1',
+        -0.4,
+        0.8,
+        4
+      );
+
+      // Cinema Widescreen 2.39:1 Letterbox Bars & Gold Title
+      tvCtx.fillStyle = '#020617';
+      tvCtx.fillRect(0, 0, w, 26);
+      tvCtx.fillRect(0, h - 28, w, 28);
+      tvCtx.fillStyle = '#dc2626';
+      tvCtx.fillRect(14, 6, 86, 14);
       tvCtx.fillStyle = '#ffffff';
-      tvCtx.font = 'bold 10px sans-serif';
+      tvCtx.font = 'bold 9px sans-serif';
       tvCtx.textAlign = 'center';
-      tvCtx.fillText('CH 1 · FAMILY COMEDY NIGHT', w / 2, h - 10);
+      tvCtx.fillText('ACTION CINEMA', 57, 16);
+      tvCtx.fillStyle = '#facc15';
+      tvCtx.font = 'bold 12px sans-serif';
+      tvCtx.fillText('CH 1 · BOLLYWOOD ACTION BLOCKBUSTER', w / 2, h - 10);
     } else if (ch === 1) {
-      // Channel 2: Bollywood Music & Disco Equalizer
-      const grad = tvCtx.createLinearGradient(0, 0, w, h);
-      grad.addColorStop(0, '#581c87');
-      grad.addColorStop(1, '#db2777');
-      tvCtx.fillStyle = grad;
+      // Channel 2: BOLLYWOOD DANCE & MUSIC SHOW (Choreographed Dancers + Concert Lasers + Beat Sync!)
+      const beat = elapsed * 2.133 * Math.PI * 2; // 128 BPM beat phase
+      const beatPulse = Math.max(0, Math.sin(beat));
+
+      const stageGrad = tvCtx.createLinearGradient(0, 0, 0, h);
+      stageGrad.addColorStop(0, '#2e1065');
+      stageGrad.addColorStop(0.65, '#86198f');
+      stageGrad.addColorStop(1, '#1e1b4b');
+      tvCtx.fillStyle = stageGrad;
       tvCtx.fillRect(0, 0, w, h);
 
-      for (let b = 0; b < 12; b++) {
-        const bh = 24 + Math.abs(Math.sin(elapsed * 7 + b * 0.7)) * 66;
-        tvCtx.fillStyle = b % 2 === 0 ? '#facc15' : '#38bdf8';
-        tvCtx.fillRect(24 + b * 18, h - 26 - bh, 12, bh);
-      }
-
-      tvCtx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-      tvCtx.fillRect(28, h - 22, w - 56, 16);
-      tvCtx.fillStyle = '#fef08a';
-      tvCtx.font = 'bold 10px sans-serif';
-      tvCtx.textAlign = 'center';
-      tvCtx.fillText('CH 2 · BOLLYWOOD MUSIC HITS', w / 2, h - 10);
-    } else {
-      // Channel 3: Cozy Sunset Cinema Movie
-      const grad = tvCtx.createLinearGradient(0, 0, 0, h);
-      grad.addColorStop(0, '#312e81');
-      grad.addColorStop(0.6, '#f97316');
-      grad.addColorStop(1, '#fb7185');
-      tvCtx.fillStyle = grad;
-      tvCtx.fillRect(0, 0, w, h);
-
-      tvCtx.fillStyle = '#fef08a';
-      tvCtx.beginPath();
-      tvCtx.arc(w / 2, 54, 24, 0, Math.PI * 2);
-      tvCtx.fill();
-
-      // Floating glowing hearts
-      for (let k = 0; k < 4; k++) {
-        const hx = 56 + k * 48;
-        const hy = 95 - ((elapsed * 22 + k * 25) % 60);
-        tvCtx.fillStyle = '#f43f5e';
+      // Sweeping Multi-Color Concert Spotlight Beams
+      const beamColors = ['rgba(56, 189, 248, 0.24)', 'rgba(250, 204, 21, 0.24)', 'rgba(244, 114, 182, 0.28)'];
+      for (let s = 0; s < 3; s++) {
+        const bx = 90 + s * 166;
+        const sway = Math.sin(elapsed * 2.8 + s * 1.9) * 85;
+        tvCtx.fillStyle = beamColors[s];
         tvCtx.beginPath();
-        tvCtx.arc(hx, hy, 6, 0, Math.PI * 2);
+        tvCtx.moveTo(bx, 0);
+        tvCtx.lineTo(w / 2 + sway - 46, 224);
+        tvCtx.lineTo(w / 2 + sway + 46, 224);
+        tvCtx.closePath();
         tvCtx.fill();
       }
 
-      tvCtx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-      tvCtx.fillRect(28, h - 22, w - 56, 16);
-      tvCtx.fillStyle = '#fbcfe8';
+      // Spinning Faceted Disco Ball at top center
+      tvCtx.fillStyle = '#cbd5e1';
+      tvCtx.fillRect(w / 2 - 1, 0, 2, 24);
+      tvCtx.beginPath();
+      tvCtx.arc(w / 2, 34, 16 + beatPulse * 1.5, 0, Math.PI * 2);
+      tvCtx.fill();
+      for (let d = -2; d <= 2; d++) {
+        tvCtx.fillStyle = (Math.floor(elapsed * 8) + d) % 2 === 0 ? '#ffffff' : '#fde047';
+        tvCtx.fillRect(w / 2 + d * 5 - 2, 28 + Math.abs(d) * 2, 3, 4);
+      }
+
+      // 16-bar Equalizer wall pulsing behind dancers
+      for (let b = 0; b < 16; b++) {
+        const bh = 22 + Math.abs(Math.sin(elapsed * 8.5 + b * 0.65)) * 74;
+        tvCtx.fillStyle = b % 2 === 0 ? 'rgba(250, 204, 21, 0.55)' : 'rgba(56, 189, 248, 0.55)';
+        tvCtx.fillRect(28 + b * 29, 214 - bh, 18, bh);
+      }
+
+      // Glossy Illuminated Concert Dance Floor
+      tvCtx.fillStyle = '#312e81';
+      tvCtx.fillRect(0, 214, w, 74);
+      tvCtx.fillStyle = `rgba(244, 114, 182, ${0.25 + beatPulse * 0.3})`;
+      tvCtx.fillRect(40, 218, w - 80, 14);
+
+      // Synchronized Bollywood Lead & Backup Dancers performing Choreography!
+      const bounceY = Math.abs(Math.sin(beat * 0.5)) * 10;
+      const swayX = Math.sin(beat * 0.25) * 10;
+      const armWave = Math.sin(beat * 0.5);
+      const armOpp = Math.cos(beat * 0.5);
+
+      // Backup dancers (left & right)
+      drawPersonSilhouette(tvCtx, 112 + swayX * 0.6, 196 - bounceY * 0.7, 0.92, '#38bdf8', '#fde68a', armWave, -armWave, Math.abs(armWave) * 5);
+      drawPersonSilhouette(tvCtx, 400 + swayX * 0.6, 196 - bounceY * 0.7, 0.92, '#38bdf8', '#fde68a', -armWave, armWave, Math.abs(armWave) * 5);
+      // Lead Heroine (Lehenga + flowing gold dupatta) & Lead Hero (Kurta) center stage!
+      drawPersonSilhouette(tvCtx, 212 + swayX, 198 - bounceY, 1.24, '#f43f5e', '#fde68a', 0.8 + armWave * 0.5, 0.7 - armWave * 0.5, Math.abs(armOpp) * 7, '#facc15');
+      drawPersonSilhouette(tvCtx, 300 + swayX, 196 - bounceY, 1.26, '#facc15', '#fed7aa', 0.7 - armWave * 0.5, 0.9 + armWave * 0.5, Math.abs(armWave) * 7);
+
+      // Sparkling stage confetti & music notes
+      for (let c = 0; c < 12; c++) {
+        const cx = (c * 43 + elapsed * 35) % w;
+        const cy = (c * 29 + elapsed * 58) % 210;
+        tvCtx.fillStyle = c % 3 === 0 ? '#facc15' : c % 3 === 1 ? '#38bdf8' : '#f472b6';
+        tvCtx.fillRect(cx, cy, 4, 4);
+      }
+
+      tvCtx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+      tvCtx.fillRect(0, h - 30, w, 30);
+      tvCtx.fillStyle = '#fde047';
+      tvCtx.font = 'bold 12px sans-serif';
+      tvCtx.textAlign = 'center';
+      tvCtx.fillText('CH 2 · BOLLYWOOD MUSIC & DANCE SPECIAL', w / 2, h - 11);
+    } else {
+      // Channel 3: REAL LIVE TV NEWS BROADCAST (Anchor + Weather/Map Graphic + Breaking Ticker!)
+      const newsBg = tvCtx.createLinearGradient(0, 0, w, h);
+      newsBg.addColorStop(0, '#0c1938');
+      newsBg.addColorStop(1, '#1e3a8a');
+      tvCtx.fillStyle = newsBg;
+      tvCtx.fillRect(0, 0, w, h);
+
+      // Subtle glowing Studio World/Nepal Map grid lines
+      tvCtx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+      tvCtx.lineWidth = 1;
+      for (let gx = 0; gx < w; gx += 32) {
+        tvCtx.beginPath();
+        tvCtx.moveTo(gx, 0);
+        tvCtx.lineTo(gx, h);
+        tvCtx.stroke();
+      }
+      for (let gy = 0; gy < h; gy += 32) {
+        tvCtx.beginPath();
+        tvCtx.moveTo(0, gy);
+        tvCtx.lineTo(w, gy);
+        tvCtx.stroke();
+      }
+
+      // Right-hand Live Report / Weather Inset Screen
+      tvCtx.fillStyle = '#0f172a';
+      tvCtx.fillRect(306, 40, 184, 118);
+      tvCtx.strokeStyle = '#38bdf8';
+      tvCtx.lineWidth = 2;
+      tvCtx.strokeRect(306, 40, 184, 118);
+      tvCtx.fillStyle = '#0284c7';
+      tvCtx.fillRect(308, 42, 180, 22);
+      tvCtx.fillStyle = '#ffffff';
       tvCtx.font = 'bold 10px sans-serif';
       tvCtx.textAlign = 'center';
-      tvCtx.fillText('CH 3 · DREAM ROMANCE CINEMA', w / 2, h - 10);
+      tvCtx.fillText('KATHMANDU LIVE REPORT', 398, 56);
+      // Glowing Sun & Skyline inside Weather Box
+      tvCtx.fillStyle = '#facc15';
+      tvCtx.beginPath();
+      tvCtx.arc(348, 95, 16, 0, Math.PI * 2);
+      tvCtx.fill();
+      tvCtx.fillStyle = '#e0f2fe';
+      tvCtx.font = 'bold 20px sans-serif';
+      tvCtx.fillText('22°C SUNNY', 426, 98);
+      tvCtx.fillStyle = '#93c5fd';
+      tvCtx.font = 'bold 10px sans-serif';
+      tvCtx.fillText('METRO TRAFFIC: CLEAR', 398, 138);
+
+      // News Anchor in Studio Suit + Red Tie seated behind Glass Anchor Desk
+      const nodY = Math.sin(elapsed * 2.2) * 2;
+      const mouthOpen = 1.5 + Math.abs(Math.sin(elapsed * 12)) * 3.5;
+      // Anchor Torso & Blazer
+      tvCtx.fillStyle = '#0f172a';
+      tvCtx.beginPath();
+      tvCtx.roundRect(114, 120 + nodY, 96, 68, 14);
+      tvCtx.fill();
+      // White Shirt V + Crimson Tie
+      tvCtx.fillStyle = '#f8fafc';
+      tvCtx.beginPath();
+      tvCtx.moveTo(148, 120 + nodY);
+      tvCtx.lineTo(176, 120 + nodY);
+      tvCtx.lineTo(162, 162 + nodY);
+      tvCtx.closePath();
+      tvCtx.fill();
+      tvCtx.fillStyle = '#dc2626';
+      tvCtx.fillRect(159, 126 + nodY, 6, 30);
+      // Anchor Neck & Head
+      tvCtx.fillStyle = '#fed7aa';
+      tvCtx.fillRect(153, 102 + nodY, 18, 22);
+      tvCtx.beginPath();
+      tvCtx.arc(162, 82 + nodY, 24, 0, Math.PI * 2);
+      tvCtx.fill();
+      // Hair & Eyes
+      tvCtx.fillStyle = '#0f172a';
+      tvCtx.beginPath();
+      tvCtx.arc(162, 74 + nodY, 24.5, Math.PI, Math.PI * 2);
+      tvCtx.fill();
+      tvCtx.fillRect(151, 78 + nodY, 4, 4);
+      tvCtx.fillRect(169, 78 + nodY, 4, 4);
+      // Speaking Mouth + Script Hand Gesture
+      tvCtx.fillStyle = '#991b1b';
+      tvCtx.fillRect(156, 93 + nodY, 12, mouthOpen);
+      const handWave = Math.sin(elapsed * 4.5) * 4;
+      tvCtx.fillStyle = '#fed7aa';
+      tvCtx.beginPath();
+      tvCtx.arc(214, 160 + handWave, 8, 0, Math.PI * 2);
+      tvCtx.fill();
+
+      // Curved Glass Studio Anchor Desk
+      const deskGrad = tvCtx.createLinearGradient(0, 166, 0, 216);
+      deskGrad.addColorStop(0, '#38bdf8');
+      deskGrad.addColorStop(1, '#1e3a8a');
+      tvCtx.fillStyle = deskGrad;
+      tvCtx.fillRect(44, 168, 242, 46);
+      tvCtx.fillStyle = '#e0f2fe';
+      tvCtx.fillRect(44, 166, 242, 4);
+      tvCtx.fillStyle = '#0f172a';
+      tvCtx.fillRect(92, 180, 146, 22);
+      tvCtx.fillStyle = '#38bdf8';
+      tvCtx.font = 'bold 11px sans-serif';
+      tvCtx.textAlign = 'center';
+      tvCtx.fillText('NEPAL NEWS 24x7', 165, 195);
+
+      // Top-Left Pulsing LIVE Badge & Station Clock
+      const livePulse = Math.floor(elapsed * 2.5) % 2 === 0;
+      tvCtx.fillStyle = livePulse ? '#dc2626' : '#991b1b';
+      tvCtx.fillRect(14, 12, 56, 20);
+      tvCtx.fillStyle = '#ffffff';
+      tvCtx.font = 'bold 11px sans-serif';
+      tvCtx.textAlign = 'center';
+      tvCtx.fillText('● LIVE', 42, 26);
+
+      tvCtx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      tvCtx.fillRect(74, 12, 128, 20);
+      tvCtx.fillStyle = '#7dd3fc';
+      tvCtx.fillText('NTV WORLD NEWS', 138, 26);
+
+      // Breaking News Headline Bar
+      const headlines = [
+        'HIMALAYAN SKYLINE METRO EXPANDS ALL-CITY SERVICE',
+        'KATHMANDU WEATHER PLEASANT 22°C SUNSHINE TODAY',
+        'DREAM CITY SHOPPING & FILM FESTIVAL OPENS NIGHTLY',
+      ];
+      const activeHeadline = headlines[Math.floor(elapsed / 4.5) % headlines.length];
+      tvCtx.fillStyle = '#b91c1c';
+      tvCtx.fillRect(0, 214, 112, 34);
+      tvCtx.fillStyle = '#ffffff';
+      tvCtx.font = 'bold 12px sans-serif';
+      tvCtx.fillText('BREAKING', 56, 235);
+      tvCtx.fillStyle = '#f8fafc';
+      tvCtx.fillRect(112, 214, w - 112, 34);
+      tvCtx.fillStyle = '#0f172a';
+      tvCtx.font = 'bold 12px sans-serif';
+      tvCtx.textAlign = 'left';
+      tvCtx.fillText(activeHeadline, 124, 235);
+
+      // Smooth Scrolling Bottom News Ticker
+      tvCtx.fillStyle = '#020617';
+      tvCtx.fillRect(0, h - 40, w, 40);
+      tvCtx.fillStyle = '#facc15';
+      tvCtx.font = 'bold 12px sans-serif';
+      const tickerMsg =
+        'LIVE UPDATE: Kathmandu Airport flights operating smoothly · City Hospital emergency & bank services open · Stay tuned for evening Bollywood Cinema & Sports highlights!   ';
+      const tickerOffset = (elapsed * 78) % 980;
+      tvCtx.fillText(tickerMsg + tickerMsg, w - tickerOffset, h - 15);
     }
     tvTexture.needsUpdate = true;
   };
@@ -3041,41 +3402,137 @@ export function buildHouseWorld(
     root.add(potPlant);
   }
 
-  // 10. PETS & AQUARIUM (Aquarium stands well clear at x=-2.35, 0.75m away from TV stand!)
-  let aquarium: AquariumRig | null = null;
-  if (has('aquarium_fish')) {
-    aquarium = createAquariumModel(level >= 4);
-    aquarium.group.position.set(-2.35, 0.14, -4.72);
-    root.add(aquarium.group);
-    obstacles.push({ minX: -2.88, maxX: -1.82, minZ: -5.04, maxZ: -4.4 });
-  }
+  // 10. PETS, AQUARIUM, REALISTIC DOGHOUSE & DELUXE PET PLAY TOWER (pre-built & visibility-toggled to avoid hangs)
+  const aquarium = createAquariumModel(level >= 4);
+  aquarium.group.position.set(-2.35, 0.14, -4.72);
+  aquarium.group.visible = has('aquarium_fish');
+  root.add(aquarium.group);
+  const aquariumObstacle: ObstacleBox = { minX: -2.88, maxX: -1.82, minZ: -5.04, maxZ: -4.4 };
 
-  let cat: PetRig | null = null;
-  if (has('cat')) {
-    cat = createCatModel();
-    cat.group.position.set(-1.2, 0.14, 0.2);
-    root.add(cat.group);
-  }
+  const cat = createCatModel();
+  cat.group.position.set(-1.22, 0.14, -0.25);
+  cat.group.visible = has('cat');
+  root.add(cat.group);
 
-  let dog: PetRig | null = null;
-  if (has('dog')) {
-    dog = createDogModel();
-    dog.group.position.set(-4.4, 0, 7.4);
-    root.add(dog.group);
+  const catFeeding = createPetFeedingStationModel('cat');
+  catFeeding.group.position.set(-1.22, 0.14, 0.16);
+  catFeeding.group.visible = has('cat');
+  root.add(catFeeding.group);
 
-    const dogHouse = new THREE.Group();
-    dogHouse.position.set(-5.6, 0, 7.2);
-    obstacles.push({ minX: -6.15, maxX: -5.05, minZ: 6.65, maxZ: 7.75 });
-    const dhBody = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.85, 1.1), mats.woodLight);
-    dhBody.position.y = 0.425;
-    dhBody.castShadow = true;
-    dogHouse.add(dhBody);
-    const dhRoof = new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.65, 4), mats.roofTile);
-    dhRoof.position.y = 1.15;
-    dhRoof.rotation.y = Math.PI / 4;
-    dogHouse.add(dhRoof);
-    root.add(dogHouse);
+  const dog = createDogModel();
+  dog.group.position.set(-4.65, 0, 7.45);
+  dog.group.visible = has('dog');
+  root.add(dog.group);
+
+  const dogFeeding = createPetFeedingStationModel('dog');
+  dogFeeding.group.position.set(-4.65, 0, 7.95);
+  dogFeeding.group.visible = has('dog');
+  root.add(dogFeeding.group);
+
+  // Detailed Timber Doghouse + Cushioned Interior + Bruno Nameplate + Steel Water Bowl
+  const dogHouse = new THREE.Group();
+  dogHouse.position.set(-5.6, 0, 7.2);
+  dogHouse.visible = has('dog');
+  const dogHouseObstacle: ObstacleBox = { minX: -6.22, maxX: -4.98, minZ: 6.55, maxZ: 7.85 };
+
+  const dhPlankFloor = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.08, 1.32), mats.woodDark);
+  dhPlankFloor.position.y = 0.04;
+  dhPlankFloor.castShadow = true;
+  dhPlankFloor.receiveShadow = true;
+  dogHouse.add(dhPlankFloor);
+
+  const dhWallMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.72 });
+  const dhInteriorMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+  const dhTrimMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.55 });
+  const dhCushionMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.85 });
+
+  [-0.52, 0.52].forEach((sx) => {
+    const sWall = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 1.14), dhWallMat);
+    sWall.position.set(sx, 0.44, 0);
+    sWall.castShadow = true;
+    dogHouse.add(sWall);
+  });
+  const dhBackWall = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.72, 0.08), dhWallMat);
+  dhBackWall.position.set(0, 0.44, -0.53);
+  dhBackWall.castShadow = true;
+  dogHouse.add(dhBackWall);
+
+  // Front facade flanking doorway
+  [-0.38, 0.38].forEach((fx) => {
+    const fCol = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.72, 0.08), dhWallMat);
+    fCol.position.set(fx, 0.44, 0.53);
+    fCol.castShadow = true;
+    dogHouse.add(fCol);
+  });
+  const dhHeader = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.22, 0.08), dhWallMat);
+  dhHeader.position.set(0, 0.69, 0.53);
+  dogHouse.add(dhHeader);
+
+  // Dark recessed doorway interior & cushioned bed inside
+  const dhDarkCave = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.62, 0.96), dhInteriorMat);
+  dhDarkCave.position.set(0, 0.39, -0.02);
+  dogHouse.add(dhDarkCave);
+  const dhBedCushion = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.09, 0.76), dhCushionMat);
+  dhBedCushion.position.set(0, 0.125, -0.02);
+  dogHouse.add(dhBedCushion);
+
+  // Doorway timber trim & pitched gable roof
+  [-0.21, 0.21].forEach((tx) => {
+    const dPost = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.56, 0.1), dhTrimMat);
+    dPost.position.set(tx, 0.36, 0.535);
+    dogHouse.add(dPost);
+  });
+  const dArch = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.05, 0.1), dhTrimMat);
+  dArch.position.set(0, 0.62, 0.535);
+  dogHouse.add(dArch);
+
+  // Pitched Gable Roof Panels + Ridge Beam
+  [-1, 1].forEach((side) => {
+    const rPanel = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.07, 1.38), mats.roofTile);
+    rPanel.position.set(side * 0.34, 0.98, 0);
+    rPanel.rotation.z = -side * 0.64;
+    rPanel.castShadow = true;
+    dogHouse.add(rPanel);
+  });
+  const dhRidge = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.4, 8), dhTrimMat);
+  dhRidge.rotation.x = Math.PI / 2;
+  dhRidge.position.set(0, 1.22, 0);
+  dogHouse.add(dhRidge);
+
+  // Brass "BRUNO" Nameplate on Gable Front
+  const dogSignCanvas = document.createElement('canvas');
+  dogSignCanvas.width = 128;
+  dogSignCanvas.height = 48;
+  const dsCtx = dogSignCanvas.getContext('2d');
+  if (dsCtx) {
+    dsCtx.fillStyle = '#451a03';
+    dsCtx.fillRect(0, 0, 128, 48);
+    dsCtx.strokeStyle = '#facc15';
+    dsCtx.lineWidth = 4;
+    dsCtx.strokeRect(3, 3, 122, 42);
+    dsCtx.fillStyle = '#fef3c7';
+    dsCtx.font = 'bold 22px sans-serif';
+    dsCtx.textAlign = 'center';
+    dsCtx.textBaseline = 'middle';
+    dsCtx.fillText('BRUNO', 64, 25);
   }
+  const dogSignTex = new THREE.CanvasTexture(dogSignCanvas);
+  dogSignTex.colorSpace = THREE.SRGBColorSpace;
+  const dhPlaque = new THREE.Mesh(
+    new THREE.BoxGeometry(0.38, 0.14, 0.03),
+    new THREE.MeshStandardMaterial({ map: dogSignTex, roughness: 0.35 })
+  );
+  dhPlaque.position.set(0, 0.88, 0.58);
+  dogHouse.add(dhPlaque);
+  root.add(dogHouse);
+
+  // Deluxe Pet Play Tower & Feeding Bowls (Living Room West Corner when 'pet_accessories' owned)
+  const petTower = createPetPlayTowerModel();
+  petTower.group.position.set(-2.62, 0.14, -0.55);
+  petTower.group.rotation.y = Math.PI / 2;
+  petTower.group.visible = has('pet_accessories');
+  root.add(petTower.group);
+  const petTowerObstacle: ObstacleBox = { minX: -3.02, maxX: -2.26, minZ: -0.94, maxZ: -0.16 };
 
   // 11. DRIVEWAY CARS, POOL & GARDEN
   const carColor = level >= 5 ? 0xf59e0b : level >= 4 ? 0x0ea5e9 : has('car') ? 0x2563eb : 0xef4444;
@@ -4053,11 +4510,7 @@ export function buildHouseWorld(
   }
   root.add(dirtGroup);
 
-  // Lush 3D Garden, Neighbor Houses & Full 3D Nepal Surroundings (Himalayas, Pagoda Mandir, Flowing Khola & Bridges)
-  const outdoor = buildGardenAndStreetWorld(level, has('dog'), root, obstacles, indoorLights);
-  const neighborHouses = buildNeighborHouses(root, mats, indoorLights);
-  const nepalWorld = createNepalSurroundings(obstacles, indoorLights, isSoftwareGl);
-  root.add(nepalWorld.group);
+  // Exterior garden, neighbor houses, and Nepal surroundings are attached/reused after fence obstacles below.
 
   // Enclosed Garden Compound Perimeter Fence + Ornate Double Walk-In Garden Gate + Driveway Car Gate
   const fenceCreamMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.72 });
@@ -4264,6 +4717,77 @@ export function buildHouseWorld(
     { minX: 1.06, maxX: 11.45, minZ: 9.72, maxZ: 10.12 }      // Front-Center + Driveway Car Gate
   );
 
+  // Snapshot house + shop + office + fence static obstacles, then reuse/build exterior groups cleanly
+  const baseHouseObstacles = obstacles.slice();
+
+  let outdoorGroup: THREE.Group;
+  let outdoor: OutdoorWorldRig;
+  let outdoorObstacles: ObstacleBox[];
+  let outdoorLights: THREE.PointLight[];
+  if (reusedExterior && reusedExterior.level === level) {
+    outdoorGroup = reusedExterior.outdoorGroup;
+    outdoor = reusedExterior.outdoor;
+    outdoorObstacles = reusedExterior.outdoorObstacles;
+    outdoorLights = reusedExterior.outdoorLights;
+  } else {
+    if (reusedExterior) {
+      reusedExterior.outdoor.dispose();
+    }
+    outdoorGroup = new THREE.Group();
+    outdoorObstacles = [];
+    outdoorLights = [];
+    outdoor = buildGardenAndStreetWorld(level, false, outdoorGroup, outdoorObstacles, outdoorLights);
+  }
+  sceneRoot.add(outdoorGroup);
+
+  let neighborsGroup: THREE.Group;
+  let neighborHouses: NeighborHouseRig[];
+  let nepalWorld: NepalSurroundingsRig;
+  let staticExteriorObstacles: ObstacleBox[];
+  let staticExteriorLights: THREE.PointLight[];
+  if (reusedExterior) {
+    neighborsGroup = reusedExterior.neighborsGroup;
+    neighborHouses = reusedExterior.neighborHouses;
+    nepalWorld = reusedExterior.nepalWorld;
+    staticExteriorObstacles = reusedExterior.staticExteriorObstacles;
+    staticExteriorLights = reusedExterior.staticExteriorLights;
+  } else {
+    neighborsGroup = new THREE.Group();
+    staticExteriorObstacles = [];
+    staticExteriorLights = [];
+    neighborHouses = buildNeighborHouses(neighborsGroup, mats, staticExteriorLights);
+    nepalWorld = createNepalSurroundings(staticExteriorObstacles, staticExteriorLights, isSoftwareGl);
+  }
+  sceneRoot.add(neighborsGroup);
+  sceneRoot.add(nepalWorld.group);
+  indoorLights.push(...outdoorLights, ...staticExteriorLights);
+
+  const syncOwnedItems = (nextOwned: ShopItemId[]) => {
+    const curHas = (id: ShopItemId) => nextOwned.includes(id);
+    const hasFish = curHas('aquarium_fish');
+    const hasCat = curHas('cat');
+    const hasDog = curHas('dog');
+    const hasPetAcc = curHas('pet_accessories');
+
+    aquarium.group.visible = hasFish;
+    cat.group.visible = hasCat;
+    catFeeding.group.visible = hasCat;
+    dog.group.visible = hasDog;
+    dogFeeding.group.visible = hasDog;
+    dogHouse.visible = hasDog;
+    petTower.group.visible = hasPetAcc;
+    syncDarazHangers(curHas);
+
+    obstacles.length = 0;
+    for (let i = 0; i < baseHouseObstacles.length; i++) obstacles.push(baseHouseObstacles[i]);
+    if (hasFish) obstacles.push(aquariumObstacle);
+    if (hasDog) obstacles.push(dogHouseObstacle);
+    if (hasPetAcc) obstacles.push(petTowerObstacle);
+    for (let i = 0; i < outdoorObstacles.length; i++) obstacles.push(outdoorObstacles[i]);
+    for (let i = 0; i < staticExteriorObstacles.length; i++) obstacles.push(staticExteriorObstacles[i]);
+  };
+  syncOwnedItems(ownedItems);
+
   // 13. FULL REALISTIC HOUSE EXTERIOR (visible when outside; hidden automatically when inside!)
   const houseExteriorGroup = new THREE.Group();
   root.add(houseExteriorGroup);
@@ -4397,6 +4921,31 @@ export function buildHouseWorld(
     houseExteriorGroup.add(quoin);
   });
 
+  // Decorative Stone Belt-Course Molding & Top Eaves Frieze Band around All 4 Walls
+  const beltFrontL = new THREE.Mesh(new THREE.BoxGeometry(frontPlinthLeftLen, 0.09, 0.32), extFasciaMat);
+  beltFrontL.position.set(bounds.minX + frontPlinthLeftLen / 2, plinthH + 0.04, bounds.maxZ);
+  houseExteriorGroup.add(beltFrontL);
+  const beltFrontR = new THREE.Mesh(new THREE.BoxGeometry(frontPlinthRightLen, 0.09, 0.32), extFasciaMat);
+  beltFrontR.position.set(0.64 + frontPlinthRightLen / 2, plinthH + 0.04, bounds.maxZ);
+  houseExteriorGroup.add(beltFrontR);
+  const beltBack = new THREE.Mesh(new THREE.BoxGeometry(houseW + 0.14, 0.09, 0.32), extFasciaMat);
+  beltBack.position.set(centerX, plinthH + 0.04, bounds.minZ);
+  houseExteriorGroup.add(beltBack);
+  const friezeFront = new THREE.Mesh(new THREE.BoxGeometry(houseW + 0.16, 0.12, 0.28), extFasciaMat);
+  friezeFront.position.set(centerX, wallH + 0.06, bounds.maxZ);
+  houseExteriorGroup.add(friezeFront);
+  const friezeBack = new THREE.Mesh(new THREE.BoxGeometry(houseW + 0.16, 0.12, 0.28), extFasciaMat);
+  friezeBack.position.set(centerX, wallH + 0.06, bounds.minZ);
+  houseExteriorGroup.add(friezeBack);
+  [bounds.minX, bounds.maxX].forEach((sx) => {
+    const sBelt = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, houseD + 0.14), extFasciaMat);
+    sBelt.position.set(sx, plinthH + 0.04, centerZ);
+    houseExteriorGroup.add(sBelt);
+    const sFrieze = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, houseD + 0.16), extFasciaMat);
+    sFrieze.position.set(sx, wallH + 0.06, centerZ);
+    houseExteriorGroup.add(sFrieze);
+  });
+
   // C. Helper for Detailed Exterior Framed Windows with Shutters, Mullions & Flower Boxes
   const addExteriorWindow = (x: number, y: number, z: number, rotY: number) => {
     const wg = new THREE.Group();
@@ -4465,13 +5014,38 @@ export function buildHouseWorld(
     addExteriorWindow(bounds.minX - 0.12, 1.72, centerZ + wz * 0.85, -Math.PI / 2);
     addExteriorWindow(bounds.maxX + 0.12, 1.72, centerZ + wz * 0.85, Math.PI / 2);
   });
+  // Rear North Exterior Windows overlooking Backyard Garden
+  addExteriorWindow(bounds.minX + houseW * 0.25, 1.72, bounds.minZ - 0.12, Math.PI);
+  addExteriorWindow(bounds.maxX - houseW * 0.25, 1.72, bounds.minZ - 0.12, Math.PI);
 
-  // D. Covered Front Porch Landing, Columns, Railings & Gabled Porch Canopy
+  // Side Exterior AC Condenser Unit on East Wall (clear of paths & windows)
+  const acUnit = new THREE.Group();
+  acUnit.position.set(bounds.maxX + 0.22, 0.92, centerZ);
+  const acBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.28, 0.56, 0.82),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.25 })
+  );
+  acUnit.add(acBox);
+  const acFan = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.21, 0.21, 0.05, 14),
+    extGutterMat
+  );
+  acFan.rotation.z = Math.PI / 2;
+  acFan.position.x = 0.14;
+  acUnit.add(acFan);
+  houseExteriorGroup.add(acUnit);
+
+  // D. Covered Front Porch Landing, Steps, Turned Balusters, Corbels, Twin Lanterns & Brass Nameplate
   const porchZ = bounds.maxZ + 0.56;
   const porchDeck = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.08, 1.12), extStoneMat);
   porchDeck.position.set(0, 0.04, porchZ);
   porchDeck.receiveShadow = true;
   houseExteriorGroup.add(porchDeck);
+
+  const porchStep = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.045, 0.42), extStoneMat);
+  porchStep.position.set(0, 0.022, bounds.maxZ + 1.24);
+  porchStep.receiveShadow = true;
+  houseExteriorGroup.add(porchStep);
 
   [-1.36, 1.36].forEach((cx) => {
     const colBase = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.36, 0.24), extStoneMat);
@@ -4483,10 +5057,24 @@ export function buildHouseWorld(
     col.castShadow = true;
     houseExteriorGroup.add(col);
 
-    // Side wooden porch railing
+    // Side wooden porch railing + turned vertical balusters
     const railTop = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.96), mats.woodDark);
     railTop.position.set(cx, 0.78, bounds.maxZ + 0.5);
     houseExteriorGroup.add(railTop);
+    const railBot = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.96), mats.woodDark);
+    railBot.position.set(cx, 0.18, bounds.maxZ + 0.5);
+    houseExteriorGroup.add(railBot);
+    for (let bz = 0.2; bz <= 0.8; bz += 0.2) {
+      const bal = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.028, 0.56, 7), extFasciaMat);
+      bal.position.set(cx, 0.48, bounds.maxZ + bz);
+      houseExteriorGroup.add(bal);
+    }
+
+    // Carved wooden eave corbel bracket supporting porch roof beam
+    const corbel = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 0.28), mats.woodDark);
+    corbel.position.set(cx, 2.34, bounds.maxZ + 0.84);
+    corbel.rotation.x = 0.45;
+    houseExteriorGroup.add(corbel);
   });
 
   // Front Porch Pitched Canopy Roof + Flashing Trim + Columns Beam
@@ -4505,13 +5093,43 @@ export function buildHouseWorld(
   porchWallFlash.position.set(0, 2.91, bounds.maxZ - 0.04);
   houseExteriorGroup.add(porchWallFlash);
 
-  // Twin Porch Lantern & House Sign
-  const porchLanternRight = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.24, 0.16),
-    porchLanternMat
+  // Twin Symmetric Porch Lanterns + Brass House Nameplate Plaque
+  [-0.92, 0.92].forEach((lx) => {
+    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.12, 4), extGutterMat);
+    lanternCap.rotation.y = Math.PI / 4;
+    lanternCap.position.set(lx, 2.17, bounds.maxZ + 0.16);
+    houseExteriorGroup.add(lanternCap);
+    const lanternBody = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.16), porchLanternMat);
+    lanternBody.position.set(lx, 2.0, bounds.maxZ + 0.16);
+    houseExteriorGroup.add(lanternBody);
+  });
+
+  const houseSignCanvas = document.createElement('canvas');
+  houseSignCanvas.width = 256;
+  houseSignCanvas.height = 96;
+  const hsCtx = houseSignCanvas.getContext('2d');
+  if (hsCtx) {
+    hsCtx.fillStyle = '#451a03';
+    hsCtx.fillRect(0, 0, 256, 96);
+    hsCtx.strokeStyle = '#facc15';
+    hsCtx.lineWidth = 6;
+    hsCtx.strokeRect(5, 5, 246, 86);
+    hsCtx.fillStyle = '#fef3c7';
+    hsCtx.font = 'bold 24px Georgia, serif';
+    hsCtx.textAlign = 'center';
+    hsCtx.fillText('SHANTI NIVAS', 128, 42);
+    hsCtx.fillStyle = '#fde047';
+    hsCtx.font = 'bold 16px sans-serif';
+    hsCtx.fillText(`UMESH & PURNIMA · LV ${level}`, 128, 72);
+  }
+  const houseSignTex = new THREE.CanvasTexture(houseSignCanvas);
+  houseSignTex.colorSpace = THREE.SRGBColorSpace;
+  const housePlaque = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.26, 0.04),
+    new THREE.MeshStandardMaterial({ map: houseSignTex, roughness: 0.32, metalness: 0.25 })
   );
-  porchLanternRight.position.set(0.92, 2.0, bounds.maxZ + 0.16);
-  houseExteriorGroup.add(porchLanternRight);
+  housePlaque.position.set(0.92, 1.48, bounds.maxZ + 0.12);
+  houseExteriorGroup.add(housePlaque);
 
   // E. Full Realistic Pitched Gable Roof + Flush Pentagon Gable Walls + Front Cross-Gable + Chimney + Gutters
   const eavesY = wallH + 0.14; // 3.04m
@@ -4568,11 +5186,44 @@ export function buildHouseWorld(
   const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 0.24, bevelEnabled: false });
   gableGeo.rotateY(Math.PI / 2);
 
-  [bounds.minX - 0.12, bounds.maxX - 0.12].forEach((gx) => {
+  [bounds.minX - 0.12, bounds.maxX - 0.12].forEach((gx, idx) => {
     const gable = new THREE.Mesh(gableGeo, wallMat);
     gable.position.set(gx, gableBaseY, centerZ);
     gable.castShadow = true;
     houseExteriorGroup.add(gable);
+
+    // Gable Louvered Attic Vent + Decorative King-Post Trim
+    const ventX = idx === 0 ? bounds.minX - 0.15 : bounds.maxX + 0.15;
+    const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 12), extShutterMat);
+    vent.rotation.z = Math.PI / 2;
+    vent.position.set(ventX, gableBaseY + 1.05, centerZ);
+    houseExteriorGroup.add(vent);
+    const ventRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.05, 6, 16), extFasciaMat);
+    ventRing.rotation.y = Math.PI / 2;
+    ventRing.position.set(ventX, gableBaseY + 1.05, centerZ);
+    houseExteriorGroup.add(ventRing);
+  });
+
+  // Rooftop Solar PV Panels on South/Front Main Roof Slope (flanking Cross-Gable Dormer)
+  const solarMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0f172a,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.16,
+    roughness: 0.14,
+    metalness: 0.72,
+    clearcoat: 0.85,
+  });
+  [-houseW * 0.28, houseW * 0.28].forEach((sx) => {
+    const pGrp = new THREE.Group();
+    const pz = centerZ + halfSpanZ * 0.5;
+    const py = eavesY + roofRise * 0.5 + 0.11;
+    pGrp.position.set(centerX + sx, py, pz);
+    pGrp.rotation.x = slopeAng;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.05, 1.45), extGutterMat);
+    pGrp.add(frame);
+    const cell = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.06, 1.3), solarMat);
+    pGrp.add(cell);
+    houseExteriorGroup.add(pGrp);
   });
 
   // Front Center Cross-Gable Dormer Peak (valley-trimmed so back NEVER pokes past main ridge/slope!)
@@ -4662,7 +5313,7 @@ export function buildHouseWorld(
   atticCrossH.position.set(0, eavesY + 0.67, bounds.maxZ + 0.04);
   houseExteriorGroup.add(atticCrossH);
 
-  // Brick Chimney Stack + Roof Flashing Apron + Terracotta Flue Pots
+  // Brick Chimney Stack + Roof Flashing Apron + Terracotta Flue Pots + Rain Cap Hood
   const chimney = new THREE.Group();
   const chimZ = centerZ - houseD * 0.18;
   const chimRoofY = eavesY + roofRise * (1 - Math.abs(chimZ - centerZ) / halfSpanZ);
@@ -4682,13 +5333,18 @@ export function buildHouseWorld(
     pot.position.set(px, 1.17, 0);
     chimney.add(pot);
   });
+  const chimHood = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.06, 0.44), extGutterMat);
+  chimHood.position.y = 1.4;
+  chimney.add(chimHood);
   houseExteriorGroup.add(chimney);
 
-  // Front Eaves Gutter + Corner Downspouts
-  const frontGutter = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, roofFullW, 8), extGutterMat);
-  frontGutter.rotation.z = Math.PI / 2;
-  frontGutter.position.set(centerX, eavesY - 0.1, bounds.maxZ + 0.52);
-  houseExteriorGroup.add(frontGutter);
+  // Front & Rear Eaves Gutters + Corner Downspouts
+  [-1, 1].forEach((side) => {
+    const gutter = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, roofFullW, 8), extGutterMat);
+    gutter.rotation.z = Math.PI / 2;
+    gutter.position.set(centerX, eavesY - 0.1, centerZ + side * halfSpanZ);
+    houseExteriorGroup.add(gutter);
+  });
 
   [bounds.minX - 0.08, bounds.maxX + 0.08].forEach((dx) => {
     const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, eavesY - 0.1, 8), extGutterMat);
@@ -4696,12 +5352,44 @@ export function buildHouseWorld(
     houseExteriorGroup.add(spout);
   });
 
+  const sharedMaterials = new Set<THREE.Material>([
+    mats.grassGround,
+    mats.woodFloor,
+    mats.tileFloor,
+    mats.marbleFloor,
+    mats.wallWarm,
+    mats.wallCream,
+    mats.wallMint,
+    mats.woodDark,
+    mats.woodLight,
+    mats.chrome,
+    mats.glass,
+    mats.roofTile,
+    mats.ceramicWhite,
+    mats.waterPool,
+    mats.fabricCoral,
+    mats.fabricTeal,
+    mats.roadAsphalt,
+    mats.walkwayStone,
+    mats.sidewalkPaver,
+  ]);
+  const sharedTextures = new Set<THREE.Texture>();
+  sharedMaterials.forEach((m) => {
+    const std = m as THREE.MeshStandardMaterial;
+    if (std.map) sharedTextures.add(std.map);
+    if (std.bumpMap) sharedTextures.add(std.bumpMap);
+    if (std.roughnessMap) sharedTextures.add(std.roughnessMap);
+  });
+
   return {
-    root,
+    root: sceneRoot,
     obstacles,
     aquarium,
     cat,
     dog,
+    catFeeding,
+    dogFeeding,
+    petTower,
     drivewayCar,
     dirtGroup,
     tvScreenMat,
@@ -4792,37 +5480,89 @@ export function buildHouseWorld(
         nightPoolMeshes[i].visible = isNightOrDusk;
       }
     },
-    dispose: () => {
+    syncOwnedItems,
+    detachExterior: (): ReusedExteriorContext => {
+      sceneRoot.remove(outdoorGroup);
+      sceneRoot.remove(neighborsGroup);
+      sceneRoot.remove(nepalWorld.group);
+      return {
+        level,
+        outdoorGroup,
+        outdoor,
+        outdoorObstacles,
+        outdoorLights,
+        neighborsGroup,
+        neighborHouses,
+        nepalWorld,
+        staticExteriorObstacles,
+        staticExteriorLights,
+      };
+    },
+    dispose: (keepExterior = false) => {
       isDisposed = true;
-      outdoor.dispose();
-      neighborHouses.forEach((n) => n.dispose());
-      nepalWorld.dispose();
+      if (!keepExterior) {
+        outdoor.dispose();
+        neighborHouses.forEach((n) => n.dispose());
+        nepalWorld.dispose();
+      }
+      aquarium.dispose();
+      cat.dispose();
+      dog.dispose();
+      catFeeding.dispose();
+      dogFeeding.dispose();
+      petTower.dispose();
       bathroomMirror.dispose();
-      raisedTileMat.dispose();
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
+      const disposedTexs = new Set<THREE.Texture>();
+      root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+          disposedGeos.add(mesh.geometry);
+          mesh.geometry.dispose();
+        }
+        const matList = Array.isArray(mesh.material)
+          ? mesh.material
+          : mesh.material
+            ? [mesh.material]
+            : [];
+        for (let i = 0; i < matList.length; i++) {
+          const m = matList[i];
+          if (!m || sharedMaterials.has(m) || disposedMats.has(m)) continue;
+          disposedMats.add(m);
+          const std = m as THREE.MeshStandardMaterial;
+          if (std.map && !sharedTextures.has(std.map) && !disposedTexs.has(std.map)) {
+            disposedTexs.add(std.map);
+            std.map.dispose();
+          }
+          if (
+            std.emissiveMap &&
+            !sharedTextures.has(std.emissiveMap) &&
+            !disposedTexs.has(std.emissiveMap)
+          ) {
+            disposedTexs.add(std.emissiveMap);
+            std.emissiveMap.dispose();
+          }
+          m.dispose();
+        }
+      });
       nightPoolTex.dispose();
-      porchLanternMat.dispose();
-      houseCeilingLedMat.dispose();
-      nightPoolMat.dispose();
       housePoolGeoLarge.dispose();
       housePoolGeoSmall.dispose();
-      bathLampBarMat.dispose();
-      bedLampShadeMat.dispose();
-      shopSignMat.dispose();
-      officeSignMat.dispose();
       tvTexture.dispose();
       analogDialTex?.dispose();
       digitalClockTex?.dispose();
       shopSignTex.dispose();
       officeSignTex.dispose();
       laptopTex.dispose();
+      monitorTex.dispose();
       couplePortraitTex.dispose();
       pbPlaqueTex.dispose();
+      dogSignTex.dispose();
       roofTileTex.dispose();
       stoneBrickTex.dispose();
-      drivewayMat.dispose();
-      sidewalkEastMat.dispose();
+      houseSignTex.dispose();
       sidewalkEastTex?.dispose();
-      shopPatioMat.dispose();
     },
   };
 }

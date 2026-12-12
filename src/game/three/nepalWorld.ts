@@ -2,12 +2,15 @@ import * as THREE from 'three';
 import { AirportRig, createAirportComplex } from './airport';
 import {
   CityWorldRig,
+  ROUNDABOUT_CENTERS,
   createCityWorld,
   getCityBridgeFloorY,
   getCityHillClearMask,
+  isInPhewaLake,
   isOnCurvedRoadOrCity,
 } from './cityWorld';
 import { ObstacleBox } from './house';
+import { createDetailedGrassTuftGeometry, createMeadowFlowerGeometry } from './materials';
 import { createRealisticTree } from './outdoor';
 
 export interface NepalSurroundingsRig {
@@ -894,22 +897,52 @@ export function createNepalSurroundings(
     [58, -40, 0.25],
     [-54, -44, -0.15],
   ].filter(([hx, hz]) => !isOnCurvedRoadOrCity(hx, hz, 3.0)) as [number, number, number][];
-  const hutCount = isSoftwareGl ? Math.min(6, hutSpecs.length) : hutSpecs.length;
-  const hutWallGeo = track(new THREE.BoxGeometry(2.8, 1.8, 2.2));
-  const hutRoofGeo = track(new THREE.ConeGeometry(2.55, 1.25, 4));
-  const hutWallMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }));
-  const hutRoofMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72 }));
-  const hutWallPalette = [0xe8a868, 0xe68a73, 0x7ab896, 0xdfaf50, 0x7ea6cf, 0xc98bd6];
+  const hutCount = isSoftwareGl ? Math.min(8, hutSpecs.length) : hutSpecs.length;
+  const hutPlinthGeo = track(new THREE.BoxGeometry(3.15, 0.36, 2.55));
+  const hutBandGeo = track(new THREE.BoxGeometry(2.86, 0.68, 2.26));
+  const hutWallGeo = track(new THREE.BoxGeometry(2.8, 1.82, 2.2));
+  const hutRoofGeo = track(new THREE.ConeGeometry(2.65, 1.28, 4));
+  const hutDoorGeo = track(new THREE.BoxGeometry(0.62, 1.12, 0.1));
+  const hutWinGeo = track(new THREE.BoxGeometry(0.48, 0.48, 0.1));
+
+  const hutPlinthMat = track(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 }));
+  const hutBandMat = track(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.86 }));
+  const hutWallMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 }));
+  const hutRoofMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68 }));
+  const hutTimberMat = track(new THREE.MeshStandardMaterial({ color: 0x3b2113, roughness: 0.72 }));
+
+  const hutWallPalette = [0xfef3c7, 0xf2be74, 0xe8a868, 0xfde68a, 0xdbeafe, 0xfce7f3];
   const hutRoofPalette = [0xc2410c, 0x1d4ed8, 0x15803d, 0x991b1b];
   const tmpHutCol = new THREE.Color();
+
+  const hutPlinths = new THREE.InstancedMesh(hutPlinthGeo, hutPlinthMat, hutCount);
+  const hutBands = new THREE.InstancedMesh(hutBandGeo, hutBandMat, hutCount);
   const hutWalls = new THREE.InstancedMesh(hutWallGeo, hutWallMat, hutCount);
   const hutRoofs = new THREE.InstancedMesh(hutRoofGeo, hutRoofMat, hutCount);
+  const hutDoors = new THREE.InstancedMesh(hutDoorGeo, hutTimberMat, hutCount);
+  const hutWinsL = new THREE.InstancedMesh(hutWinGeo, hutTimberMat, hutCount);
+  const hutWinsR = new THREE.InstancedMesh(hutWinGeo, hutTimberMat, hutCount);
+
   for (let i = 0; i < hutCount; i++) {
     const [hx, hz, hrot] = hutSpecs[i];
-    const hy = getNepalHillHeight(hx, hz) + 0.85;
-    dummy.position.set(hx, hy, hz);
+    const baseH = getNepalHillHeight(hx, hz);
+    const hy = baseH + 1.06;
+    const fwdX = Math.sin(hrot);
+    const fwdZ = Math.cos(hrot);
+    const rightX = Math.cos(hrot);
+    const rightZ = -Math.sin(hrot);
+
+    dummy.position.set(hx, baseH + 0.16, hz);
     dummy.scale.setScalar(1);
     dummy.rotation.set(0, hrot, 0);
+    dummy.updateMatrix();
+    hutPlinths.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(hx, baseH + 0.52, hz);
+    dummy.updateMatrix();
+    hutBands.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(hx, hy, hz);
     dummy.updateMatrix();
     hutWalls.setMatrixAt(i, dummy.matrix);
     hutWalls.setColorAt(i, tmpHutCol.setHex(hutWallPalette[i % hutWallPalette.length]));
@@ -919,13 +952,128 @@ export function createNepalSurroundings(
     dummy.updateMatrix();
     hutRoofs.setMatrixAt(i, dummy.matrix);
     hutRoofs.setColorAt(i, tmpHutCol.setHex(hutRoofPalette[i % hutRoofPalette.length]));
+
+    // Carved dark timber doorway & twin side windows on +Z local front facade
+    dummy.rotation.set(0, hrot, 0);
+    dummy.position.set(hx + fwdX * 1.11, baseH + 0.8, hz + fwdZ * 1.11);
+    dummy.updateMatrix();
+    hutDoors.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(hx + fwdX * 1.11 - rightX * 0.85, baseH + 1.24, hz + fwdZ * 1.11 - rightZ * 0.85);
+    dummy.updateMatrix();
+    hutWinsL.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(hx + fwdX * 1.11 + rightX * 0.85, baseH + 1.24, hz + fwdZ * 1.11 + rightZ * 0.85);
+    dummy.updateMatrix();
+    hutWinsR.setMatrixAt(i, dummy.matrix);
   }
-  hutWalls.instanceMatrix.needsUpdate = true;
+  [hutPlinths, hutBands, hutWalls, hutRoofs, hutDoors, hutWinsL, hutWinsR].forEach((im) => {
+    im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingSphere();
+  });
   if (hutWalls.instanceColor) hutWalls.instanceColor.needsUpdate = true;
-  hutRoofs.instanceMatrix.needsUpdate = true;
   if (hutRoofs.instanceColor) hutRoofs.instanceColor.needsUpdate = true;
   if (hutCount > 0) {
-    himalGroup.add(hutWalls, hutRoofs);
+    himalGroup.add(hutPlinths, hutBands, hutWalls, hutRoofs, hutDoors, hutWinsL, hutWinsR);
+  }
+
+  // Detailed Instanced 3D Meadow Grass Tufts & Himalayan Wildflowers across Hills, Riverbanks & Parks
+  const valleyGrassGeo = track(createDetailedGrassTuftGeometry());
+  const valleyGrassMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.8,
+      side: THREE.DoubleSide,
+    })
+  );
+  const valleyFlowerGeo = track(createMeadowFlowerGeometry());
+  const valleyFlowerMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.56 }));
+
+  const valleyGrassCoords: { x: number; z: number; sc: number; rot: number; shade: number }[] = [];
+  const valleyFlowerCoords: { x: number; z: number; sc: number; colIdx: number }[] = [];
+  const isValleyGrassClear = (gx: number, gz: number): boolean => {
+    if (gz >= 6.4 && gz <= 21.0) return false; // Straight highway & sidewalks
+    if (Math.abs(gx - getNepalRiverCenterX(gz)) < 5.8) return false; // River water & stone ghats
+    if (gx >= -46 && gx <= 52 && gz >= -23 && gz <= 38) return false; // Main compound (covered by outdoor.ts yard grass)
+    if (gx >= 111 && gx <= 250 && gz >= -25 && gz <= 55) return false; // Tribhuvan Airport tarmac/runway
+    if (isInPhewaLake(gx, gz)) return false;
+    if (isOnCurvedRoadOrCity(gx, gz, 2.0)) return false;
+    for (let r = 0; r < ROUNDABOUT_CENTERS.length; r++) {
+      const rb = ROUNDABOUT_CENTERS[r];
+      if (Math.hypot(gx - rb.x, gz - rb.z) < rb.outerR + 3.0) return false;
+    }
+    if (gx >= -34 && gx <= 26 && gz >= 30.8 && gz <= 35.4) return false; // South park walkway & benches
+    if (gx >= 47 && gx <= 65 && gz >= 18 && gz <= 27) return false; // East gazebo & bridge path
+    if (gx >= 53.5 && gx <= 59.5 && gz >= 3.2 && gz <= 8.8) return false; // East chautara
+    if (Math.hypot(gx + 82, gz + 28) < 4.5 || Math.hypot(gx - 86, gz + 28) < 4.5 || Math.hypot(gx + 8, gz + 46) < 4.5) {
+      return false; // Dhadha hilltop decks
+    }
+    if (gx >= -14 && gx <= -2 && gz >= -30 && gz <= -18) return false; // Himalayan Stupa plaza
+    return true;
+  };
+
+  const grassBudget = isSoftwareGl ? 420 : 980;
+  for (let i = 0; i < grassBudget * 2 && valleyGrassCoords.length < grassBudget; i++) {
+    // Deterministic Halton-like quasi-random spread covering hillsides, riverbanks & meadows
+    const u = ((i * 0.6180339887) % 1);
+    const v = ((i * 0.3819660113 + Math.sin(i * 1.7) * 0.13 + 1) % 1);
+    const gx = -210 + u * 500;
+    const gz = -76 + v * 158;
+    if (!isValleyGrassClear(gx, gz)) continue;
+    valleyGrassCoords.push({
+      x: gx,
+      z: gz,
+      sc: 0.95 + (i % 6) * 0.16,
+      rot: (i * 2.13) % (Math.PI * 2),
+      shade: i % 4,
+    });
+    if (i % 4 === 0 && valleyFlowerCoords.length < (isSoftwareGl ? 105 : 240)) {
+      valleyFlowerCoords.push({
+        x: gx + 0.18,
+        z: gz - 0.16,
+        sc: 0.9 + (i % 4) * 0.2,
+        colIdx: i % 5,
+      });
+    }
+  }
+
+  if (valleyGrassCoords.length > 0) {
+    const vGrassMesh = new THREE.InstancedMesh(valleyGrassGeo, valleyGrassMat, valleyGrassCoords.length);
+    const gCol = new THREE.Color();
+    const valleyTints = [0x4ade80, 0x22c55e, 0x84cc16, 0x16a34a];
+    valleyGrassCoords.forEach((g, idx) => {
+      const gy = getNepalSurfaceFloorY(g.x, g.z) - 0.015;
+      dummy.position.set(g.x, gy, g.z);
+      dummy.rotation.set(0, g.rot, 0);
+      dummy.scale.setScalar(g.sc);
+      dummy.updateMatrix();
+      vGrassMesh.setMatrixAt(idx, dummy.matrix);
+      vGrassMesh.setColorAt(idx, gCol.setHex(valleyTints[g.shade]));
+    });
+    vGrassMesh.instanceMatrix.needsUpdate = true;
+    if (vGrassMesh.instanceColor) vGrassMesh.instanceColor.needsUpdate = true;
+    vGrassMesh.computeBoundingSphere();
+    himalGroup.add(vGrassMesh);
+  }
+
+  if (valleyFlowerCoords.length > 0) {
+    const vFlowerMesh = new THREE.InstancedMesh(valleyFlowerGeo, valleyFlowerMat, valleyFlowerCoords.length);
+    const fCol = new THREE.Color();
+    const fPal = [0xfef08a, 0xfb7185, 0xffffff, 0xf97316, 0x60a5fa];
+    valleyFlowerCoords.forEach((fl, idx) => {
+      const fy = getNepalSurfaceFloorY(fl.x, fl.z) - 0.01;
+      dummy.position.set(fl.x, fy, fl.z);
+      dummy.rotation.set(0, idx * 1.1, 0);
+      dummy.scale.setScalar(fl.sc);
+      dummy.updateMatrix();
+      vFlowerMesh.setMatrixAt(idx, dummy.matrix);
+      vFlowerMesh.setColorAt(idx, fCol.setHex(fPal[fl.colIdx]));
+    });
+    vFlowerMesh.instanceMatrix.needsUpdate = true;
+    if (vFlowerMesh.instanceColor) vFlowerMesh.instanceColor.needsUpdate = true;
+    vFlowerMesh.computeBoundingSphere();
+    himalGroup.add(vFlowerMesh);
   }
 
   // Crimson Laligurans (Rhododendron) Blooms scattered on hillside ridges
@@ -1566,11 +1714,59 @@ export function createNepalSurroundings(
   entryPath.receiveShadow = true;
   mandirRoot.add(entryPath);
 
-  // 4B. 3-Step Carved Plinth ("Pedi") + Entrance Stairs
+  // Courtyard Decorative Stone Edge Curbs + North Entrance Pravesh Dwar Gateway Archway
+  [-4.2, 4.2].forEach((cx) => {
+    const sideCurb = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 9.4), redBrickMat);
+    sideCurb.position.set(cx, 0.14, 0);
+    sideCurb.receiveShadow = true;
+    mandirRoot.add(sideCurb);
+    const stoneCap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 9.48), stoneGreyMat);
+    stoneCap.position.set(cx, 0.27, 0);
+    mandirRoot.add(stoneCap);
+  });
+
+  // Grand Pravesh Dwar Entrance Gate at North Courtyard Threshold (wide 2.4m clear passage)
+  const dwarGate = new THREE.Group();
+  dwarGate.position.set(0, 0.07, 4.58);
+  [-1.28, 1.28].forEach((gx) => {
+    const gBase = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.46), stoneDarkMat);
+    gBase.position.set(gx, 0.17, 0);
+    dwarGate.add(gBase);
+    const gPillar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.35, 0.32), redBrickMat);
+    gPillar.position.set(gx, 1.5, 0);
+    gPillar.castShadow = true;
+    dwarGate.add(gPillar);
+    const gCap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.42), newariWoodMat);
+    gCap.position.set(gx, 2.72, 0);
+    dwarGate.add(gCap);
+    const gFinial = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.32, 8), goldMat);
+    gFinial.position.set(gx, 2.94, 0);
+    dwarGate.add(gFinial);
+  });
+  const dwarBeam = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.26, 0.38), newariWoodMat);
+  dwarBeam.position.set(0, 2.74, 0);
+  dwarGate.add(dwarBeam);
+  const dwarRoof = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.16, 0.85), pagodaRoofMat);
+  dwarRoof.position.set(0, 2.96, 0);
+  dwarGate.add(dwarRoof);
+  const dwarTorana = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.68, 0.1, 14, 1, false, 0, Math.PI),
+    goldMat
+  );
+  dwarTorana.rotation.x = Math.PI / 2;
+  dwarTorana.rotation.z = Math.PI;
+  dwarTorana.position.set(0, 2.68, 0.18);
+  dwarGate.add(dwarTorana);
+  mandirRoot.add(dwarGate);
+
+  // 4B. 3-Step Carved Plinth ("Pedi") + Stone Border Molding + Entrance Stairs & Cheek Railings
   const pedi1 = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.18, 4.8), redBrickMat);
   pedi1.position.y = 0.13;
   pedi1.receiveShadow = true;
   mandirRoot.add(pedi1);
+  const pedi1Trim = new THREE.Mesh(new THREE.BoxGeometry(4.92, 0.05, 4.92), stoneGreyMat);
+  pedi1Trim.position.y = 0.22;
+  mandirRoot.add(pedi1Trim);
 
   const pedi2 = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.18, 4.1), stoneDarkMat);
   pedi2.position.y = 0.31;
@@ -1582,12 +1778,18 @@ export function createNepalSurroundings(
   pedi3.receiveShadow = true;
   mandirRoot.add(pedi3);
 
-  // Grand Stone Staircase on front (+Z local -> North world)
+  // Grand Stone Staircase on front (+Z local -> North world) with stepped cheek balustrades
   [0, 1, 2].forEach((s) => {
     const stair = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.16, 0.44), stoneGreyMat);
     stair.position.set(0, 0.12 + s * 0.16, 2.55 - s * 0.38);
     stair.receiveShadow = true;
     mandirRoot.add(stair);
+  });
+  [-1.08, 1.08].forEach((sx) => {
+    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.38, 1.15), stoneDarkMat);
+    cheek.position.set(sx, 0.26, 2.22);
+    cheek.rotation.x = 0.36;
+    mandirRoot.add(cheek);
   });
 
   // Twin Carved Stone Guardian Lions ("Singha") + Brass Kalash Urns flanking entrance steps
@@ -1757,7 +1959,51 @@ export function createNepalSurroundings(
   bellArch.add(bellPivot);
   mandirRoot.add(bellArch);
 
-  // 4E. Two-Tier Sweeping Nepali Pagoda Roofs + Angled Tundal Struts + Golden Gajur Spire!
+  // Carved Aankhijhyal Lattice Windows on Garbhagriha East, West & South Brick Walls + Sacred Offering Thali
+  const addAankhiWindow = (wx: number, wy: number, wz: number, rotY: number, scale = 1.0) => {
+    const wg = new THREE.Group();
+    wg.position.set(wx, wy, wz);
+    wg.rotation.y = rotY;
+    wg.scale.setScalar(scale);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.72, 0.08), newariWoodMat);
+    wg.add(frame);
+    const inner = new THREE.Mesh(
+      new THREE.BoxGeometry(0.56, 0.52, 0.095),
+      track(new THREE.MeshStandardMaterial({ color: 0x1c1008, roughness: 0.9 }))
+    );
+    wg.add(inner);
+    [-0.14, 0, 0.14].forEach((bx) => {
+      const v = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.54, 0.11), newariWoodMat);
+      v.position.x = bx;
+      wg.add(v);
+    });
+    [-0.12, 0.12].forEach((by) => {
+      const h = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.035, 0.11), newariWoodMat);
+      h.position.y = by;
+      wg.add(h);
+    });
+    const boss = new THREE.Mesh(new THREE.SphereGeometry(0.045, 7, 7), goldMat);
+    boss.position.z = 0.06;
+    wg.add(boss);
+    mandirRoot.add(wg);
+  };
+
+  addAankhiWindow(0, pillarBaseY + 1.08, -sanctumW / 2 - 0.01, Math.PI, 1.05);
+  addAankhiWindow(-sanctumW / 2 - 0.01, pillarBaseY + 1.08, -0.1, -Math.PI / 2, 1.05);
+  addAankhiWindow(sanctumW / 2 + 0.01, pillarBaseY + 1.08, -0.1, Math.PI / 2, 1.05);
+
+  // Brass Prasad Thali & Havan Dhup Burner in front of Shivling
+  const prasadThali = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.15, 0.04, 14), goldMat);
+  prasadThali.position.set(-0.34, pillarBaseY + 0.02, 0.42);
+  mandirRoot.add(prasadThali);
+  const laddoo = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), marigoldMat);
+  laddoo.position.set(-0.34, pillarBaseY + 0.06, 0.42);
+  mandirRoot.add(laddoo);
+  const dhupKund = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.1, 0.12, 8), copperTrimMat);
+  dhupKund.position.set(0.36, pillarBaseY + 0.06, 0.45);
+  mandirRoot.add(dhupKund);
+
+  // 4E. Two-Tier Sweeping Nepali Pagoda Roofs + Hip Rafters + Corner Wind Bells + Golden Lotus Gajur Spire!
   // Tier 1 Roof
   const roof1 = new THREE.Mesh(new THREE.ConeGeometry(3.45, 1.25, 4), pagodaRoofMat);
   roof1.rotation.y = Math.PI / 4;
@@ -1767,6 +2013,25 @@ export function createNepalSurroundings(
   const roof1Trim = new THREE.Mesh(new THREE.BoxGeometry(4.92, 0.1, 4.92), copperTrimMat);
   roof1Trim.position.y = pillarBaseY + sanctumH - 0.02;
   mandirRoot.add(roof1Trim);
+
+  // Diagonal Brass/Copper Hip Ribs + Hanging Corner Wind Bells on Tier 1 Roof
+  [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ].forEach(([sx, sz]) => {
+    const windBell = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.19, 8), goldMat);
+    windBell.position.set(sx * 2.38, pillarBaseY + sanctumH - 0.16, sz * 2.38);
+    mandirRoot.add(windBell);
+
+    const hipRib = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 3.62), copperTrimMat);
+    hipRib.position.set(sx * 1.22, pillarBaseY + sanctumH + 0.62, sz * 1.22);
+    hipRib.rotation.order = 'YXZ';
+    hipRib.rotation.y = Math.atan2(sx, sz);
+    hipRib.rotation.x = 0.34;
+    mandirRoot.add(hipRib);
+  });
 
   // Angled Carved Newari Roof Struts ("Tundal")
   for (let i = 0; i < 4; i++) {
@@ -1783,10 +2048,16 @@ export function createNepalSurroundings(
     });
   }
 
-  // Tier 2 Upper Pavilion
+  // Tier 2 Upper Pavilion + Carved Aankhijhyal Lattice Windows on all 4 Sides
   const tier2Box = new THREE.Mesh(new THREE.BoxGeometry(2.15, 1.15, 2.15), redBrickMat);
   tier2Box.position.y = pillarBaseY + sanctumH + 1.38;
   mandirRoot.add(tier2Box);
+
+  const tier2WinY = pillarBaseY + sanctumH + 1.38;
+  addAankhiWindow(0, tier2WinY, 1.09, 0, 0.85);
+  addAankhiWindow(0, tier2WinY, -1.09, Math.PI, 0.85);
+  addAankhiWindow(-1.09, tier2WinY, 0, -Math.PI / 2, 0.85);
+  addAankhiWindow(1.09, tier2WinY, 0, Math.PI / 2, 0.85);
 
   const roof2 = new THREE.Mesh(new THREE.ConeGeometry(2.38, 1.1, 4), pagodaRoofMat);
   roof2.rotation.y = Math.PI / 4;
@@ -1797,15 +2068,32 @@ export function createNepalSurroundings(
   roof2Trim.position.y = pillarBaseY + sanctumH + 1.84;
   mandirRoot.add(roof2Trim);
 
-  // Gleaming Golden Gajur Kalash Spire
-  const gajurBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 0.28, 12), goldMat);
-  gajurBase.position.y = pillarBaseY + sanctumH + 2.98;
+  [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ].forEach(([sx, sz]) => {
+    const bell2 = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.15, 8), goldMat);
+    bell2.position.set(sx * 1.64, pillarBaseY + sanctumH + 1.72, sz * 1.64);
+    mandirRoot.add(bell2);
+  });
+
+  // Gleaming Golden Lotus Petal Collar + Stepped Gajur Kalash Spire
+  const lotusPedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.28, 0.16, 12), copperTrimMat);
+  lotusPedestal.position.y = pillarBaseY + sanctumH + 2.86;
+  mandirRoot.add(lotusPedestal);
+  const gajurBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 0.26, 12), goldMat);
+  gajurBase.position.y = pillarBaseY + sanctumH + 3.04;
   mandirRoot.add(gajurBase);
   const gajurKalash = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 12), goldMat);
-  gajurKalash.position.y = pillarBaseY + sanctumH + 3.24;
+  gajurKalash.position.y = pillarBaseY + sanctumH + 3.28;
   mandirRoot.add(gajurKalash);
+  const chhatraDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.05, 14), goldMat);
+  chhatraDisc.position.y = pillarBaseY + sanctumH + 3.52;
+  mandirRoot.add(chhatraDisc);
   const gajurSpire = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.78, 10), goldMat);
-  gajurSpire.position.y = pillarBaseY + sanctumH + 3.74;
+  gajurSpire.position.y = pillarBaseY + sanctumH + 3.84;
   mandirRoot.add(gajurSpire);
 
   // Sacred Brass Pataka Banner strip streaming down front roofs

@@ -182,40 +182,64 @@ export function createMaterialLibrary(
     )
   );
 
-  // 4. Smooth Painterly Emerald Meadow Grass Texture (zero moire aliasing)
+  // 4. Rich Layered Emerald Meadow Grass Texture with Micro Blade Tufts & Clover
   const grassTex = trackTex(
     makeCanvasTexture(
       texRes,
       texRes,
       (ctx, w, h) => {
-        ctx.fillStyle = '#409e39';
+        ctx.fillStyle = '#3b9635';
         ctx.fillRect(0, 0, w, h);
-        for (let i = 0; i < 72; i++) {
-          const cx = ((i * 97 + 31) % w);
-          const cy = ((i * 151 + 19) % h);
-          const rad = 26 + (i % 4) * 14;
+        for (let i = 0; i < 110; i++) {
+          const cx = (i * 97 + 31) % w;
+          const cy = (i * 151 + 19) % h;
+          const rad = 18 + (i % 5) * 12;
           const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, rad);
-          grad.addColorStop(0, i % 2 === 0 ? 'rgba(92, 194, 78, 0.24)' : 'rgba(46, 132, 41, 0.22)');
-          grad.addColorStop(1, 'rgba(64, 158, 57, 0)');
+          grad.addColorStop(
+            0,
+            i % 3 === 0
+              ? 'rgba(110, 206, 82, 0.28)'
+              : i % 2 === 0
+                ? 'rgba(42, 128, 38, 0.24)'
+                : 'rgba(132, 204, 22, 0.16)'
+          );
+          grad.addColorStop(1, 'rgba(59, 150, 53, 0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
           ctx.arc(cx, cy, rad, 0, Math.PI * 2);
           ctx.fill();
         }
-        for (let i = 0; i < 180; i++) {
+        // Layered painted grass blade clusters across turf
+        for (let i = 0; i < 420; i++) {
           const bx = (i * 89 + 13) % w;
           const by = (i * 143 + 7) % h;
-          ctx.strokeStyle = i % 3 === 0 ? 'rgba(116, 212, 96, 0.24)' : 'rgba(37, 112, 34, 0.22)';
-          ctx.lineWidth = 2.2;
+          ctx.strokeStyle =
+            i % 4 === 0
+              ? 'rgba(163, 230, 53, 0.34)'
+              : i % 2 === 0
+                ? 'rgba(104, 204, 82, 0.28)'
+                : 'rgba(29, 98, 28, 0.26)';
+          ctx.lineWidth = 1.8;
           ctx.lineCap = 'round';
+          for (let k = -1; k <= 1; k++) {
+            ctx.beginPath();
+            ctx.moveTo(bx, by + 5);
+            ctx.quadraticCurveTo(bx + k * 2.5, by, bx + k * 4.5, by - 5 - (i % 3));
+            ctx.stroke();
+          }
+        }
+        // Subtle clover & meadow wildflower dots
+        for (let i = 0; i < 48; i++) {
+          const fx = (i * 131 + 29) % w;
+          const fy = (i * 179 + 41) % h;
+          ctx.fillStyle = i % 3 === 0 ? 'rgba(254, 249, 195, 0.36)' : 'rgba(187, 247, 208, 0.24)';
           ctx.beginPath();
-          ctx.moveTo(bx, by + 6);
-          ctx.quadraticCurveTo(bx + (i % 2 === 0 ? 3 : -3), by, bx + (i % 2 === 0 ? 5 : -5), by - 5);
-          ctx.stroke();
+          ctx.arc(fx, fy, 1.8, 0, Math.PI * 2);
+          ctx.fill();
         }
       },
-      16,
-      16,
+      22,
+      22,
       aniso
     )
   );
@@ -372,4 +396,89 @@ export function createMaterialLibrary(
       materials.forEach((m) => m.dispose());
     },
   };
+}
+
+/**
+ * Multi-blade fanned 3D grass tuft BufferGeometry (bottom-center rooted at y=0)
+ * with root-to-tip vertex color gradient for realistic lush grass instancing.
+ */
+export function createDetailedGrassTuftGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const bladeCount = 5;
+
+  const pushTri = (
+    ax: number,
+    ay: number,
+    az: number,
+    ca: [number, number, number],
+    bx: number,
+    by: number,
+    bz: number,
+    cb: [number, number, number],
+    cx: number,
+    cy: number,
+    cz: number,
+    cc: [number, number, number]
+  ) => {
+    positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    colors.push(ca[0], ca[1], ca[2], cb[0], cb[1], cb[2], cc[0], cc[1], cc[2]);
+  };
+
+  const cRoot: [number, number, number] = [0.16, 0.42, 0.14];
+  const cMid: [number, number, number] = [0.34, 0.68, 0.22];
+  const cTip: [number, number, number] = [0.64, 0.92, 0.34];
+
+  for (let i = 0; i < bladeCount; i++) {
+    const yaw = (i / bladeCount) * Math.PI * 2 + (i % 2) * 0.24;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    const halfW = 0.036;
+    const midHalfW = 0.021;
+    const h = 0.22 + (i % 3) * 0.045;
+    const outMid = 0.055 + (i % 2) * 0.025;
+    const outTip = 0.125 + (i % 3) * 0.035;
+    const ox = (i % 2 === 0 ? 0.035 : -0.028) * cos;
+    const oz = (i % 2 === 0 ? 0.035 : -0.028) * sin;
+
+    // Blade tangent (perp to radial lean)
+    const tx = -sin;
+    const tz = cos;
+
+    const bLx = ox - tx * halfW;
+    const bLz = oz - tz * halfW;
+    const bRx = ox + tx * halfW;
+    const bRz = oz + tz * halfW;
+
+    const mCx = ox + cos * outMid;
+    const mCz = oz + sin * outMid;
+    const mLx = mCx - tx * midHalfW;
+    const mLz = mCz - tz * midHalfW;
+    const mRx = mCx + tx * midHalfW;
+    const mRz = mCz + tz * midHalfW;
+
+    const tipX = ox + cos * outTip;
+    const tipZ = oz + sin * outTip;
+
+    // Lower segment (2 triangles) + Upper tapered tip (1 triangle)
+    pushTri(bLx, 0, bLz, cRoot, bRx, 0, bRz, cRoot, mRx, h * 0.54, mRz, cMid);
+    pushTri(bLx, 0, bLz, cRoot, mRx, h * 0.54, mRz, cMid, mLx, h * 0.54, mLz, cMid);
+    pushTri(mLx, h * 0.54, mLz, cMid, mRx, h * 0.54, mRz, cMid, tipX, h, tipZ, cTip);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Tiny 3D meadow wildflower stem + blossom geometry for scattered grass flowers.
+ */
+export function createMeadowFlowerGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.ConeGeometry(0.085, 0.14, 5, 1, false);
+  geo.rotateX(Math.PI);
+  geo.translate(0, 0.24, 0);
+  return geo;
 }

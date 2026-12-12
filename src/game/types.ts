@@ -119,6 +119,8 @@ export type PurnimaAction =
   | 'brush'
   | 'washFace'
   | 'feed'
+  | 'feedCat'
+  | 'feedDog'
   | 'feedFish'
   | 'sleep'
   | 'tiktok'
@@ -281,6 +283,7 @@ export type HudLayoutMap = Record<HudButtonId, HudButtonConfig>;
 
 export interface GameSettings {
   soundEnabled: boolean;
+  musicEnabled?: boolean;
   soundVolume: number; // 0.25..1
   daySpeed: 1 | 2 | 4;
   cameraSensitivity: number;

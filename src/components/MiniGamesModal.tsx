@@ -113,6 +113,17 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
     return () => window.clearInterval(id);
   }, [miniGameId, cookPhase, heatDir]);
 
+  useEffect(() => {
+    if (miniGameId !== 'watch_tv') {
+      sound.stopTvChannelAudio();
+      return;
+    }
+    sound.startTvChannelAudio(Math.min(2, stepIndex));
+    return () => {
+      sound.stopTvChannelAudio();
+    };
+  }, [miniGameId, stepIndex]);
+
   const finishGame = (bonusCoins = 0, followers = 0, likes = 0) => {
     if (doneBanner) return;
     setDoneBanner(true);
@@ -413,50 +424,6 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
       );
     }
 
-    // 6. PET CARE (CAT / DOG)
-    if (miniGameId === 'feed_cat' || miniGameId === 'feed_dog') {
-      const petSteps =
-        miniGameId === 'feed_cat'
-          ? ['Pour Fresh Milk & Tuna', 'Refill Water Bowl', 'Pet Whiskers Behind Ears']
-          : ['Fill Bruno’s Food Bowl', 'Pour Cool Water', 'Throw Red Ball for Fetch!'];
-
-      return (
-        <div className="space-y-4 text-center">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-100 text-rose-500 flex items-center justify-center">
-            <Heart className="w-8 h-8" />
-          </div>
-          <div className="space-y-2">
-            {petSteps.map((st, idx) => (
-              <button
-                key={st}
-                disabled={idx !== stepIndex}
-                onClick={() => {
-                  if (miniGameId === 'feed_cat') sound.playMeow();
-                  else sound.playBark();
-
-                  if (idx + 1 >= petSteps.length) {
-                    finishGame(gameState.ownedItems.includes('pet_accessories') ? 10 : 0);
-                  } else {
-                    setStepIndex(idx + 1);
-                  }
-                }}
-                className={`w-full py-3.5 px-4 rounded-2xl font-semibold text-sm flex items-center justify-between transition ${
-                  idx < stepIndex
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-300'
-                    : idx === stepIndex
-                      ? 'bg-rose-500 text-white shadow-md active:scale-95'
-                      : 'bg-slate-100 text-slate-400'
-                }`}
-              >
-                <span>{st}</span>
-                <span>{idx < stepIndex ? 'Loved!' : idx === stepIndex ? 'Tap!' : '...'}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      );
-    }
-
     // 7. TIKTOK CREATOR STUDIO
     if (miniGameId === 'tiktok_video') {
       const bonusFollowers = (hasSmartphone ? 90 : 40) + (hasRingLight ? 70 : 0);
@@ -543,6 +510,8 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
     miniGameId === 'eat_dinner' ||
     miniGameId === 'watch_tv' ||
     miniGameId === 'feed_fish' ||
+    miniGameId === 'feed_cat' ||
+    miniGameId === 'feed_dog' ||
     miniGameId === 'water_garden' ||
     miniGameId === 'tiktok_video' ||
     miniGameId === 'umesh_office';
@@ -672,6 +641,8 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
     const isEat = miniGameId === 'eat_breakfast' || miniGameId === 'eat_dinner';
     const isWatchTV = miniGameId === 'watch_tv';
     const isFeedFish = miniGameId === 'feed_fish';
+    const isFeedCat = miniGameId === 'feed_cat';
+    const isFeedDog = miniGameId === 'feed_dog';
     const isWaterGarden = miniGameId === 'water_garden';
     const isOfficeWork = miniGameId === 'umesh_office';
 
@@ -707,15 +678,27 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
         : ['Taste Dal Curry & Rice', 'Enjoy Hot Rotis', 'Sip Sweet Mango Juice'];
 
     const tvSteps = [
-      'Flip to Bollywood Hits',
-      'Switch to Sunset Cinema',
-      'Enjoy Movie & Popcorn',
+      'Tune Bollywood Dance Show',
+      'Switch to Live News 24x7',
+      'Snack Popcorn & Finish Watching',
     ];
 
     const fishSteps = [
       'Sprinkle Tropical Flakes',
       'Wipe Aquarium Glass',
       'Turn Up Bubble Filter',
+    ];
+
+    const catSteps = [
+      'Pour Salmon & Tuna Kibble',
+      'Pour Fresh Creamy Milk',
+      'Pet Whiskers Behind Ears',
+    ];
+
+    const dogSteps = [
+      'Scoop Crunchy Dog Kibble',
+      'Pour Cool Fresh Water',
+      'Throw Red Ball for Fetch',
     ];
 
     const gardenSteps = [
@@ -827,12 +810,12 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
       }
 
       if (isWatchTV) {
-        if (stepIndex === 0) sound.playRemoteClick();
-        else if (stepIndex === 1) sound.playTvShowChime();
-        else sound.playSipDrink();
+        sound.playRemoteClick();
         const nextStep = stepIndex + 1;
         onStepProgress?.(nextStep);
         if (nextStep >= tvSteps.length) {
+          sound.stopTvChannelAudio();
+          sound.playSipDrink();
           finishGame(gameState.ownedItems.includes('television') ? 10 : 4);
         } else {
           setStepIndex(nextStep);
@@ -846,6 +829,37 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
         const nextStep = stepIndex + 1;
         onStepProgress?.(nextStep);
         if (nextStep >= fishSteps.length) {
+          finishGame(gameState.ownedItems.includes('pet_accessories') ? 10 : 0);
+        } else {
+          setStepIndex(nextStep);
+        }
+        return;
+      }
+
+      if (isFeedCat) {
+        if (stepIndex === 0) sound.playKibblePour();
+        else if (stepIndex === 1) sound.playWaterPour();
+        else {
+          sound.playCatPurr();
+          sound.playMeow();
+        }
+        const nextStep = stepIndex + 1;
+        onStepProgress?.(nextStep);
+        if (nextStep >= catSteps.length) {
+          finishGame(gameState.ownedItems.includes('pet_accessories') ? 10 : 0);
+        } else {
+          setStepIndex(nextStep);
+        }
+        return;
+      }
+
+      if (isFeedDog) {
+        if (stepIndex === 0) sound.playKibblePour();
+        else if (stepIndex === 1) sound.playWaterPour();
+        else sound.playBark();
+        const nextStep = stepIndex + 1;
+        onStepProgress?.(nextStep);
+        if (nextStep >= dogSteps.length) {
           finishGame(gameState.ownedItems.includes('pet_accessories') ? 10 : 0);
         } else {
           setStepIndex(nextStep);
@@ -892,13 +906,17 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
               ? 'Living Lounge TV'
               : isFeedFish
                 ? 'Living Room Aquarium'
-                : isWaterGarden
-                  ? 'Front Garden Flowers'
-                  : isOfficeWork
-                    ? 'Skyline Office · Laptop Desk'
-                    : isTikTok
-                      ? 'Creator Studio'
-                      : 'Living Hall';
+                : isFeedCat
+                  ? 'Living Room · Whiskers'
+                  : isFeedDog
+                    ? 'Front Yard · Bruno'
+                    : isWaterGarden
+                      ? 'Front Garden Flowers'
+                      : isOfficeWork
+                        ? 'Skyline Office · Laptop Desk'
+                        : isTikTok
+                          ? 'Creator Studio'
+                          : 'Living Hall';
 
     const accentTextClass = isTikTok
       ? 'text-fuchsia-300'
@@ -908,9 +926,11 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
           ? 'text-indigo-300'
           : isWaterGarden
             ? 'text-emerald-300'
-            : isVac || isDish || isFeedFish || isOfficeWork
-              ? 'text-cyan-300'
-              : 'text-amber-300';
+            : isFeedCat || isFeedDog
+              ? 'text-rose-300'
+              : isVac || isDish || isFeedFish || isOfficeWork
+                ? 'text-cyan-300'
+                : 'text-amber-300';
 
     return (
       <div
@@ -1256,37 +1276,56 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
                     <span>
                       {stepIndex === 0
-                        ? 'Comedy Night is on! Tap remote to flip channel'
+                        ? 'Action Movie playing! Pick any channel or tap next'
                         : stepIndex === 1
-                          ? 'Bollywood Beats! Tap to tune Sunset Cinema & juice'
-                          : 'Cozy show on TV! Tap to snack popcorn & finish'}
+                          ? 'Bollywood Dance Show with live music! Tap any channel'
+                          : 'Nepal Live News 24x7! Tap to finish or switch channels'}
                     </span>
                     <span className="font-mono-num text-violet-700 font-bold">
-                      Ch.{stepIndex + 1}/3
+                      Ch.{Math.min(3, stepIndex + 1)}/3
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
-                    {['Comedy', 'Music Hits', 'Cinema'].map((ch, idx) => (
-                      <div
-                        key={ch}
-                        className={`px-2 py-2 rounded-xl border text-center text-[11px] font-bold ${
-                          idx < stepIndex
-                            ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
-                            : idx === stepIndex
-                              ? 'bg-violet-50 border-violet-400 text-violet-800'
-                              : 'bg-slate-100 border-slate-200 text-slate-400'
+                    {[
+                      { label: 'Ch.1 Action', idx: 0 },
+                      { label: 'Ch.2 Dance', idx: 1 },
+                      { label: 'Ch.3 News', idx: 2 },
+                    ].map(({ label, idx }) => (
+                      <button
+                        type="button"
+                        key={label}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          sound.playRemoteClick();
+                          setStepIndex(idx);
+                          onStepProgress?.(idx);
+                        }}
+                        className={`px-2 py-2 rounded-xl border text-center text-[11px] font-bold transition active:scale-95 ${
+                          stepIndex === idx
+                            ? 'bg-violet-600 border-violet-700 text-white shadow'
+                            : 'bg-violet-50 hover:bg-violet-100 border-violet-200 text-violet-800'
                         }`}
                       >
-                        Ch.{idx + 1} · {ch}
-                      </div>
+                        {label}
+                      </button>
                     ))}
                   </div>
-                  <button
-                    onClick={handleLive3DChoreTap}
-                    className="w-full py-3.5 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-display font-bold text-base shadow-lg active:scale-95 transition"
-                  >
-                    {tvSteps[stepIndex]}! ({stepIndex + 1}/3)
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleLive3DChoreTap();
+                      }}
+                      className="flex-1 py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-display font-bold text-sm sm:text-base shadow-lg active:scale-95 transition"
+                    >
+                      {stepIndex === 0
+                        ? 'Next: Bollywood Dance Show (1/3)'
+                        : stepIndex === 1
+                          ? 'Next: Nepal Live News (2/3)'
+                          : 'Snack Popcorn & Finish TV (3/3)'}
+                    </button>
+                  </div>
                 </>
               )}
 
@@ -1325,6 +1364,84 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
                     className="w-full py-3.5 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white font-display font-bold text-base shadow-lg active:scale-95 transition"
                   >
                     {fishSteps[stepIndex]}! ({stepIndex + 1}/3)
+                  </button>
+                </>
+              )}
+
+              {isFeedCat && (
+                <>
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                    <span>
+                      {stepIndex === 0
+                        ? 'Tap screen to pour crunchy salmon & tuna kibble into the bowl!'
+                        : stepIndex === 1
+                          ? 'Tap screen to pour fresh creamy milk for Whiskers!'
+                          : 'Tap screen to gently pet Whiskers behind the ears!'}
+                    </span>
+                    <span className="font-mono-num text-rose-600 font-bold">
+                      {stepIndex + 1}/3
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {['Tuna Kibble', 'Fresh Milk', 'Pet Whiskers'].map((lbl, idx) => (
+                      <div
+                        key={lbl}
+                        className={`px-2 py-2 rounded-xl border text-center text-[11px] font-bold ${
+                          idx < stepIndex
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                            : idx === stepIndex
+                              ? 'bg-rose-50 border-rose-400 text-rose-800'
+                              : 'bg-slate-100 border-slate-200 text-slate-400'
+                        }`}
+                      >
+                        {lbl}
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    onClick={handleLive3DChoreTap}
+                    className="w-full py-3.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-display font-bold text-base shadow-lg active:scale-95 transition"
+                  >
+                    {catSteps[stepIndex]}! ({stepIndex + 1}/3)
+                  </button>
+                </>
+              )}
+
+              {isFeedDog && (
+                <>
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                    <span>
+                      {stepIndex === 0
+                        ? "Tap screen to scoop crunchy kibble into Bruno's bowl!"
+                        : stepIndex === 1
+                          ? 'Tap screen to pour cool fresh water for Bruno!'
+                          : 'Tap screen to cheer as Bruno fetches his red ball!'}
+                    </span>
+                    <span className="font-mono-num text-rose-600 font-bold">
+                      {stepIndex + 1}/3
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {['Dog Kibble', 'Cool Water', 'Play Fetch'].map((lbl, idx) => (
+                      <div
+                        key={lbl}
+                        className={`px-2 py-2 rounded-xl border text-center text-[11px] font-bold ${
+                          idx < stepIndex
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                            : idx === stepIndex
+                              ? 'bg-rose-50 border-rose-400 text-rose-800'
+                              : 'bg-slate-100 border-slate-200 text-slate-400'
+                        }`}
+                      >
+                        {lbl}
+                      </div>
+                    ))}
+                  </div>
+                  <button
+                    onClick={handleLive3DChoreTap}
+                    className="w-full py-3.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-display font-bold text-base shadow-lg active:scale-95 transition"
+                  >
+                    {dogSteps[stepIndex]}! ({stepIndex + 1}/3)
                   </button>
                 </>
               )}

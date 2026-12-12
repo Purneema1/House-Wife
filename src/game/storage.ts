@@ -31,7 +31,11 @@ export function loadGameState(): GameState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return base;
     const parsed = JSON.parse(raw) as Partial<GameState>;
-    const mergedSettings = { ...base.settings, ...(parsed.settings ?? {}) };
+    const mergedSettings = {
+      ...base.settings,
+      ...(parsed.settings ?? {}),
+      musicEnabled: parsed.settings?.musicEnabled ?? base.settings.musicEnabled ?? true,
+    };
     if (!parsed.settings?.joystickCustomized && (parsed.settings?.joystickOffsetY ?? 0) === 0) {
       mergedSettings.joystickOffsetY = base.settings.joystickOffsetY;
       mergedSettings.joystickOffsetX = base.settings.joystickOffsetX;

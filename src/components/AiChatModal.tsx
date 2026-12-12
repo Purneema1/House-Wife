@@ -104,7 +104,7 @@ async function parseApiJson<T>(resp: Response): Promise<T> {
 async function postJsonWithTimeout<T>(
   url: string,
   payload: unknown,
-  timeoutMs = 28000
+  timeoutMs = 38000
 ): Promise<{ resp: Response; data: T }> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
@@ -278,13 +278,42 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
         throw new Error(data.error || `Server returned ${resp.status}`);
       }
 
+      let resolvedAudio = data.audioBase64 ?? null;
+      let resolvedMime = data.mimeType || 'audio/wav';
+      let resolvedTtsErr = data.ttsError ?? null;
+
+      if (soundEnabled && !resolvedAudio) {
+        try {
+          const ttsRetry = await postJsonWithTimeout<{
+            audioBase64?: string;
+            mimeType?: string;
+            error?: string;
+          }>(
+            '/api/tts',
+            {
+              text: data.reply,
+              voiceName: currentTarget.voiceName,
+              voiceStyle: currentTarget.voiceStyle,
+            },
+            20000
+          );
+          if (ttsRetry.resp.ok && ttsRetry.data.audioBase64) {
+            resolvedAudio = ttsRetry.data.audioBase64;
+            resolvedMime = ttsRetry.data.mimeType || 'audio/wav';
+            resolvedTtsErr = null;
+          }
+        } catch {
+          // Keep original ttsError and continue to fallback
+        }
+      }
+
       const modelMsg: ChatMessage = {
         id: `m_${Date.now()}`,
         role: 'model',
         text: data.reply,
-        audioBase64: data.audioBase64 ?? null,
-        mimeType: data.mimeType ?? 'audio/wav',
-        ttsError: data.ttsError ?? null,
+        audioBase64: resolvedAudio,
+        mimeType: resolvedMime,
+        ttsError: resolvedTtsErr,
       };
       setHistoryByTarget((prev) => ({
         ...prev,
@@ -292,8 +321,8 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
       }));
 
       if (soundEnabled) {
-        if (data.audioBase64) {
-          await playAndTrackVoice(modelMsg.id, data.audioBase64, data.mimeType || 'audio/wav', true);
+        if (resolvedAudio) {
+          await playAndTrackVoice(modelMsg.id, resolvedAudio, resolvedMime, true);
         } else {
           setSpeakingId(modelMsg.id);
           await sound.speakTextFallback(data.reply, speechLang);
@@ -501,7 +530,7 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/70 backdrop-blur-sm p-2 sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/90 p-2 sm:p-4">
       <div className="w-full max-w-lg rounded-3xl bg-slate-900 border border-white/15 text-white shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
         {/* Header */}
         <div className="px-4 py-3 bg-gradient-to-r from-indigo-600/90 via-sky-600/90 to-emerald-600/80 border-b border-white/15 flex items-center justify-between gap-2">

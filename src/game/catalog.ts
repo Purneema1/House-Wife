@@ -1312,6 +1312,7 @@ export function createInitialGameState(): GameState {
     tutorialStep: 0,
     settings: {
       soundEnabled: true,
+      musicEnabled: true,
       soundVolume: 0.9,
       daySpeed: 1,
       cameraSensitivity: 1,

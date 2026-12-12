@@ -171,7 +171,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
         <div className="flex-1" />
 
         {/* Clean Bottom Game-Matched Progress Dock (no extra hint message) */}
-        <div className="w-full max-w-xl rounded-2xl sm:rounded-3xl bg-slate-900/80 backdrop-blur-md border-2 border-amber-300/75 px-4 py-3.5 sm:px-6 sm:py-4 shadow-[0_8px_0_rgba(120,53,15,0.6),0_18px_36px_rgba(15,23,42,0.5)] flex flex-col gap-2.5">
+        <div className="w-full max-w-xl rounded-2xl sm:rounded-3xl bg-slate-900/95 border-2 border-amber-300/75 px-4 py-3.5 sm:px-6 sm:py-4 shadow-[0_8px_0_rgba(120,53,15,0.6),0_18px_36px_rgba(15,23,42,0.5)] flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-amber-300 via-amber-400 to-orange-500 border-2 border-amber-950 shadow-[0_3px_0_#78350f] flex items-center justify-center text-amber-950 shrink-0">

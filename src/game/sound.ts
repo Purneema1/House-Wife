@@ -20,16 +20,33 @@ export interface AmbientAudioState {
   isPaused: boolean;
 }
 
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private pinkNoiseBuffer: AudioBuffer | null = null;
   private activeVoiceAudio: HTMLAudioElement | null = null;
   private activeVoiceSource: AudioBufferSourceNode | null = null;
+  private primedVoiceEl: HTMLAudioElement | null = null;
 
   private activeVoiceUrl: string | null = null;
   private audioPrimed = false;
+  private autoUnlockAttached = false;
   private voiceDucking = false;
+
+  // Cozy Procedural Background Music State
+  private musicMasterGain: GainNode | null = null;
+  private musicFilter: BiquadFilterNode | null = null;
+  private musicTimerId: number | null = null;
+  private musicStepIndex = 0;
+  private musicNextNoteAt = 0;
+  private isGamePaused = false;
+  private isMenuDucked = false;
+  private tvAudioTimerId: number | null = null;
+  private tvChannelActive: number | null = null;
+  private tvStep = 0;
 
   // Continuous ambient node graphs (lazily created on first user-unlocked AudioContext)
   private ambientReady = false;
@@ -66,7 +83,28 @@ class SoundEngine {
   private nextBirdCallAt = 0;
 
   public enabled = true;
+  public musicEnabled = true;
   public volume = 0.9;
+
+  constructor() {
+    this.attachAutoUnlock();
+  }
+
+  private attachAutoUnlock() {
+    if (this.autoUnlockAttached || typeof window === 'undefined') return;
+    this.autoUnlockAttached = true;
+    const onGesture = () => {
+      this.unlockAudio(false);
+    };
+    window.addEventListener('pointerdown', onGesture, { passive: true });
+    window.addEventListener('touchend', onGesture, { passive: true });
+    window.addEventListener('keydown', onGesture, { passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.ctx && this.musicMasterGain) {
+        this.musicMasterGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+      }
+    });
+  }
 
   private getCtx(createIfMissing = true, forceEnable = false): AudioContext | null {
     if ((!this.enabled && !forceEnable) || typeof window === 'undefined') return null;
@@ -506,9 +544,184 @@ class SoundEngine {
 
   public setVoiceDucking(active: boolean) {
     this.voiceDucking = active;
+    this.updateMusicGain();
+  }
+
+  private ensureMusicGraph(ctx: AudioContext) {
+    if (this.musicMasterGain && this.musicFilter) return;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 1850;
+    filter.Q.value = 0.6;
+
+    const master = ctx.createGain();
+    master.gain.value = 0;
+
+    filter.connect(master);
+    master.connect(ctx.destination);
+    this.musicFilter = filter;
+    this.musicMasterGain = master;
+  }
+
+  private getTargetMusicGain(): number {
+    if (!this.enabled || !this.musicEnabled) return 0;
+    if (typeof document !== 'undefined' && document.hidden) return 0;
+    const base = 0.13 * this.volume;
+    if (this.voiceDucking) return base * 0.14;
+    if (this.isGamePaused || this.isMenuDucked) return base * 0.55;
+    return base;
+  }
+
+  private updateMusicGain() {
+    if (!this.ctx || !this.musicMasterGain) return;
+    const now = this.ctx.currentTime;
+    this.musicMasterGain.gain.setTargetAtTime(this.getTargetMusicGain(), now, 0.18);
+  }
+
+  private scheduleMusicBeat(ctx: AudioContext, atTime: number, step: number) {
+    if (!this.musicFilter || !this.enabled || !this.musicEnabled) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+
+    // Cozy Raga Bhupali / C Major Pentatonic (C4, D4, E4, G4, A4, C5, D5, E5, G5)
+    // 32-step gentle cycling phrase (~0.52s per step -> peaceful ~115 eighth-note groove)
+    const chords = [
+      { root: 130.81, fifth: 196.0, third: 164.81 }, // Cmaj
+      { root: 196.0, fifth: 293.66, third: 246.94 }, // Gmaj
+      { root: 220.0, fifth: 329.63, third: 261.63 }, // Amin
+      { root: 174.61, fifth: 261.63, third: 220.0 }, // Fmaj
+    ];
+    const bar = Math.floor(step / 8) % chords.length;
+    const sub = step % 8;
+    const chord = chords[bar];
+
+    // 1. Warm acoustic drone/pad chord on beat 0 of each 8-step bar
+    if (sub === 0) {
+      [chord.root, chord.fifth, chord.third * 2].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        osc.type = idx === 0 ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(freq, atTime);
+        const env = ctx.createGain();
+        const peak = idx === 0 ? 0.14 : 0.065;
+        env.gain.setValueAtTime(0.0008, atTime);
+        env.gain.linearRampToValueAtTime(peak, atTime + 0.45);
+        env.gain.setValueAtTime(peak * 0.85, atTime + 2.8);
+        env.gain.exponentialRampToValueAtTime(0.0008, atTime + 4.15);
+        osc.connect(env);
+        env.connect(this.musicFilter!);
+        osc.start(atTime);
+        osc.stop(atTime + 4.2);
+      });
+    }
+
+    // 2. Gentle plucked Santoor / Kalimba arpeggio pattern
+    const melodyPattern: (number | null)[] = [
+      523.25, null, 659.25, 587.33, 523.25, null, 392.0, 440.0,
+      587.33, null, 783.99, 659.25, 587.33, null, 493.88, 392.0,
+      523.25, null, 659.25, 880.0, 783.99, null, 659.25, 523.25,
+      440.0, 523.25, 659.25, null, 587.33, 523.25, 440.0, null,
+    ];
+    const note = melodyPattern[step % melodyPattern.length];
+    if (note) {
+      const pluck = ctx.createOscillator();
+      pluck.type = 'triangle';
+      pluck.frequency.setValueAtTime(note, atTime);
+
+      const overtone = ctx.createOscillator();
+      overtone.type = 'sine';
+      overtone.frequency.setValueAtTime(note * 2, atTime);
+      const overGain = ctx.createGain();
+      overGain.gain.value = 0.22;
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0008, atTime);
+      env.gain.linearRampToValueAtTime(0.11, atTime + 0.018);
+      env.gain.exponentialRampToValueAtTime(0.0008, atTime + 0.95);
+
+      pluck.connect(env);
+      overtone.connect(overGain);
+      overGain.connect(env);
+      env.connect(this.musicFilter!);
+      pluck.start(atTime);
+      overtone.start(atTime);
+      pluck.stop(atTime + 1.0);
+      overtone.stop(atTime + 1.0);
+    }
+
+    // 3. Soft Bamboo Bansuri Flute sustained phrase every 16 steps
+    if (step % 16 === 4 || step % 16 === 12) {
+      const fluteNotes = [659.25, 783.99, 880.0, 587.33];
+      const fFreq = fluteNotes[Math.floor(step / 8) % fluteNotes.length];
+      const flute = ctx.createOscillator();
+      flute.type = 'sine';
+      flute.frequency.setValueAtTime(fFreq * 0.985, atTime);
+      flute.frequency.linearRampToValueAtTime(fFreq, atTime + 0.14);
+
+      const vib = ctx.createOscillator();
+      vib.type = 'sine';
+      vib.frequency.value = 5.1;
+      const vibDepth = ctx.createGain();
+      vibDepth.gain.value = 3.2;
+      vib.connect(vibDepth);
+      vibDepth.connect(flute.frequency);
+
+      const fEnv = ctx.createGain();
+      fEnv.gain.setValueAtTime(0.0006, atTime);
+      fEnv.gain.linearRampToValueAtTime(0.068, atTime + 0.22);
+      fEnv.gain.setValueAtTime(0.056, atTime + 1.05);
+      fEnv.gain.exponentialRampToValueAtTime(0.0006, atTime + 1.65);
+
+      flute.connect(fEnv);
+      fEnv.connect(this.musicFilter!);
+      flute.start(atTime);
+      vib.start(atTime);
+      flute.stop(atTime + 1.7);
+      vib.stop(atTime + 1.7);
+    }
+  }
+
+  public startBackgroundMusic() {
+    if (typeof window === 'undefined' || !this.enabled || !this.musicEnabled) {
+      this.updateMusicGain();
+      return;
+    }
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    this.ensureMusicGraph(ctx);
+    this.updateMusicGain();
+    if (this.musicTimerId !== null) return;
+
+    this.musicNextNoteAt = Math.max(ctx.currentTime + 0.08, this.musicNextNoteAt);
+    this.musicTimerId = window.setInterval(() => {
+      if (!this.ctx || this.ctx.state !== 'running') return;
+      this.updateMusicGain();
+      if (!this.enabled || !this.musicEnabled) return;
+      const stepSec = 0.52;
+      const lookahead = this.ctx.currentTime + 0.45;
+      if (this.musicNextNoteAt < this.ctx.currentTime - 0.5) {
+        this.musicNextNoteAt = this.ctx.currentTime + 0.05;
+      }
+      while (this.musicNextNoteAt < lookahead) {
+        this.scheduleMusicBeat(this.ctx, this.musicNextNoteAt, this.musicStepIndex);
+        this.musicStepIndex = (this.musicStepIndex + 1) % 32;
+        this.musicNextNoteAt += stepSec;
+      }
+    }, 180);
+  }
+
+  public syncMusicSettings(soundEnabled: boolean, musicEnabled: boolean, volume: number) {
+    this.enabled = soundEnabled;
+    this.musicEnabled = musicEnabled;
+    this.volume = volume;
+    if (this.ctx && this.ctx.state === 'running' && soundEnabled && musicEnabled) {
+      this.startBackgroundMusic();
+    }
+    this.updateMusicGain();
   }
 
   public updateAmbient(state: AmbientAudioState) {
+    this.isGamePaused = state.isPaused;
+    this.updateMusicGain();
+
     if (!this.enabled || typeof window === 'undefined') {
       if (this.ctx && this.ambientReady) {
         const now = this.ctx.currentTime;
@@ -532,6 +745,9 @@ class SoundEngine {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     this.ensureAmbientNodes(ctx);
+    if (this.musicEnabled && this.musicTimerId === null) {
+      this.startBackgroundMusic();
+    }
 
     const now = ctx.currentTime;
     const duckMult = this.voiceDucking ? 0.14 : 1.0;
@@ -732,11 +948,29 @@ class SoundEngine {
     }
   }
 
+  private ensurePrimedVoiceEl(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (!this.primedVoiceEl) {
+      const el = new Audio();
+      el.setAttribute('playsinline', 'true');
+      el.preload = 'auto';
+      this.primedVoiceEl = el;
+    }
+    return this.primedVoiceEl;
+  }
+
   public unlockAudio(force = false) {
     const ctx = this.getCtx(true, force);
     if (ctx) {
       if (ctx.state === 'suspended') {
-        void ctx.resume().catch(() => {});
+        void ctx
+          .resume()
+          .then(() => {
+            if (this.enabled && this.musicEnabled) {
+              this.startBackgroundMusic();
+            }
+          })
+          .catch(() => {});
       }
       // Play 1-sample silent tick synchronously inside user gesture so mobile WebKit/Chrome unlocks async voice playback
       if (!this.audioPrimed || ctx.state !== 'running') {
@@ -751,11 +985,39 @@ class SoundEngine {
           // ignore
         }
       }
+      if (ctx.state === 'running' && this.enabled && this.musicEnabled) {
+        this.startBackgroundMusic();
+      }
+    }
+
+    // Synchronously bless persistent HTMLAudioElement inside user gesture for post-fetch AI voice playback
+    const el = this.ensurePrimedVoiceEl();
+    if (el && !this.activeVoiceAudio) {
+      try {
+        el.muted = true;
+        el.src = SILENT_WAV_DATA_URI;
+        const p = el.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            if (!this.activeVoiceAudio) {
+              el.pause();
+              el.currentTime = 0;
+              el.muted = false;
+            }
+          }).catch(() => {
+            el.muted = false;
+          });
+        } else {
+          el.muted = false;
+        }
+      } catch {
+        el.muted = false;
+      }
     }
   }
 
   public stopVoiceAudio() {
-    this.voiceDucking = false;
+    this.setVoiceDucking(false);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -774,6 +1036,8 @@ class SoundEngine {
     }
     if (this.activeVoiceAudio) {
       try {
+        this.activeVoiceAudio.onended = null;
+        this.activeVoiceAudio.onerror = null;
         this.activeVoiceAudio.pause();
         this.activeVoiceAudio.currentTime = 0;
       } catch {
@@ -789,6 +1053,47 @@ class SoundEngine {
       }
       this.activeVoiceUrl = null;
     }
+  }
+
+  private ensureWavBytes(bytes: Uint8Array, mimeType = ''): Uint8Array {
+    if (
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x41 &&
+      bytes[10] === 0x56 &&
+      bytes[11] === 0x45
+    ) {
+      return bytes;
+    }
+    // Wrap raw 16-bit LE mono PCM in a valid 44-byte RIFF WAV header
+    const rateMatch = /rate=(\d+)/i.exec(mimeType);
+    const sampleRate = rateMatch ? Math.max(8000, Math.min(96000, Number(rateMatch[1]))) : 24000;
+    const header = new Uint8Array(44);
+    const dv = new DataView(header.buffer);
+    const writeStr = (off: number, s: string) => {
+      for (let i = 0; i < s.length; i++) header[off + i] = s.charCodeAt(i);
+    };
+    writeStr(0, 'RIFF');
+    dv.setUint32(4, 36 + bytes.length, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    dv.setUint32(16, 16, true);
+    dv.setUint16(20, 1, true);
+    dv.setUint16(22, 1, true);
+    dv.setUint32(24, sampleRate, true);
+    dv.setUint32(28, sampleRate * 2, true);
+    dv.setUint16(32, 2, true);
+    dv.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    dv.setUint32(40, bytes.length, true);
+    const out = new Uint8Array(44 + bytes.length);
+    out.set(header, 0);
+    out.set(bytes, 44);
+    return out;
   }
 
   private normalizeVoiceBuffer(buf: AudioBuffer) {
@@ -818,21 +1123,27 @@ class SoundEngine {
   ): Promise<void> {
     if ((!this.enabled && !forcePlay) || !base64Wav) return;
     this.stopVoiceAudio();
-    this.voiceDucking = true;
+    this.setVoiceDucking(true);
 
     const bin = window.atob(base64Wav);
-    const bytes = new Uint8Array(bin.length);
+    const rawBytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) {
-      bytes[i] = bin.charCodeAt(i);
+      rawBytes[i] = bin.charCodeAt(i);
     }
+    const bytes = this.ensureWavBytes(rawBytes, mimeType);
+    const wavArrayBuffer = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(wavArrayBuffer).set(bytes);
 
     const ctx = this.getCtx(true, forcePlay);
     if (ctx) {
       try {
         if (ctx.state === 'suspended') {
-          await ctx.resume();
+          await Promise.race([
+            ctx.resume(),
+            new Promise<void>((resolve) => window.setTimeout(resolve, 400)),
+          ]);
         }
-        const audioBuf = await ctx.decodeAudioData(bytes.buffer.slice(0));
+        const audioBuf = await ctx.decodeAudioData(wavArrayBuffer.slice(0));
         this.normalizeVoiceBuffer(audioBuf);
         if (ctx.state === 'running') {
           const src = ctx.createBufferSource();
@@ -867,32 +1178,44 @@ class SoundEngine {
 
           this.activeVoiceSource = src;
           await new Promise<void>((resolve) => {
-            src.onended = () => {
-              this.voiceDucking = false;
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              window.clearTimeout(safetyTimer);
+              this.setVoiceDucking(false);
               if (this.activeVoiceSource === src) {
                 this.activeVoiceSource = null;
               }
               resolve();
             };
+            const safetyTimer = window.setTimeout(
+              finish,
+              Math.ceil((audioBuf.duration + 0.75) * 1000)
+            );
+            src.onended = finish;
             src.start(0);
           });
           return;
         }
       } catch {
-        // Fall through to HTMLAudioElement Blob playback
+        // Fall through to HTMLAudioElement playback
       }
     }
 
-    const blob = new Blob([bytes], { type: mimeType });
+    const blob = new Blob([wavArrayBuffer], { type: 'audio/wav' });
     const blobUrl = URL.createObjectURL(blob);
     this.activeVoiceUrl = blobUrl;
-    const audio = new Audio(blobUrl);
+    const audio = this.ensurePrimedVoiceEl() ?? new Audio();
+    audio.muted = false;
     audio.volume = 1.0;
+    audio.src = blobUrl;
     this.activeVoiceAudio = audio;
 
     await new Promise<void>((resolve, reject) => {
+      let settled = false;
       const cleanup = () => {
-        this.voiceDucking = false;
+        this.setVoiceDucking(false);
         if (this.activeVoiceUrl === blobUrl) {
           try {
             URL.revokeObjectURL(blobUrl);
@@ -905,17 +1228,22 @@ class SoundEngine {
           this.activeVoiceAudio = null;
         }
       };
-      audio.onended = () => {
+      const doneOk = () => {
+        if (settled) return;
+        settled = true;
         cleanup();
         resolve();
       };
-      audio.onerror = () => {
+      const doneErr = (err: Error) => {
+        if (settled) return;
+        settled = true;
         cleanup();
-        reject(new Error('Audio playback failed on this device.'));
+        reject(err);
       };
+      audio.onended = doneOk;
+      audio.onerror = () => doneErr(new Error('Audio playback failed on this device.'));
       audio.play().catch((err) => {
-        cleanup();
-        reject(
+        doneErr(
           err instanceof Error
             ? err
             : new Error('Tap "Play AI Voice" to listen.')
@@ -927,25 +1255,33 @@ class SoundEngine {
   public async speakTextFallback(text: string, lang = 'ne-NP'): Promise<void> {
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return;
     this.stopVoiceAudio();
-    this.voiceDucking = true;
+    this.setVoiceDucking(true);
     await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(guardTimer);
+        this.setVoiceDucking(false);
+        resolve();
+      };
+      const guardTimer = window.setTimeout(finish, Math.max(4500, Math.min(18000, text.length * 110)));
       try {
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = lang;
         utter.volume = 1.0;
         utter.rate = 0.96;
-        utter.onend = () => {
-          this.voiceDucking = false;
-          resolve();
-        };
-        utter.onerror = () => {
-          this.voiceDucking = false;
-          resolve();
-        };
+        const voices = window.speechSynthesis.getVoices?.() ?? [];
+        const langPrefix = lang.split('-')[0].toLowerCase();
+        const match =
+          voices.find((v) => v.lang.toLowerCase() === lang.toLowerCase()) ??
+          voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
+        if (match) utter.voice = match;
+        utter.onend = finish;
+        utter.onerror = finish;
         window.speechSynthesis.speak(utter);
       } catch {
-        this.voiceDucking = false;
-        resolve();
+        finish();
       }
     });
   }
@@ -1188,9 +1524,121 @@ class SoundEngine {
     this.playTone(659.25, 659.25, 0.2, 'sine', 0.11, 0.16);
   }
 
+  public startTvChannelAudio(channel: number) {
+    const ch = Math.max(0, Math.min(2, channel));
+    this.stopTvChannelAudio();
+    if (!this.enabled) return;
+    this.tvChannelActive = ch;
+    this.tvStep = 0;
+    this.setVoiceDucking(true);
+
+    const runStep = () => {
+      if (!this.enabled || this.tvChannelActive === null) return;
+      const step = this.tvStep++;
+      const s16 = step % 16;
+
+      if (this.tvChannelActive === 0) {
+        // Channel 0: Bollywood Action Blockbuster (Heroic Brass + Dramatic Chase Bass + Stunt Explosion!)
+        if (s16 === 0 || s16 === 6 || s16 === 10) {
+          this.playTone(146.83, 110, 0.22, 'sawtooth', 0.08, 0);
+          this.playTone(293.66, 293.66, 0.18, 'triangle', 0.09, 0);
+        } else if (s16 === 3 || s16 === 12) {
+          this.playTone(349.23, 392.0, 0.16, 'triangle', 0.08, 0);
+        }
+        if (s16 % 4 === 0) {
+          this.playTone(95, 42, 0.14, 'sine', 0.13, 0);
+        }
+        if (s16 === 8) {
+          this.playNoise({
+            filterType: 'lowpass',
+            startFreq: 920,
+            endFreq: 130,
+            duration: 0.38,
+            volume: 0.14,
+          });
+        }
+      } else if (this.tvChannelActive === 1) {
+        // Channel 1: 128 BPM Bollywood Dance & Music Groove (Dholki Kick + Backbeat Clap + Desi Synth Melody!)
+        if (s16 === 0 || s16 === 3 || s16 === 6 || s16 === 8 || s16 === 11) {
+          this.playTone(135, 48, 0.12, 'sine', 0.15, 0);
+        }
+        if (s16 === 4 || s16 === 12) {
+          this.playNoise({
+            filterType: 'bandpass',
+            startFreq: 2100,
+            endFreq: 950,
+            q: 1.4,
+            duration: 0.075,
+            volume: 0.12,
+          });
+        }
+        const danceMelody: (number | null)[] = [
+          587.33, 659.25, 783.99, null, 880.0, 783.99, 659.25, 587.33,
+          739.99, 880.0, 987.77, null, 880.0, 783.99, 659.25, 587.33,
+        ];
+        const note = danceMelody[s16];
+        if (note) {
+          this.playTone(note, note * 1.004, 0.18, 'triangle', 0.1, 0);
+          this.playTone(note * 0.5, note * 0.5, 0.16, 'sine', 0.06, 0);
+        }
+      } else {
+        // Channel 2: Live TV News 24x7 (Breaking News Jingle + Studio Teleprinter Pulse)
+        const newsJingle: (number | null)[] = [
+          659.25, null, 659.25, 783.99, 987.77, null, 880.0, null,
+          null, null, null, null, null, null, null, null,
+        ];
+        const nf = newsJingle[s16];
+        if (nf) {
+          this.playTone(nf, nf, 0.15, 'triangle', 0.11, 0);
+          this.playTone(nf * 1.5, nf * 1.5, 0.12, 'sine', 0.05, 0);
+        } else if (s16 % 2 === 0) {
+          // Subtle live newsroom broadcast ticker pulse
+          this.playTone(1320, 1320, 0.032, 'sine', 0.025, 0);
+        }
+      }
+    };
+
+    runStep();
+    this.tvAudioTimerId = window.setInterval(runStep, 235);
+  }
+
+  public stopTvChannelAudio() {
+    if (this.tvAudioTimerId !== null) {
+      window.clearInterval(this.tvAudioTimerId);
+      this.tvAudioTimerId = null;
+    }
+    if (this.tvChannelActive !== null) {
+      this.tvChannelActive = null;
+      this.setVoiceDucking(false);
+    }
+  }
+
   playMeow() {
     this.playTone(580, 840, 0.16, 'triangle', 0.1, 0);
     this.playTone(840, 480, 0.22, 'sine', 0.1, 0.14);
+  }
+
+  playCatPurr() {
+    for (let i = 0; i < 4; i++) {
+      this.playTone(98 + (i % 2) * 14, 118, 0.1, 'triangle', 0.075, i * 0.11);
+    }
+    this.playTone(620, 790, 0.14, 'sine', 0.06, 0.05);
+  }
+
+  playKibblePour() {
+    for (let i = 0; i < 5; i++) {
+      const delay = i * 0.052;
+      this.playNoise({
+        filterType: 'bandpass',
+        startFreq: 1850 + i * 240,
+        endFreq: 950,
+        q: 2.2,
+        duration: 0.048,
+        volume: 0.085,
+        delay,
+      });
+      this.playTone(1150 + i * 160, 880 + i * 90, 0.04, 'triangle', 0.045, delay);
+    }
   }
 
   playBark() {

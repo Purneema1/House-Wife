@@ -6,12 +6,16 @@ import {
   createCuteChibiVehicleRider,
 } from './characters';
 import {
+  BIRAT_METRO_TRAFFIC_POINTS,
   EAST_CITY_TRAFFIC_POINTS,
+  NORTH_LOOP_TRAFFIC_POINTS,
+  POKHARA_LALITPUR_LOCAL_POINTS,
   SOUTH_LOOP_TRAFFIC_POINTS,
   WEST_CITY_TRAFFIC_POINTS,
 } from './cityWorld';
-import { ObstacleBox } from './house';
-import { getNepalSurfaceFloorY } from './nepalWorld';
+import { ObstacleBox, getHouseBounds } from './house';
+import { createDetailedGrassTuftGeometry, createMeadowFlowerGeometry } from './materials';
+import { getNepalRiverCenterX, getNepalSurfaceFloorY } from './nepalWorld';
 import { CarRig, animateCarWheels, createCarModel } from './pets';
 import {
   PoliceStationRig,
@@ -95,6 +99,8 @@ export interface StreetPedestrianRig {
     maxX: number;
     minZ: number;
     maxZ: number;
+    axis?: 'x' | 'z';
+    homeX?: number;
   };
 }
 
@@ -1295,10 +1301,10 @@ export function buildGardenAndStreetWorld(
   root.add(rightGardenBed);
   obstacles.push({ minX: 2.1, maxX: 4.3, minZ: 5.68, maxZ: 6.82 });
 
-  // Left front garden flower bed (shifted cleanly away from dog house / Lv5 pool)
+  // Left front garden flower bed (always positioned clear of dog house / Lv5 pool)
   if (level < 5) {
-    const leftBedX = hasDog ? -2.65 : -3.4;
-    const leftBedW = hasDog ? 1.85 : 2.55;
+    const leftBedX = -2.65;
+    const leftBedW = 1.85;
     const leftGardenBed = createFlowerBed(leftBedW, 1.1, coolFlowers);
     leftGardenBed.position.set(leftBedX, 0, 9.2);
     root.add(leftGardenBed);
@@ -1342,6 +1348,117 @@ export function buildGardenAndStreetWorld(
       bench.add(leg);
     });
     root.add(bench);
+  }
+
+  // Lush 3D Grass Blade Tufts & Meadow Wildflowers across garden lawn & neighborhood edges
+  const gardenBounds = getHouseBounds(level);
+  const grassBladeGeo = createDetailedGrassTuftGeometry();
+  const grassBladeMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.78,
+    side: THREE.DoubleSide,
+  });
+  const gardenGrassCoords: { x: number; z: number; sc: number; rot: number; colIdx: number }[] = [];
+  const gardenFlowerCoords: { x: number; z: number; sc: number; colIdx: number }[] = [];
+
+  const isYardGrassClear = (gx: number, gz: number): boolean => {
+    if (gz >= 9.35 && gz <= 18.45) return false; // Highway & sidewalks
+    if (
+      gx >= gardenBounds.minX - 0.75 &&
+      gx <= gardenBounds.maxX + 0.75 &&
+      gz >= gardenBounds.minZ - 0.75 &&
+      gz <= gardenBounds.maxZ + 0.85
+    ) {
+      return false; // House + stone plinth
+    }
+    if (Math.abs(gx) < 1.65 && gz >= gardenBounds.maxZ - 0.2 && gz <= 10.6) return false; // Front walkway & porch
+    if (gx >= 4.6 && gx <= 10.3 && gz >= gardenBounds.maxZ - 0.2 && gz <= 11.4) return false; // Driveway
+    if (level === 5 && gx >= -11.6 && gx <= -5.2 && gz >= 3.8 && gz <= 10.2) return false; // Lv5 backyard/front pool
+    if (hasDog && gx >= -6.4 && gx <= -3.5 && gz >= 6.8 && gz <= 9.6) return false; // Dog house
+    if (gx >= -24.6 && gx <= -13.2 && gz >= -1.8 && gz <= 10.6) return false; // Dream Mart
+    if (gx >= 17.4 && gx <= 28.6 && gz >= -1.8 && gz <= 10.6) return false; // Skyline Office
+    if (gx >= 23.6 && gx <= 33.6 && gz >= 17.2 && gz <= 28.0) return false; // Mandir plaza
+    if (Math.abs(gx - getNepalRiverCenterX(gz)) < 6.4) return false; // Khola river
+    // Neighbor houses
+    const nBoxes: [number, number][] = [
+      [0, 22.8],
+      [-16, 22.8],
+      [16, 22.8],
+      [-28.6, 3.4],
+      [30.2, 3.4],
+    ];
+    for (let k = 0; k < nBoxes.length; k++) {
+      if (Math.abs(gx - nBoxes[k][0]) < 6.5 && Math.abs(gz - nBoxes[k][1]) < 5.0) return false;
+    }
+    // Front garden flower beds & side beds
+    if (gx >= 1.8 && gx <= 4.6 && gz >= 5.3 && gz <= 7.2) return false;
+    if (gx >= -4.9 && gx <= -1.2 && gz >= 8.2 && gz <= 10.0) return false;
+    if (gx >= -20.8 && gx <= -18.2 && gz >= 8.3 && gz <= 9.9) return false;
+    if (gx >= 21.6 && gx <= 24.2 && gz >= 8.3 && gz <= 9.9) return false;
+    return true;
+  };
+
+  for (let i = 0; i < 360; i++) {
+    const rx = ((i * 73.17) % 1) * 74 - 37;
+    const rz = ((i * 41.89) % 1) * 44 - 16;
+    if (!isYardGrassClear(rx, rz)) continue;
+    gardenGrassCoords.push({
+      x: rx,
+      z: rz,
+      sc: 0.78 + (i % 5) * 0.14,
+      rot: (i * 1.37) % (Math.PI * 2),
+      colIdx: i % 4,
+    });
+    if (i % 5 === 0) {
+      gardenFlowerCoords.push({
+        x: rx + 0.12,
+        z: rz - 0.1,
+        sc: 0.75 + (i % 3) * 0.2,
+        colIdx: i % 5,
+      });
+    }
+  }
+
+  let gardenGrassMesh: THREE.InstancedMesh | null = null;
+  let gardenFlowerMesh: THREE.InstancedMesh | null = null;
+  const gardenFlowerGeo = createMeadowFlowerGeometry();
+  const gardenFlowerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
+  if (gardenGrassCoords.length > 0) {
+    gardenGrassMesh = new THREE.InstancedMesh(grassBladeGeo, grassBladeMat, gardenGrassCoords.length);
+    const gDummy = new THREE.Object3D();
+    const gCol = new THREE.Color();
+    const grassTints = [0x4ade80, 0x22c55e, 0x84cc16, 0x16a34a];
+    gardenGrassCoords.forEach((g, idx) => {
+      gDummy.position.set(g.x, getNepalSurfaceFloorY(g.x, g.z) - 0.008, g.z);
+      gDummy.rotation.set(0, g.rot, 0);
+      gDummy.scale.set(g.sc, g.sc, g.sc);
+      gDummy.updateMatrix();
+      gardenGrassMesh!.setMatrixAt(idx, gDummy.matrix);
+      gardenGrassMesh!.setColorAt(idx, gCol.setHex(grassTints[g.colIdx]));
+    });
+    gardenGrassMesh.instanceMatrix.needsUpdate = true;
+    if (gardenGrassMesh.instanceColor) gardenGrassMesh.instanceColor.needsUpdate = true;
+    gardenGrassMesh.computeBoundingSphere();
+    root.add(gardenGrassMesh);
+  }
+  if (gardenFlowerCoords.length > 0) {
+    gardenFlowerMesh = new THREE.InstancedMesh(gardenFlowerGeo, gardenFlowerMat, gardenFlowerCoords.length);
+    const fDummy = new THREE.Object3D();
+    const fCol = new THREE.Color();
+    const flowerPalette = [0xfef08a, 0xffffff, 0xfb7185, 0xc084fc, 0x38bdf8];
+    gardenFlowerCoords.forEach((fl, idx) => {
+      fDummy.position.set(fl.x, getNepalSurfaceFloorY(fl.x, fl.z) - 0.01, fl.z);
+      fDummy.rotation.set(0, idx * 0.9, 0);
+      fDummy.scale.setScalar(fl.sc);
+      fDummy.updateMatrix();
+      gardenFlowerMesh!.setMatrixAt(idx, fDummy.matrix);
+      gardenFlowerMesh!.setColorAt(idx, fCol.setHex(flowerPalette[fl.colIdx]));
+    });
+    gardenFlowerMesh.instanceMatrix.needsUpdate = true;
+    if (gardenFlowerMesh.instanceColor) gardenFlowerMesh.instanceColor.needsUpdate = true;
+    gardenFlowerMesh.computeBoundingSphere();
+    root.add(gardenFlowerMesh);
   }
 
   // Realistic Multi-Part Articulated 3D Butterflies hovering over flower beds
@@ -1771,6 +1888,12 @@ export function buildGardenAndStreetWorld(
     'catmullrom',
     0.45
   );
+  const northCurve = new THREE.CatmullRomCurve3(
+    NORTH_LOOP_TRAFFIC_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    true,
+    'catmullrom',
+    0.45
+  );
   const eastCurve = new THREE.CatmullRomCurve3(
     EAST_CITY_TRAFFIC_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
     true,
@@ -1779,6 +1902,19 @@ export function buildGardenAndStreetWorld(
   );
   const southCurve = new THREE.CatmullRomCurve3(
     SOUTH_LOOP_TRAFFIC_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    true,
+    'catmullrom',
+    0.45
+  );
+
+  const pokharaLalitpurCurve = new THREE.CatmullRomCurve3(
+    POKHARA_LALITPUR_LOCAL_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    true,
+    'catmullrom',
+    0.45
+  );
+  const biratCurve = new THREE.CatmullRomCurve3(
+    BIRAT_METRO_TRAFFIC_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z)),
     true,
     'catmullrom',
     0.45
@@ -1809,71 +1945,77 @@ export function buildGardenAndStreetWorld(
     };
   };
 
-  addCurvedRouteCar(
-    westCurve,
-    0.16,
-    0x6366f1,
-    'Pokhara Cruiser',
-    7.2,
-    1.1,
-    { style: 'girl', shirtHex: 0xfde047, hairHex: 0x3b2113, hairStyle: 'ponytail' }
-  );
-  addCurvedRouteCar(
-    westCurve,
-    0.62,
-    0xf97316,
-    'Lalitpur Taxi',
-    6.8,
-    2.7,
-    { style: 'boy', shirtHex: 0xf8fafc, hairHex: 0x29180d, hairStyle: 'short' }
-  );
-  addCurvedRouteCar(
-    eastCurve,
-    0.22,
-    0x0ea5e9,
-    'Birat Metro GT',
-    8.4,
-    0.6,
-    { style: 'boy', shirtHex: 0x22c55e, hairHex: 0x1e293b, hairStyle: 'spiky' },
-    true
-  );
-  addCurvedRouteCar(
-    eastCurve,
-    0.68,
-    0xf59e0b,
-    'Surya Nagar Sedan',
-    7.4,
-    3.5,
-    { style: 'girl', shirtHex: 0xec4899, hairHex: 0x452818, hairStyle: 'bob' }
-  );
-  addCurvedRouteCar(
-    southCurve,
-    0.26,
-    0x8b5cf6,
-    'Surya Valley Coupe',
-    7.1,
-    4.2,
-    { style: 'boy', shirtHex: 0x38bdf8, hairHex: 0x311d11, hairStyle: 'short' }
-  );
+  const addCurvedRouteTwoWheeler = (
+    curve: THREE.CatmullRomCurve3,
+    tStart: number,
+    kind: 'motorbike' | 'scooter',
+    colorHex: number,
+    accentHex: number,
+    shirtHex: number,
+    hairHex: number,
+    label: string,
+    speed: number,
+    phase: number,
+    riderStyle: 'boy' | 'girl' = 'boy'
+  ) => {
+    const rig =
+      kind === 'motorbike'
+        ? createMotorbikeRig(colorHex, accentHex, shirtHex, hairHex)
+        : createScooterRig(colorHex, accentHex, shirtHex, hairHex, riderStyle);
+    rig.id = nextVehicleId++;
+    rig.label = label;
+    const pt = curve.getPointAt(tStart);
+    const tan = curve.getTangentAt(tStart);
+    rig.x = pt.x;
+    rig.z = pt.z;
+    rig.laneZ = pt.z;
+    rig.yaw = Math.atan2(tan.x, tan.z);
+    rig.dir = 1;
+    rig.baseSpeed = speed;
+    rig.speed = speed;
+    rig.aggressivePhase = phase;
+    rig.curveRoute = { curve, t: tStart, len: curve.getLength(), dir: 1 };
+    rig.group.position.set(rig.x, 0, rig.z);
+    rig.group.rotation.y = rig.yaw;
+    root.add(rig.group);
+    vehicles.push(rig);
+  };
 
-  const cityBike = createMotorbikeRig(0x16a34a, 0x1e293b, 0xf8fafc, 0x29180d);
-  cityBike.id = nextVehicleId++;
-  cityBike.label = 'Mountain Touring Bike';
-  const cbPt = southCurve.getPointAt(0.74);
-  const cbTan = southCurve.getTangentAt(0.74);
-  cityBike.x = cbPt.x;
-  cityBike.z = cbPt.z;
-  cityBike.laneZ = cbPt.z;
-  cityBike.yaw = Math.atan2(cbTan.x, cbTan.z);
-  cityBike.dir = 1;
-  cityBike.baseSpeed = 8.0;
-  cityBike.speed = 8.0;
-  cityBike.aggressivePhase = 1.8;
-  cityBike.curveRoute = { curve: southCurve, t: 0.74, len: southCurve.getLength(), dir: 1 };
-  cityBike.group.position.set(cityBike.x, 0, cityBike.z);
-  cityBike.group.rotation.y = cityBike.yaw;
-  root.add(cityBike.group);
-  vehicles.push(cityBike);
+  // West City Loop (Pokhara <-> Lalitpur)
+  addCurvedRouteCar(westCurve, 0.14, 0x6366f1, 'Pokhara Cruiser', 7.2, 1.1, { style: 'girl', shirtHex: 0xfde047, hairHex: 0x3b2113, hairStyle: 'ponytail' });
+  addCurvedRouteCar(westCurve, 0.48, 0xf97316, 'Lalitpur Taxi', 6.8, 2.7, { style: 'boy', shirtHex: 0xf8fafc, hairHex: 0x29180d, hairStyle: 'short' });
+  addCurvedRouteCar(westCurve, 0.80, 0x10b981, 'Phewa Emerald Sedan', 7.1, 4.3, { style: 'boy', shirtHex: 0xf97316, hairHex: 0x1e293b, hairStyle: 'spiky' });
+  addCurvedRouteTwoWheeler(westCurve, 0.31, 'motorbike', 0xdc2626, 0x0f172a, 0xf8fafc, 0x29180d, 'Lalitpur Touring Bike', 8.1, 1.6, 'boy');
+  addCurvedRouteTwoWheeler(westCurve, 0.65, 'scooter', 0xec4899, 0x8b5cf6, 0xfef08a, 0x3b2113, 'Pokhara Rose Scooter', 5.8, 3.2, 'girl');
+
+  // Inner Pokhara Hotel Street & Lalitpur Chowk Local Circuit
+  addCurvedRouteCar(pokharaLalitpurCurve, 0.12, 0x0ea5e9, 'Lakeside Resort Car', 6.4, 0.8, { style: 'girl', shirtHex: 0x38bdf8, hairHex: 0x452818, hairStyle: 'bob' });
+  addCurvedRouteCar(pokharaLalitpurCurve, 0.58, 0xeab308, 'Patan Heritage Cab', 6.5, 2.2, { style: 'boy', shirtHex: 0xef4444, hairHex: 0x311d11, hairStyle: 'short' });
+  addCurvedRouteTwoWheeler(pokharaLalitpurCurve, 0.34, 'scooter', 0x14b8a6, 0x0284c7, 0xffffff, 0x3f2414, 'Lakeside Teal Scooter', 5.6, 1.9, 'girl');
+  addCurvedRouteTwoWheeler(pokharaLalitpurCurve, 0.78, 'motorbike', 0xf97316, 0x1e293b, 0xfacc15, 0x29180d, 'Thamel Street Bike', 7.6, 4.1, 'boy');
+
+  // East City Loop (Surya Nagar <-> Airport Bypass <-> Birat Metro)
+  addCurvedRouteCar(eastCurve, 0.14, 0x0ea5e9, 'Birat Metro GT', 8.4, 0.6, { style: 'boy', shirtHex: 0x22c55e, hairHex: 0x1e293b, hairStyle: 'spiky' }, true);
+  addCurvedRouteCar(eastCurve, 0.48, 0xf59e0b, 'Surya Nagar Sedan', 7.4, 3.5, { style: 'girl', shirtHex: 0xec4899, hairHex: 0x452818, hairStyle: 'bob' });
+  addCurvedRouteCar(eastCurve, 0.80, 0x2563eb, 'Airport Express Coupe', 7.9, 2.1, { style: 'boy', shirtHex: 0xf8fafc, hairHex: 0x3b2113, hairStyle: 'short' });
+  addCurvedRouteTwoWheeler(eastCurve, 0.31, 'motorbike', 0x0284c7, 0x334155, 0xfacc15, 0x452818, 'East Highway Bike', 8.3, 2.9, 'boy');
+  addCurvedRouteTwoWheeler(eastCurve, 0.65, 'scooter', 0xfbbf24, 0xf43f5e, 0xffffff, 0x311d11, 'Surya Nagar Scooter', 5.9, 4.7, 'girl');
+
+  // Birat Metro Inner City Circuit
+  addCurvedRouteCar(biratCurve, 0.12, 0xe11d48, 'Birat Skyline GT', 7.5, 1.4, { style: 'girl', shirtHex: 0xfde047, hairHex: 0x29180d, hairStyle: 'ponytail' }, true);
+  addCurvedRouteCar(biratCurve, 0.45, 0x10b981, 'Birat City Taxi', 6.6, 3.8, { style: 'boy', shirtHex: 0x38bdf8, hairHex: 0x1e293b, hairStyle: 'short' });
+  addCurvedRouteCar(biratCurve, 0.78, 0x8b5cf6, 'Metro Executive Sedan', 6.9, 5.1, { style: 'girl', shirtHex: 0xf472b6, hairHex: 0x3f2414, hairStyle: 'bob' });
+  addCurvedRouteTwoWheeler(biratCurve, 0.28, 'motorbike', 0xdc2626, 0x1e293b, 0xf8fafc, 0x311d11, 'Metro Racer Bike', 7.9, 0.9, 'boy');
+  addCurvedRouteTwoWheeler(biratCurve, 0.62, 'scooter', 0x38bdf8, 0x6366f1, 0xfef08a, 0x452818, 'Birat Mall Scooter', 5.5, 2.5, 'girl');
+
+  // South River Ring (Main Neighborhood <-> Surya Nagar)
+  addCurvedRouteCar(southCurve, 0.22, 0x8b5cf6, 'Surya Valley Coupe', 7.1, 4.2, { style: 'boy', shirtHex: 0x38bdf8, hairHex: 0x311d11, hairStyle: 'short' });
+  addCurvedRouteCar(southCurve, 0.56, 0x14b8a6, 'Surya Hospital Sedan', 6.9, 1.3, { style: 'girl', shirtHex: 0xf97316, hairHex: 0x29180d, hairStyle: 'bob' });
+  addCurvedRouteTwoWheeler(southCurve, 0.78, 'motorbike', 0x16a34a, 0x1e293b, 0xf8fafc, 0x29180d, 'Mountain Touring Bike', 8.0, 1.8, 'boy');
+
+  // North Pahadi Switchback Loop
+  addCurvedRouteCar(northCurve, 0.28, 0xe11d48, 'Pahad Switchback SUV', 7.6, 1.9, { style: 'girl', shirtHex: 0x22c55e, hairHex: 0x3f2414, hairStyle: 'ponytail' });
+  addCurvedRouteCar(northCurve, 0.74, 0xf97316, 'Himal Hill Cruiser', 7.2, 4.4, { style: 'boy', shirtHex: 0xfef08a, hairHex: 0x1e293b, hairStyle: 'spiky' });
 
   // Cute Pixar-Chibi Pedestrians strolling sidewalks + City Plazas!
   const addCityPedestrian = (
@@ -1892,7 +2034,8 @@ export function buildGardenAndStreetWorld(
     maxZ: number,
     dir: 1 | -1,
     speed: number,
-    phaseOffset: number
+    phaseOffset: number,
+    axis: 'x' | 'z' = 'x'
   ) => {
     const ped = createStreetPedestrianRig(
       id,
@@ -1909,7 +2052,11 @@ export function buildGardenAndStreetWorld(
       phaseOffset,
       false
     );
-    ped.patrolBounds = { minX, maxX, minZ, maxZ };
+    ped.patrolBounds = { minX, maxX, minZ, maxZ, axis, homeX: startX };
+    if (axis === 'z') {
+      ped.yaw = dir === 1 ? 0 : Math.PI;
+      ped.root.rotation.y = ped.yaw;
+    }
     return ped;
   };
 
@@ -1922,16 +2069,30 @@ export function buildGardenAndStreetWorld(
     createStreetPedestrianRig(6, 'boy', 0xf97316, 0x2563eb, 0x29180d, 0xfbbf24, false, 10.55, 1, 1.38, -14, 0.8),
     createStreetPedestrianRig(7, 'girl', 0x14b8a6, 0xf472b6, 0x3f2414, 0xffffff, false, 10.65, -1, 1.38, -46, 2.7),
     createStreetPedestrianRig(8, 'boy', 0xf43f5e, 0x334155, 0x4a2a19, 0x38bdf8, true, 17.15, 1, 1.44, 56, 3.9),
-    // Lalitpur Heritage Plaza walkers
-    addCityPedestrian(9, 'girl', 0xf97316, 0x7c2d12, 0x311d11, 0xfde047, true, -134, 74.5, -148, -102, 72.5, 76.5, 1, 1.35, 0.5),
-    addCityPedestrian(10, 'boy', 0x0284c7, 0x1e293b, 0x452818, 0xf8fafc, false, -116, 52.5, -144, -106, 51.0, 54.5, -1, 1.4, 2.1),
-    // Pokhara Lakeside Promenade walkers
-    addCityPedestrian(11, 'girl', 0xec4899, 0x0f766e, 0x3b2113, 0xffffff, true, -162, -18.0, -176, -138, -20.5, -15.5, 1, 1.42, 1.2),
-    addCityPedestrian(12, 'boy', 0x10b981, 0x334155, 0x29180d, 0xf97316, false, -154, 16.5, -174, -146, 15.0, 18.2, -1, 1.32, 3.4),
-    // Surya Nagar City walkers
-    addCityPedestrian(13, 'girl', 0x6366f1, 0xf472b6, 0x4a2a19, 0xef4444, true, 88, 74.5, 72, 114, 72.5, 76.5, 1, 1.45, 2.6),
-    // Birat Metro Downtown walkers
-    addCityPedestrian(14, 'boy', 0xeab308, 0x0f172a, 0x3f2414, 0x38bdf8, true, 266, -8.5, 254, 282, -10.5, -6.5, 1, 1.46, 1.9),
+    // Lalitpur Heritage Plaza & Market walkers (5)
+    addCityPedestrian(9, 'girl', 0xf97316, 0x7c2d12, 0x311d11, 0xfde047, true, -134, 52.2, -148, -104, 50.8, 53.5, 1, 1.35, 0.5, 'x'),
+    addCityPedestrian(10, 'boy', 0x0284c7, 0x1e293b, 0x452818, 0xf8fafc, false, -116, 42.8, -148, -104, 41.5, 44.0, -1, 1.4, 2.1, 'x'),
+    addCityPedestrian(11, 'girl', 0xec4899, 0xfde047, 0x3b2113, 0xef4444, true, -141.6, 56.0, -142.8, -140.4, 54.0, 68.0, 1, 1.32, 1.4, 'z'),
+    addCityPedestrian(12, 'boy', 0x16a34a, 0x334155, 0x29180d, 0xfbbf24, false, -112.4, 66.0, -113.5, -111.3, 56.0, 70.0, -1, 1.38, 3.7, 'z'),
+    addCityPedestrian(13, 'girl', 0x8b5cf6, 0xf472b6, 0x4a2a19, 0xffffff, false, -150.5, 62.0, -152.0, -149.2, 52.0, 74.0, 1, 1.42, 4.9, 'z'),
+    // Pokhara Lakeside Promenade & Hotel Strip walkers (5)
+    addCityPedestrian(14, 'girl', 0xec4899, 0x0f766e, 0x3b2113, 0xffffff, true, -162, 18.4, -174, -148, 17.6, 19.0, 1, 1.42, 1.2, 'x'),
+    addCityPedestrian(15, 'boy', 0x10b981, 0x334155, 0x29180d, 0xf97316, false, -152, 18.8, -175, -149, 17.8, 19.2, -1, 1.32, 3.4, 'x'),
+    addCityPedestrian(16, 'girl', 0x38bdf8, 0x1e3a8a, 0x311d11, 0xfde047, true, -140.2, 26.0, -141.2, -139.2, 22.0, 42.0, 1, 1.36, 0.9, 'z'),
+    addCityPedestrian(17, 'boy', 0xf59e0b, 0x1e293b, 0x452818, 0xef4444, false, -156, -11.5, -168, -144, -12.6, -10.4, 1, 1.4, 2.8, 'x'),
+    addCityPedestrian(18, 'girl', 0xf43f5e, 0xfde047, 0x4a2a19, 0x38bdf8, true, -148, -17.5, -167, -144, -18.8, -16.2, -1, 1.38, 4.4, 'x'),
+    // Surya Nagar City walkers (5)
+    addCityPedestrian(19, 'girl', 0x6366f1, 0xf472b6, 0x4a2a19, 0xef4444, true, 88, 51.4, 78, 106, 50.2, 52.6, 1, 1.45, 2.6, 'x'),
+    addCityPedestrian(20, 'boy', 0x0ea5e9, 0x0f172a, 0x311d11, 0xffffff, false, 96, 77.6, 82, 103, 76.9, 78.2, -1, 1.38, 1.1, 'x'),
+    addCityPedestrian(21, 'girl', 0x14b8a6, 0xfbbf24, 0x3b2113, 0xf43f5e, true, 74.8, 62.0, 73.6, 76.0, 58.5, 71.5, 1, 1.34, 3.8, 'z'),
+    addCityPedestrian(22, 'boy', 0xf97316, 0x1d4ed8, 0x29180d, 0xf8fafc, false, 108.2, 68.0, 107.0, 109.2, 58.5, 71.5, -1, 1.42, 0.7, 'z'),
+    addCityPedestrian(23, 'girl', 0xc084fc, 0x334155, 0x452818, 0xfde047, false, 82, 49.2, 68, 116, 48.2, 50.2, 1, 1.36, 5.1, 'x'),
+    // Birat Metro Downtown walkers (5)
+    addCityPedestrian(24, 'boy', 0xeab308, 0x0f172a, 0x3f2414, 0x38bdf8, true, 284.8, 18.0, 283.8, 285.6, 8.0, 54.0, 1, 1.46, 1.9, 'z'),
+    addCityPedestrian(25, 'girl', 0xfb7185, 0x38bdf8, 0x4a2a19, 0xffffff, true, 284.8, 44.0, 283.8, 285.6, 12.0, 48.0, -1, 1.39, 3.2, 'z'),
+    addCityPedestrian(26, 'boy', 0x22c55e, 0x1e293b, 0x29180d, 0xf97316, false, 255.2, 24.0, 254.0, 256.4, 6.0, 46.0, 1, 1.41, 0.4, 'z'),
+    addCityPedestrian(27, 'girl', 0x0ea5e9, 0xfde047, 0x3b2113, 0xef4444, true, 260, -10.5, 250, 270, -11.8, -9.2, 1, 1.37, 2.5, 'x'),
+    addCityPedestrian(28, 'boy', 0xf43f5e, 0x475569, 0x311d11, 0xfacc15, false, 264, 47.0, 250, 270, 45.8, 48.2, -1, 1.44, 4.6, 'x'),
   ];
   pedestrians.forEach((ped) => root.add(ped.root));
 
@@ -2178,6 +2339,7 @@ export function buildGardenAndStreetWorld(
   };
 
   const skyBirdSpecs: [BirdSpecies, number, number, number, number, number, number, number][] = [
+    // Main Valley & Neighborhood Sky Flock
     ['dove', 0, 5, 9.2, 18, 10, 0.36, 0.2],
     ['dove', 2, 6, 9.8, 17, 9.5, 0.36, 0.52],
     ['dove', -2, 8, 10.4, 16, 9.0, 0.36, 0.85],
@@ -2189,12 +2351,32 @@ export function buildGardenAndStreetWorld(
     ['eagle', 44, -8, 20.5, 46, 22, 0.19, 3.8],
     ['dove', 110, 20, 12.8, 24, 12, 0.34, 4.9],
     ['swallow', 72, 24, 9.8, 20, 11, 0.48, 5.6],
+    // Lalitpur Heritage City Sky Flock
+    ['dove', -124, 64, 11.4, 20, 14, 0.35, 0.7],
+    ['dove', -120, 68, 12.0, 18, 13, 0.35, 1.15],
+    ['swallow', -132, 72, 9.6, 16, 12, 0.5, 2.4],
+    // Pokhara Lakeside & Phewa Sky Flock
+    ['swallow', -161, 32, 8.8, 18, 13, 0.52, 0.4],
+    ['swallow', -158, 30, 9.4, 17, 12, 0.52, 0.9],
+    ['dove', -158, -6, 11.2, 22, 14, 0.36, 2.9],
+    ['eagle', -164, 16, 20.0, 36, 24, 0.2, 4.1],
+    // Surya Nagar City Sky Flock
+    ['dove', 92, 66, 11.6, 20, 14, 0.35, 1.6],
+    ['dove', 96, 68, 12.2, 18, 13, 0.35, 2.1],
+    ['swallow', 84, 72, 9.8, 16, 12, 0.5, 3.5],
+    ['eagle', 96, 62, 21.5, 34, 22, 0.21, 5.2],
+    // Birat Metro Downtown Sky Flock
+    ['swallow', 274, 28, 11.8, 22, 18, 0.5, 0.8],
+    ['swallow', 270, 32, 12.4, 20, 16, 0.5, 1.3],
+    ['dove', 266, 18, 13.0, 24, 20, 0.34, 3.7],
+    ['eagle', 278, 30, 23.5, 38, 26, 0.19, 2.6],
   ];
   skyBirdSpecs.forEach(([sp, cx, cz, by, rx, rz, spd, ph]) => {
     birds.push(createBirdRig(sp, 'sky', cx, cz, by, rx, rz, spd, ph));
   });
 
   const groundBirdSpecs: [BirdSpecies, number, number, number][] = [
+    // Main Neighborhood Courtyard & Road Edge Birds
     ['dove', 1.8, 7.6, 0.3],
     ['dove', -4.2, 7.9, 1.8],
     ['bulbul', -15.4, 9.6, 3.1],
@@ -2203,6 +2385,22 @@ export function buildGardenAndStreetWorld(
     ['swallow', 4.6, 8.2, 2.3],
     ['bulbul', -10.2, 6.8, 0.9],
     ['dove', 9.6, 2.2, 4.1],
+    // Lalitpur Heritage Plaza Birds
+    ['dove', -136.0, 63.0, 0.6],
+    ['bulbul', -114.0, 52.0, 2.4],
+    ['dove', -112.0, 70.5, 4.3],
+    // Pokhara Lakeside Promenade Birds
+    ['dove', -154.0, 19.2, 1.1],
+    ['bulbul', -143.5, 31.5, 3.0],
+    ['swallow', -164.0, -14.0, 4.9],
+    // Surya Nagar Plaza Birds
+    ['dove', 76.0, 64.0, 0.8],
+    ['bulbul', 108.0, 64.0, 2.7],
+    ['dove', 86.0, 51.8, 4.6],
+    // Birat Metro Plaza Birds
+    ['dove', 256.0, 26.0, 1.5],
+    ['bulbul', 283.5, 16.0, 3.6],
+    ['dove', 264.0, -8.0, 5.4],
   ];
   groundBirdSpecs.forEach(([sp, gx, gz, ph]) => {
     birds.push(
@@ -2560,6 +2758,10 @@ export function buildGardenAndStreetWorld(
       Object.values(butterflyTextures).forEach((t) => t.dispose());
       birdDisposables.forEach((d) => d.dispose());
       vehicleFireDisposables.forEach((d) => d.dispose());
+      grassBladeGeo.dispose();
+      grassBladeMat.dispose();
+      gardenFlowerGeo.dispose();
+      gardenFlowerMat.dispose();
       policeStation.dispose();
       detailedPolice.dispose();
       lampPoolTex.dispose();
@@ -3071,6 +3273,9 @@ export function updateOutdoorWorld(
           v.wheels[w].rotation.x += v.speed * delta * 3.8;
         }
         v.headlightMat.emissiveIntensity = isNightOrDusk ? 2.1 : 0.85;
+        if (v.riderHead) {
+          v.riderHead.rotation.y = Math.sin(elapsed * 1.4 + i) * 0.08;
+        }
       }
 
       if (!context?.isDriving && context?.playerPos && v.speed > 2.2 && v.crashCooldown <= 0) {
@@ -3398,16 +3603,29 @@ export function updateOutdoorWorld(
     }
 
     if (p.patrolBounds) {
-      p.x += p.dir * p.speed * delta;
-      if (p.dir === 1 && p.x >= pMaxX) {
-        p.x = pMaxX;
-        p.dir = -1;
-      } else if (p.dir === -1 && p.x <= pMinX) {
-        p.x = pMinX;
-        p.dir = 1;
+      if (p.patrolBounds.axis === 'z') {
+        p.z += p.dir * p.speed * delta;
+        if (p.dir === 1 && p.z >= pMaxZ) {
+          p.z = pMaxZ;
+          p.dir = -1;
+        } else if (p.dir === -1 && p.z <= pMinZ) {
+          p.z = pMinZ;
+          p.dir = 1;
+        }
+        p.x = THREE.MathUtils.damp(p.x, p.patrolBounds.homeX ?? (pMinX + pMaxX) * 0.5, 4.5, delta);
+        p.yaw = p.dir === 1 ? 0 : Math.PI;
+      } else {
+        p.x += p.dir * p.speed * delta;
+        if (p.dir === 1 && p.x >= pMaxX) {
+          p.x = pMaxX;
+          p.dir = -1;
+        } else if (p.dir === -1 && p.x <= pMinX) {
+          p.x = pMinX;
+          p.dir = 1;
+        }
+        p.z = THREE.MathUtils.damp(p.z, p.laneZ, 4.5, delta);
+        p.yaw = p.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
       }
-      p.z = THREE.MathUtils.damp(p.z, p.laneZ, 4.5, delta);
-      p.yaw = p.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
     } else if (p.crosswalk) {
       // Look both ways at the curb before stepping onto the zebra crossing, then cross ONCE to opposite sidewalk
       const crossingDir: 1 | -1 = (p.targetLaneZ ?? 17.15) > 13.8 ? 1 : -1;

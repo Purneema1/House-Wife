@@ -42,6 +42,8 @@ export interface CharacterRig {
   cashProp?: THREE.Group;
   wateringCanProp?: THREE.Group;
   waterStreamGroup?: THREE.Group;
+  petKibbleProp?: THREE.Group;
+  petMilkPitcherProp?: THREE.Group;
   eyelids?: THREE.Mesh[];
   bareFeetParts?: THREE.Object3D[];
   shoeGroups?: THREE.Group[];
@@ -1413,6 +1415,59 @@ export function createPurnimaRig(): CharacterRig {
   wateringCanProp.visible = false;
   propGroup.add(wateringCanProp);
 
+  // Pet Food Tin & Scoop Prop (right hand during feedCat / feedDog Step 0!)
+  const petKibbleProp = new THREE.Group();
+  const petTinMat = new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.32, metalness: 0.25 });
+  const petTinLabelMat = new THREE.MeshStandardMaterial({ color: 0xfb7185, roughness: 0.42 });
+  const petTin = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.135, 14), petTinMat);
+  petTin.position.set(0, 0.015, 0.055);
+  petTin.castShadow = true;
+  petKibbleProp.add(petTin);
+  const petTinLabel = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.068, 14), petTinLabelMat);
+  petTinLabel.position.set(0, 0.015, 0.055);
+  petKibbleProp.add(petTinLabel);
+  const petScoopCup = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.022, 0.045, 10), silverMat);
+  petScoopCup.rotation.x = Math.PI / 2;
+  petScoopCup.position.set(0, 0.088, 0.08);
+  petKibbleProp.add(petScoopCup);
+  petKibbleProp.rotation.x = 1.65;
+  petKibbleProp.visible = false;
+  propGroup.add(petKibbleProp);
+
+  // Milk / Cold Water Pitcher Prop (right hand during feedCat / feedDog Step 1!)
+  const petMilkPitcherProp = new THREE.Group();
+  const jugGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe0f2fe,
+    roughness: 0.12,
+    transparent: true,
+    opacity: 0.65,
+    clearcoat: 1.0,
+  });
+  const jugBody = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.155, 14), jugGlassMat);
+  jugBody.position.set(0, 0.01, 0.06);
+  jugBody.castShadow = true;
+  petMilkPitcherProp.add(jugBody);
+  const jugLiquid = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.046, 0.055, 0.105, 12),
+    new THREE.MeshStandardMaterial({ color: 0xfefce8, roughness: 0.22 })
+  );
+  jugLiquid.position.set(0, -0.01, 0.06);
+  petMilkPitcherProp.add(jugLiquid);
+  const jugHandle = new THREE.Mesh(
+    new THREE.TorusGeometry(0.044, 0.009, 6, 12, Math.PI),
+    jugGlassMat
+  );
+  jugHandle.rotation.y = Math.PI / 2;
+  jugHandle.position.set(0, 0.015, 0.01);
+  petMilkPitcherProp.add(jugHandle);
+  const jugSpout = new THREE.Mesh(new THREE.ConeGeometry(0.02, 0.048, 8), jugGlassMat);
+  jugSpout.rotation.x = Math.PI / 2.2;
+  jugSpout.position.set(0, 0.085, 0.105);
+  petMilkPitcherProp.add(jugSpout);
+  petMilkPitcherProp.rotation.x = 0.72;
+  petMilkPitcherProp.visible = false;
+  propGroup.add(petMilkPitcherProp);
+
   // Slender Bare Legs + Switchable Bare Feet & 3D Stylish Shoes (flush with y = 0!)
   const shoeMainMats: THREE.MeshStandardMaterial[] = [];
   const shoeTrimMats: THREE.MeshStandardMaterial[] = [];
@@ -1528,6 +1583,8 @@ export function createPurnimaRig(): CharacterRig {
     drinkCupProp,
     wateringCanProp,
     waterStreamGroup,
+    petKibbleProp,
+    petMilkPitcherProp,
     eyelids,
     bareFeetParts: [leftFoot, rightFoot],
     shoeGroups,
@@ -1706,6 +1763,14 @@ export function animatePurnima(
         children[i].position.z = 0.02 + dropPhase * 0.16;
       }
     }
+  }
+  if (rig.petKibbleProp) {
+    rig.petKibbleProp.visible =
+      (action === 'feedCat' || action === 'feedDog') && choreStep === 0;
+  }
+  if (rig.petMilkPitcherProp) {
+    rig.petMilkPitcherProp.visible =
+      (action === 'feedCat' || action === 'feedDog') && choreStep === 1;
   }
   if (rig.toothpasteTubeProp) {
     rig.toothpasteTubeProp.visible = action === 'applyToothpaste';
@@ -1900,6 +1965,102 @@ export function animatePurnima(
     rig.rightArm.rotation.z = 0.11;
     rig.bodyGroup.position.y = 0.84 + Math.abs(Math.sin(phase)) * 0.045;
     rig.bodyGroup.rotation.x = action === 'run' ? 0.1 : 0.04;
+  } else if (action === 'feedCat') {
+    if (choreStep === 0) {
+      // Kneeling/leaning warmly over Whiskers' food bowl pouring crunchy salmon kibble
+      rig.bodyGroup.position.y = 0.72;
+      rig.bodyGroup.rotation.x = 0.24;
+      rig.leftLeg.rotation.x = -0.45;
+      rig.rightLeg.rotation.x = -0.45;
+      rig.leftArm.rotation.x = -0.58;
+      rig.leftArm.rotation.z = 0.22;
+      const shakeFreq = tapBurst > 0 ? 18 : 8.5;
+      rig.rightArm.rotation.x = -1.18 + Math.sin(elapsed * shakeFreq) * 0.2;
+      rig.rightArm.rotation.z = -0.22;
+      rig.rightArm.rotation.y = -0.18 + Math.cos(elapsed * shakeFreq) * 0.12;
+      rig.head.rotation.x = 0.26;
+      rig.head.rotation.y = Math.sin(elapsed * 2.2) * 0.08;
+    } else if (choreStep === 1) {
+      // Pouring fresh creamy milk into Whiskers' ceramic bowl
+      rig.bodyGroup.position.y = 0.72;
+      rig.bodyGroup.rotation.x = 0.22;
+      rig.leftLeg.rotation.x = -0.45;
+      rig.rightLeg.rotation.x = -0.45;
+      rig.leftArm.rotation.x = -0.52;
+      rig.leftArm.rotation.z = 0.22;
+      rig.rightArm.rotation.x = -1.16 - tapBurst * 0.14;
+      rig.rightArm.rotation.z = -0.26;
+      rig.rightArm.rotation.y = 0.18;
+      if (rig.petMilkPitcherProp) {
+        rig.petMilkPitcherProp.rotation.x = 0.85 + Math.sin(elapsed * 4.5) * 0.12 + tapBurst * 0.18;
+      }
+      rig.head.rotation.x = 0.24;
+    } else {
+      // Kneeling gently to pet & scratch Whiskers behind the ears!
+      rig.bodyGroup.position.y = 0.68;
+      rig.bodyGroup.rotation.x = 0.28;
+      rig.leftLeg.rotation.x = -0.52;
+      rig.rightLeg.rotation.x = -0.52;
+      rig.leftArm.rotation.x = -0.62;
+      rig.leftArm.rotation.z = 0.24;
+      const petSpeed = tapBurst > 0 ? 11 : 5.2;
+      rig.rightArm.rotation.x = -1.04 + Math.sin(elapsed * petSpeed) * 0.16;
+      rig.rightArm.rotation.z = -0.18 + Math.cos(elapsed * petSpeed) * 0.1;
+      rig.rightArm.rotation.y = -0.08;
+      rig.head.rotation.x = 0.22;
+      rig.head.rotation.z = Math.sin(elapsed * 2.8) * 0.08;
+    }
+  } else if (action === 'feedDog') {
+    if (choreStep === 0) {
+      // Kneeling/leaning over Bruno's steel bowl shaking crunchy kibble
+      rig.bodyGroup.position.y = 0.74;
+      rig.bodyGroup.rotation.x = 0.22;
+      rig.leftLeg.rotation.x = -0.42;
+      rig.rightLeg.rotation.x = -0.42;
+      rig.leftArm.rotation.x = -0.54;
+      rig.leftArm.rotation.z = 0.2;
+      const shakeFreq = tapBurst > 0 ? 18 : 8.5;
+      rig.rightArm.rotation.x = -1.16 + Math.sin(elapsed * shakeFreq) * 0.2;
+      rig.rightArm.rotation.z = -0.2;
+      rig.rightArm.rotation.y = -0.16;
+      rig.head.rotation.x = 0.25;
+      rig.head.rotation.y = Math.sin(elapsed * 2.5) * 0.08;
+    } else if (choreStep === 1) {
+      // Pouring cool fresh water for Bruno
+      rig.bodyGroup.position.y = 0.74;
+      rig.bodyGroup.rotation.x = 0.2;
+      rig.leftLeg.rotation.x = -0.42;
+      rig.rightLeg.rotation.x = -0.42;
+      rig.leftArm.rotation.x = -0.5;
+      rig.leftArm.rotation.z = 0.22;
+      rig.rightArm.rotation.x = -1.15 - tapBurst * 0.14;
+      rig.rightArm.rotation.z = -0.26;
+      rig.rightArm.rotation.y = 0.16;
+      if (rig.petMilkPitcherProp) {
+        rig.petMilkPitcherProp.rotation.x = 0.84 + Math.sin(elapsed * 4.5) * 0.12 + tapBurst * 0.18;
+      }
+      rig.head.rotation.x = 0.24;
+    } else {
+      // Standing tall, winding up & throwing Bruno's red ball across the yard, then cheering!
+      const cycle = (elapsed * 0.72) % 1.0;
+      rig.leftLeg.rotation.x = -0.14;
+      rig.rightLeg.rotation.x = 0.14;
+      if (cycle < 0.22) {
+        const throwT = cycle / 0.22;
+        rig.bodyGroup.rotation.y = THREE.MathUtils.lerp(-0.45, 0.35, throwT);
+        rig.rightArm.rotation.x = THREE.MathUtils.lerp(-2.55, -0.55, throwT);
+        rig.rightArm.rotation.z = -0.25;
+        rig.leftArm.rotation.x = -0.55;
+      } else {
+        rig.bodyGroup.rotation.y = 0.18 + Math.sin(elapsed * 3.5) * 0.08;
+        rig.rightArm.rotation.x = -1.35 + Math.sin(elapsed * 9) * 0.22;
+        rig.rightArm.rotation.z = -0.35;
+        rig.leftArm.rotation.x = -1.25 + Math.cos(elapsed * 9) * 0.18;
+        rig.leftArm.rotation.z = 0.3;
+      }
+      rig.head.rotation.x = 0.08;
+      rig.head.rotation.y = 0.28 + Math.sin(elapsed * 2.2) * 0.12;
+    }
   } else if (action === 'feed') {
     rig.leftArm.rotation.x = -0.4;
     rig.rightArm.rotation.x = -0.8 + Math.sin(elapsed * 7) * 0.3;
