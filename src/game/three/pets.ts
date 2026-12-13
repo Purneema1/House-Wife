@@ -1987,13 +1987,14 @@ export function createCarModel(
   const drlMat = new THREE.MeshStandardMaterial({
     color: 0xe0f2fe,
     emissive: 0xbae6fd,
-    emissiveIntensity: isSports ? 1.55 : 1.15,
+    emissiveIntensity: 0,
   });
+  headlightMats.push(drlMat);
   [-0.6, 0.6].forEach((hx) => {
     const hlMat = new THREE.MeshStandardMaterial({
       color: 0xfef9c3,
       emissive: 0xfef08a,
-      emissiveIntensity: 0.7,
+      emissiveIntensity: 0,
       roughness: 0.18,
     });
     headlightMats.push(hlMat);
@@ -2008,7 +2009,7 @@ export function createCarModel(
   const taillightMat = new THREE.MeshStandardMaterial({
     color: 0xef4444,
     emissive: 0xdc2626,
-    emissiveIntensity: 0.7,
+    emissiveIntensity: 0,
     roughness: 0.25,
   });
   if (isSports || isLuxury) {
@@ -2037,12 +2038,12 @@ export function animateCarWheels(
   for (let i = 0; i < carRig.wheels.length; i++) {
     carRig.wheels[i].rotation.x += speed * delta * 3.2;
   }
-  const beam = isNightOrMoving ? 1.65 : 0.45;
+  const beam = isNightOrMoving ? 2.25 : 0;
   for (let i = 0; i < carRig.headlightMats.length; i++) {
     carRig.headlightMats[i].emissiveIntensity = beam;
   }
   if (carRig.taillightMat) {
-    carRig.taillightMat.emissiveIntensity = isBraking ? 2.8 : isNightOrMoving ? 0.95 : 0.45;
+    carRig.taillightMat.emissiveIntensity = isBraking ? 2.9 : isNightOrMoving ? 1.3 : 0;
   }
 }
 

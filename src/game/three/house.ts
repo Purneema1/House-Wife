@@ -535,13 +535,13 @@ export function buildHouseWorld(
   const porchLanternMat = new THREE.MeshStandardMaterial({
     color: 0xfef08a,
     emissive: 0xfbbf24,
-    emissiveIntensity: 0.25,
+    emissiveIntensity: 0,
     roughness: 0.2,
   });
   const houseCeilingLedMat = new THREE.MeshStandardMaterial({
     color: 0xfffbeb,
     emissive: 0xfde68a,
-    emissiveIntensity: 0.2,
+    emissiveIntensity: 0,
     roughness: 0.2,
   });
   const nightPoolMat = new THREE.MeshBasicMaterial({
@@ -978,7 +978,7 @@ export function buildHouseWorld(
   const bathLampBarMat = new THREE.MeshStandardMaterial({
     color: 0xfef9c3,
     emissive: 0xfde047,
-    emissiveIntensity: 1.2,
+    emissiveIntensity: 0,
   });
   const vanityLampBar = new THREE.Mesh(
     new THREE.BoxGeometry(0.12, 0.07, 0.92),
@@ -1259,7 +1259,7 @@ export function buildHouseWorld(
   const bedLampShadeMat = new THREE.MeshStandardMaterial({
     color: 0xfef3c7,
     emissive: 0xfbbf24,
-    emissiveIntensity: 0.6,
+    emissiveIntensity: 0,
   });
   const lampShade = new THREE.Mesh(
     new THREE.CylinderGeometry(0.11, 0.16, 0.2, 12),
@@ -3384,6 +3384,7 @@ export function buildHouseWorld(
   );
   const parkedVacuum = parkedVacRig.group;
   parkedVacuum.position.set(1.18, 0.14, 3.58);
+  obstacles.push({ minX: 0.96, maxX: 1.4, minZ: 3.36, maxZ: 3.8 });
   root.add(parkedVacuum);
 
   if (has('decorations') || level >= 4) {
@@ -3864,7 +3865,7 @@ export function buildHouseWorld(
     map: shopSignTex,
     emissive: 0xfff7ed,
     emissiveMap: shopSignTex,
-    emissiveIntensity: 0.45,
+    emissiveIntensity: 0,
     roughness: 0.3,
   });
   const shopSignMesh = new THREE.Mesh(
@@ -3959,7 +3960,9 @@ export function buildHouseWorld(
     { minX: -18.45, maxX: -17.05, minZ: 2.0, maxZ: 7.45 },
     { minX: -14.45, maxX: -12.75, minZ: 2.0, maxZ: 7.45 },
     { minX: -18.45, maxX: -16.65, minZ: 6.85, maxZ: 8.25 },
-    { minX: -14.55, maxX: -12.75, minZ: 6.85, maxZ: 8.25 }
+    { minX: -14.55, maxX: -12.75, minZ: 6.85, maxZ: 8.25 },
+    { minX: -18.2, maxX: -16.84, minZ: 8.0, maxZ: 8.76 },
+    { minX: -14.36, maxX: -13.0, minZ: 8.0, maxZ: 8.76 }
   );
 
   // 13. REALISTIC 3D SKYLINE OFFICE BUILDING & UMESH'S LAPTOP WORKSPACE (x: 18.5, z: 4.2)
@@ -4064,7 +4067,7 @@ export function buildHouseWorld(
     map: officeSignTex,
     emissive: 0xe0f2fe,
     emissiveMap: officeSignTex,
-    emissiveIntensity: 0.45,
+    emissiveIntensity: 0,
     roughness: 0.25,
   });
   const officeSignMesh = new THREE.Mesh(
@@ -4460,14 +4463,18 @@ export function buildHouseWorld(
   // Kept unattached to scene to avoid extra fragment-shader PointLight passes while preserving interface
   const officeLaptopLight = new THREE.PointLight(0x38bdf8, 0.9, 3.2, 1.8);
 
-  // Office walls, desk & parking stop obstacles (front open glass doorway x: 17.45..19.55 remains walkable!)
+  // Office walls, desk, chair, bookshelf, cooler & plant obstacles (front open glass doorway x: 17.45..19.55 remains walkable!)
   obstacles.push(
     { minX: 15.2, maxX: 21.8, minZ: 1.5, maxZ: 2.3 },
     { minX: 15.2, maxX: 15.75, minZ: 1.6, maxZ: 6.95 },
     { minX: 21.25, maxX: 21.8, minZ: 1.6, maxZ: 6.95 },
     { minX: 15.2, maxX: 17.45, minZ: 6.55, maxZ: 6.95 },
     { minX: 19.55, maxX: 21.8, minZ: 6.55, maxZ: 6.95 },
-    { minX: 17.35, maxX: 19.65, minZ: 4.18, maxZ: 5.18 }
+    { minX: 17.35, maxX: 19.65, minZ: 4.18, maxZ: 5.18 },
+    { minX: 18.24, maxX: 18.76, minZ: 3.74, maxZ: 4.16 },
+    { minX: 19.77, maxX: 21.33, minZ: 2.0, maxZ: 2.5 },
+    { minX: 15.88, maxX: 16.36, minZ: 2.06, maxZ: 2.54 },
+    { minX: 15.82, maxX: 16.38, minZ: 5.74, maxZ: 6.3 }
   );
 
   // Realistic Multi-Clump Dust & Crumb Piles (6 messy spots across the spacious open living floor!)
@@ -4522,7 +4529,7 @@ export function buildHouseWorld(
   const lanternGlowMat = new THREE.MeshStandardMaterial({
     color: 0xfef3c7,
     emissive: 0xf59e0b,
-    emissiveIntensity: 0.8,
+    emissiveIntensity: 0,
     roughness: 0.2,
   });
 
@@ -4717,6 +4724,12 @@ export function buildHouseWorld(
     { minX: 1.06, maxX: 11.45, minZ: 9.72, maxZ: 10.12 }      // Front-Center + Driveway Car Gate
   );
 
+  // Front Porch Side Columns & Balusters (keep center front door & steps wide open!)
+  obstacles.push(
+    { minX: -1.5, maxX: -1.22, minZ: bounds.maxZ + 0.04, maxZ: bounds.maxZ + 1.08 },
+    { minX: 1.22, maxX: 1.5, minZ: bounds.maxZ + 0.04, maxZ: bounds.maxZ + 1.08 }
+  );
+
   // Snapshot house + shop + office + fence static obstacles, then reuse/build exterior groups cleanly
   const baseHouseObstacles = obstacles.slice();
 
@@ -4861,7 +4874,7 @@ export function buildHouseWorld(
   const extWarmWinMat = new THREE.MeshStandardMaterial({
     color: 0xfef3c7,
     emissive: 0xf59e0b,
-    emissiveIntensity: 0.35,
+    emissiveIntensity: 0,
     roughness: 0.15,
     metalness: 0.1,
   });
@@ -5467,15 +5480,15 @@ export function buildHouseWorld(
     nepalWorld,
     bounds,
     updateHouseNightLights: (isNightOrDusk: boolean) => {
-      porchLanternMat.emissiveIntensity = isNightOrDusk ? 2.15 : 0.22;
-      lanternGlowMat.emissiveIntensity = isNightOrDusk ? 2.05 : 0.25;
-      extWarmWinMat.emissiveIntensity = isNightOrDusk ? 1.95 : 0.2;
-      houseCeilingLedMat.emissiveIntensity = isNightOrDusk ? 1.85 : 0.15;
-      bathLampBarMat.emissiveIntensity = isNightOrDusk ? 1.85 : 0.45;
-      bedLampShadeMat.emissiveIntensity = isNightOrDusk ? 1.9 : 0.25;
-      shopSignMat.emissiveIntensity = isNightOrDusk ? 1.35 : 0.45;
-      officeSignMat.emissiveIntensity = isNightOrDusk ? 1.35 : 0.45;
-      nightPoolMat.opacity = isNightOrDusk ? 0.36 : 0;
+      porchLanternMat.emissiveIntensity = isNightOrDusk ? 2.45 : 0;
+      lanternGlowMat.emissiveIntensity = isNightOrDusk ? 2.35 : 0;
+      extWarmWinMat.emissiveIntensity = isNightOrDusk ? 2.15 : 0;
+      houseCeilingLedMat.emissiveIntensity = isNightOrDusk ? 2.0 : 0;
+      bathLampBarMat.emissiveIntensity = isNightOrDusk ? 1.95 : 0;
+      bedLampShadeMat.emissiveIntensity = isNightOrDusk ? 2.1 : 0;
+      shopSignMat.emissiveIntensity = isNightOrDusk ? 1.55 : 0;
+      officeSignMat.emissiveIntensity = isNightOrDusk ? 1.55 : 0;
+      nightPoolMat.opacity = isNightOrDusk ? 0.42 : 0;
       for (let i = 0; i < nightPoolMeshes.length; i++) {
         nightPoolMeshes[i].visible = isNightOrDusk;
       }

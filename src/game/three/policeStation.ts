@@ -31,6 +31,7 @@ export interface PoliceStationRig {
   windowGlowMat: THREE.MeshStandardMaterial;
   lobbyLampMat: THREE.MeshStandardMaterial;
   floodlightMat: THREE.MeshStandardMaterial;
+  signMat: THREE.MeshStandardMaterial;
   officers: PoliceOfficerRig[];
   dispose: () => void;
 }
@@ -775,17 +776,17 @@ export function createDetailedPoliceCar(): DetailedPoliceCarRig {
   lightbarGroup.add(centerSiren);
 
   const whiteTakedownMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xe0f2fe, emissiveIntensity: 0.9, roughness: 0.15 })
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xe0f2fe, emissiveIntensity: 0, roughness: 0.15 })
   );
   const takedown = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 0.045, 0.245)), whiteTakedownMat);
   takedown.position.y = 0.045;
   lightbarGroup.add(takedown);
 
   const redBeaconMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.25, roughness: 0.12 })
+    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0, roughness: 0.12 })
   );
   const blueBeaconMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x2563eb, emissiveIntensity: 0.25, roughness: 0.12 })
+    new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x2563eb, emissiveIntensity: 0, roughness: 0.12 })
   );
   const redPod = new THREE.Mesh(track(new THREE.BoxGeometry(0.42, 0.075, 0.19)), redBeaconMat);
   redPod.position.set(-0.34, 0.04, 0);
@@ -926,7 +927,7 @@ export function buildNepalPoliceStation(
     new THREE.MeshStandardMaterial({
       color: 0xe0f2fe,
       emissive: 0xfef08a,
-      emissiveIntensity: 0.25,
+      emissiveIntensity: 0,
       roughness: 0.16,
       metalness: 0.2,
     })
@@ -935,7 +936,7 @@ export function buildNepalPoliceStation(
     new THREE.MeshStandardMaterial({
       color: 0xfef9c3,
       emissive: 0xfde047,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0,
       roughness: 0.2,
     })
   );
@@ -943,7 +944,7 @@ export function buildNepalPoliceStation(
     new THREE.MeshStandardMaterial({
       color: 0xf8fafc,
       emissive: 0xe0f2fe,
-      emissiveIntensity: 0.3,
+      emissiveIntensity: 0,
       roughness: 0.2,
     })
   );
@@ -1114,7 +1115,7 @@ export function buildNepalPoliceStation(
       map: signTex,
       emissiveMap: signTex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.45,
+      emissiveIntensity: 0,
       roughness: 0.28,
     })
   );
@@ -1127,10 +1128,10 @@ export function buildNepalPoliceStation(
   station.add(signFace);
 
   const beaconRedMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 1.8, roughness: 0.15 })
+    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0, roughness: 0.15 })
   );
   const beaconBlueMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x2563eb, emissiveIntensity: 1.8, roughness: 0.15 })
+    new THREE.MeshStandardMaterial({ color: 0x3b82f6, emissive: 0x2563eb, emissiveIntensity: 0, roughness: 0.15 })
   );
   const domeGeo = track(new THREE.CylinderGeometry(0.14, 0.16, 0.22, 12));
   const redWallBeacon = new THREE.Mesh(domeGeo, beaconRedMat);
@@ -1225,7 +1226,7 @@ export function buildNepalPoliceStation(
   mastBase.position.set(cx - 2.2, 4.45, cz - 0.3);
   station.add(mastBase);
   const mastLightMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 1.6 })
+    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0 })
   );
   const mastBulb = new THREE.Mesh(track(new THREE.SphereGeometry(0.08, 8, 8)), mastLightMat);
   mastBulb.position.set(cx - 2.2, 5.32, cz - 0.3);
@@ -1351,6 +1352,7 @@ export function buildNepalPoliceStation(
     windowGlowMat,
     lobbyLampMat,
     floodlightMat,
+    signMat,
     officers,
     dispose: () => {
       disposables.forEach((d) => d.dispose());
@@ -1369,19 +1371,32 @@ export function updateNepalPoliceStation(
   station.flagMesh.rotation.y = Math.sin(elapsed * 3.4) * 0.14;
   station.flagMesh.rotation.z = Math.cos(elapsed * 2.1) * 0.03;
 
-  // 2. Rooftop aviation beacon & dusk/night interior/floodlight glow
-  station.mastLightMat.emissiveIntensity = Math.sin(elapsed * 3.2) > 0.2 ? 2.4 : 0.25;
-  station.windowGlowMat.emissiveIntensity = isNightOrDusk ? 1.45 : 0.22;
-  station.lobbyLampMat.emissiveIntensity = isNightOrDusk ? 2.0 : 0.3;
-  station.floodlightMat.emissiveIntensity = isNightOrDusk ? 1.9 : 0.25;
+  // 2. Rooftop aviation beacon & dusk/night interior/floodlight glow (OFF in daytime!)
+  const nightOrChase = isNightOrDusk || isChasing;
+  station.mastLightMat.emissiveIntensity = nightOrChase
+    ? Math.sin(elapsed * 3.2) > 0.2
+      ? 2.6
+      : 0.2
+    : 0;
+  station.windowGlowMat.emissiveIntensity = isNightOrDusk ? 1.9 : 0;
+  station.lobbyLampMat.emissiveIntensity = isNightOrDusk ? 2.25 : 0;
+  station.floodlightMat.emissiveIntensity = isNightOrDusk ? 2.3 : 0;
+  station.signMat.emissiveIntensity = isNightOrDusk ? 1.55 : 0;
 
-  // 3. Facade Red/Blue emergency beacons (faster & brighter during chase!)
-  const speedMul = isChasing ? 18 : isNightOrDusk ? 5 : 2.6;
+  // 3. Facade Red/Blue emergency beacons (ON at night or during chase, OFF during daytime idle)
+  const speedMul = isChasing ? 18 : 5;
   const redActive = Math.sin(elapsed * speedMul) >= 0;
-  station.beaconRedMat.emissiveIntensity = redActive ? (isChasing ? 3.2 : 1.7) : 0.25;
-  station.beaconBlueMat.emissiveIntensity = redActive ? 0.25 : (isChasing ? 3.2 : 1.7);
-  station.beaconRedHalo.visible = redActive && (isChasing || isNightOrDusk);
-  station.beaconBlueHalo.visible = !redActive && (isChasing || isNightOrDusk);
+  if (nightOrChase) {
+    station.beaconRedMat.emissiveIntensity = redActive ? (isChasing ? 3.2 : 1.95) : 0;
+    station.beaconBlueMat.emissiveIntensity = redActive ? 0 : (isChasing ? 3.2 : 1.95);
+    station.beaconRedHalo.visible = redActive;
+    station.beaconBlueHalo.visible = !redActive;
+  } else {
+    station.beaconRedMat.emissiveIntensity = 0;
+    station.beaconBlueMat.emissiveIntensity = 0;
+    station.beaconRedHalo.visible = false;
+    station.beaconBlueHalo.visible = false;
+  }
 
   // 4. Animate Uniformed Police Officers (Entrance Guard Salute + Patrol Walk)
   for (let i = 0; i < station.officers.length; i++) {

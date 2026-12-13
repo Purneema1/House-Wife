@@ -402,7 +402,7 @@ export function buildNeighborHouses(
       new THREE.MeshStandardMaterial({
         color: 0xfef3c7,
         emissive: 0xf59e0b,
-        emissiveIntensity: 0.36,
+        emissiveIntensity: 0,
         roughness: 0.16,
       })
     );
@@ -596,7 +596,7 @@ export function buildNeighborHouses(
     nBox.position.y = 0.26;
     nStand.add(nBox);
     const nLampMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 0.7 })
+      new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 0 })
     );
     const nLamp = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.2, 8), nLampMat);
     nLamp.position.y = 0.7;
@@ -933,7 +933,7 @@ export function buildNeighborHouses(
       new THREE.MeshStandardMaterial({
         color: 0xfef08a,
         emissive: 0xfbbf24,
-        emissiveIntensity: 0.2,
+        emissiveIntensity: 0,
         roughness: 0.2,
       })
     );
@@ -947,7 +947,7 @@ export function buildNeighborHouses(
       new THREE.MeshStandardMaterial({
         color: 0xfffbeb,
         emissive: 0xfde68a,
-        emissiveIntensity: 0.15,
+        emissiveIntensity: 0,
         roughness: 0.2,
       })
     );
@@ -1042,11 +1042,11 @@ export function updateNeighborNightLights(
 
   for (let i = 0; i < rigs.length; i++) {
     const r = rigs[i];
-    r.winGlowMat.emissiveIntensity = isNightOrDusk ? 2.0 : 0.15;
-    r.porchLanternMat.emissiveIntensity = isNightOrDusk ? 2.1 : 0.15;
-    r.ceilingLedMat.emissiveIntensity = isNightOrDusk ? 1.9 : 0.1;
-    r.nLampMat.emissiveIntensity = isNightOrDusk ? 1.85 : 0.25;
-    r.nightPoolMat.opacity = isNightOrDusk ? 0.34 : 0;
+    r.winGlowMat.emissiveIntensity = isNightOrDusk ? 2.2 : 0;
+    r.porchLanternMat.emissiveIntensity = isNightOrDusk ? 2.4 : 0;
+    r.ceilingLedMat.emissiveIntensity = isNightOrDusk ? 2.0 : 0;
+    r.nLampMat.emissiveIntensity = isNightOrDusk ? 2.05 : 0;
+    r.nightPoolMat.opacity = isNightOrDusk ? 0.42 : 0;
     for (let j = 0; j < r.nightPoolMeshes.length; j++) {
       r.nightPoolMeshes[j].visible = isNightOrDusk;
     }
@@ -1068,7 +1068,7 @@ export function updateNeighborNightLights(
         2.35,
         nearestRig.spec.centerZ + porchOffsetZ
       );
-      sharedLight.intensity = 2.85;
+      sharedLight.intensity = 2.95;
     } else {
       sharedLight.intensity = 0;
     }

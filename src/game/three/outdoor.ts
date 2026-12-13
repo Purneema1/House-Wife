@@ -33,6 +33,8 @@ export interface StreetVehicleRig {
   carRig?: CarRig;
   wheels: THREE.Group[];
   headlightMat: THREE.MeshStandardMaterial;
+  taillightMat?: THREE.MeshStandardMaterial;
+  blinkerMat?: THREE.MeshStandardMaterial;
   riderHead?: THREE.Group;
   occupantHeads?: THREE.Group[];
   npcOccupantRoots: THREE.Object3D[];
@@ -578,7 +580,7 @@ function createMotorbikeRig(
   const blinkerMat = new THREE.MeshStandardMaterial({
     color: 0xfbbf24,
     emissive: 0xf59e0b,
-    emissiveIntensity: 0.85,
+    emissiveIntensity: 0,
   });
 
   // Realistic 5-Spoke Alloy Wheels + Perforated Steel Brake Discs & Red Calipers (+Z is front)
@@ -690,9 +692,14 @@ function createMotorbikeRig(
   tailCowl.rotation.x = -0.16;
   bike.add(tailCowl);
 
+  const taillightMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xdc2626,
+    emissiveIntensity: 0,
+  });
   const taillight = new THREE.Mesh(
     new THREE.BoxGeometry(0.16, 0.06, 0.05),
-    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 1.3 })
+    taillightMat
   );
   taillight.position.set(0, 0.71, -0.7);
   bike.add(taillight);
@@ -762,7 +769,7 @@ function createMotorbikeRig(
   const headlightMat = new THREE.MeshStandardMaterial({
     color: 0xfef9c3,
     emissive: 0xfef08a,
-    emissiveIntensity: 1.45,
+    emissiveIntensity: 0,
     roughness: 0.18,
   });
   const headlightRim = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.012, 8, 16), chromeMat);
@@ -799,6 +806,8 @@ function createMotorbikeRig(
     label: 'Sport Bike',
     wheels,
     headlightMat,
+    taillightMat,
+    blinkerMat,
     riderHead,
     npcOccupantRoots: [rider],
     laneZ: 12.25,
@@ -848,7 +857,7 @@ function createScooterRig(
   const blinkerMat = new THREE.MeshStandardMaterial({
     color: 0xfbbf24,
     emissive: 0xf59e0b,
-    emissiveIntensity: 0.8,
+    emissiveIntensity: 0,
   });
 
   const wheels: THREE.Group[] = [];
@@ -923,9 +932,14 @@ function createScooterRig(
   grabRail.position.set(0, 0.69, -0.52);
   scoot.add(grabRail);
 
+  const taillightMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xdc2626,
+    emissiveIntensity: 0,
+  });
   const tailLamp = new THREE.Mesh(
     new THREE.BoxGeometry(0.14, 0.08, 0.05),
-    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 1.2 })
+    taillightMat
   );
   tailLamp.position.set(0, 0.56, -0.69);
   scoot.add(tailLamp);
@@ -995,7 +1009,7 @@ function createScooterRig(
   const headlightMat = new THREE.MeshStandardMaterial({
     color: 0xfef9c3,
     emissive: 0xfef08a,
-    emissiveIntensity: 1.4,
+    emissiveIntensity: 0,
   });
   const lampBezel = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.011, 8, 14), chromeMat);
   lampBezel.position.set(0, 0.94, 0.5);
@@ -1024,6 +1038,8 @@ function createScooterRig(
     label: 'Scooter',
     wheels,
     headlightMat,
+    taillightMat,
+    blinkerMat,
     riderHead,
     npcOccupantRoots: [rider],
     laneZ: 15.35,
@@ -1633,7 +1649,7 @@ export function buildGardenAndStreetWorld(
     const bulbMat = new THREE.MeshStandardMaterial({
       color: 0xfef3c7,
       emissive: 0xfbbf24,
-      emissiveIntensity: 0.25,
+      emissiveIntensity: 0,
       roughness: 0.2,
     });
     streetLampGlows.push(bulbMat);
@@ -2093,6 +2109,9 @@ export function buildGardenAndStreetWorld(
     addCityPedestrian(26, 'boy', 0x22c55e, 0x1e293b, 0x29180d, 0xf97316, false, 255.2, 24.0, 254.0, 256.4, 6.0, 46.0, 1, 1.41, 0.4, 'z'),
     addCityPedestrian(27, 'girl', 0x0ea5e9, 0xfde047, 0x3b2113, 0xef4444, true, 260, -10.5, 250, 270, -11.8, -9.2, 1, 1.37, 2.5, 'x'),
     addCityPedestrian(28, 'boy', 0xf43f5e, 0x475569, 0x311d11, 0xfacc15, false, 264, 47.0, 250, 270, 45.8, 48.2, -1, 1.44, 4.6, 'x'),
+    // Jholunge Suspension Bridge scenic walkers crossing over Khola river
+    addCityPedestrian(29, 'girl', 0xec4899, 0x0f766e, 0x3b2113, 0xfacc15, true, 37.5, 22.42, 34.0, 50.8, 22.24, 22.76, 1, 1.25, 0.6, 'x'),
+    addCityPedestrian(30, 'boy', 0x0284c7, 0x334155, 0x29180d, 0xf8fafc, false, 47.0, 22.58, 34.0, 50.8, 22.24, 22.76, -1, 1.18, 2.9, 'x'),
   ];
   pedestrians.forEach((ped) => root.add(ped.root));
 
@@ -2847,10 +2866,19 @@ export interface OutdoorUpdateContext {
   onVehicleRecovered?: (v: StreetVehicleRig) => void;
   onFireCrackleNearby?: (intensity: number) => void;
   onBirdChirp?: (species: BirdSpecies, playerDist: number) => void;
+  viewFilter?: {
+    frustum: THREE.Frustum;
+    camX: number;
+    camZ: number;
+    maxViewDist: number;
+    enclosedIndoor: boolean;
+  };
 }
 
 const _curvePtTmp = new THREE.Vector3();
 const _curveTanTmp = new THREE.Vector3();
+const _cullSphereTmp = new THREE.Sphere();
+const _cullCenterTmp = new THREE.Vector3();
 
 export function updateOutdoorWorld(
   rig: OutdoorWorldRig,
@@ -2863,6 +2891,20 @@ export function updateOutdoorWorld(
   const loopLen = streetBound * 2;
   const pedBound = 165;
   const umeshCar = context?.umeshCar;
+  const vf = context?.viewFilter;
+  const maxVehDist = vf ? vf.maxViewDist : 420;
+  const maxPedDist = vf ? Math.min(135, vf.maxViewDist * 0.72) : 260;
+  const isPosInView = (x: number, y: number, z: number, radius: number, maxDist: number): boolean => {
+    if (!vf) return true;
+    if (vf.enclosedIndoor) return false;
+    const dx = x - vf.camX;
+    const dz = z - vf.camZ;
+    const dSq = dx * dx + dz * dz;
+    if (dSq > maxDist * maxDist) return false;
+    const nearR = radius + 22;
+    if (dSq < nearR * nearR) return true;
+    return vf.frustum.intersectsSphere(_cullSphereTmp.set(_cullCenterTmp.set(x, y, z), radius));
+  };
 
   // 1. Animate Cars, Motorbikes & Scooters with realistic same-lane & curved-circuit traffic + player collisions
   for (let i = 0; i < rig.vehicles.length; i++) {
@@ -2881,22 +2923,26 @@ export function updateOutdoorWorld(
       v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 2.2, delta);
       v.crashPitch = THREE.MathUtils.damp(v.crashPitch, 0, 2.2, delta);
       v.headlightMat.emissiveIntensity = 0;
-      v.group.position.set(v.x, getNepalSurfaceFloorY(v.x, v.z), v.z);
-      v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
+      const vehVis = v.hijacked || isPosInView(v.x, 1.0, v.z, 3.6, maxVehDist);
+      v.group.visible = vehVis;
+      if (vehVis) {
+        v.group.position.set(v.x, getNepalSurfaceFloorY(v.x, v.z), v.z);
+        v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
 
-      if (v.sootMesh && v.sootMat) {
-        v.sootMesh.visible = true;
-        v.sootMat.opacity = v.explodedTimer < 3.0 ? (v.explodedTimer / 3.0) * 0.82 : 0.82;
-      }
+        if (v.sootMesh && v.sootMat) {
+          v.sootMesh.visible = true;
+          v.sootMat.opacity = v.explodedTimer < 3.0 ? (v.explodedTimer / 3.0) * 0.82 : 0.82;
+        }
 
-      if (v.fireGroup) {
-        if (v.explodedTimer > 8.0) {
-          v.fireGroup.visible = true;
-          const tailFade = (v.explodedTimer - 8.0) / 3.5;
-          const flick = 0.85 + Math.sin(elapsed * 26 + i) * 0.18;
-          v.fireGroup.scale.set(0.75 * tailFade * flick, 0.9 * tailFade * flick, 0.75 * tailFade * flick);
-        } else {
-          v.fireGroup.visible = false;
+        if (v.fireGroup) {
+          if (v.explodedTimer > 8.0) {
+            v.fireGroup.visible = true;
+            const tailFade = (v.explodedTimer - 8.0) / 3.5;
+            const flick = 0.85 + Math.sin(elapsed * 26 + i) * 0.18;
+            v.fireGroup.scale.set(0.75 * tailFade * flick, 0.9 * tailFade * flick, 0.75 * tailFade * flick);
+          } else {
+            v.fireGroup.visible = false;
+          }
         }
       }
 
@@ -3068,6 +3114,7 @@ export function updateOutdoorWorld(
 
     // Player-driven vehicle collisions against all other NPC / parked vehicles
     if (v.hijacked) {
+      v.group.visible = true;
       v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 7, delta);
       v.crashPitch = THREE.MathUtils.damp(v.crashPitch, 0, 7, delta);
       if (v.crashTimer > 0) v.crashTimer = Math.max(0, v.crashTimer - delta);
@@ -3151,8 +3198,12 @@ export function updateOutdoorWorld(
       v.vz *= Math.exp(-5.5 * delta);
       v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 5, delta);
       v.crashPitch = THREE.MathUtils.damp(v.crashPitch, 0, 5, delta);
-      v.group.position.set(v.x, getNepalSurfaceFloorY(v.x, v.z), v.z);
-      v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
+      const vehVis = isPosInView(v.x, 1.0, v.z, 3.4, maxVehDist);
+      v.group.visible = vehVis;
+      if (vehVis) {
+        v.group.position.set(v.x, getNepalSurfaceFloorY(v.x, v.z), v.z);
+        v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
+      }
       continue;
     }
 
@@ -3171,12 +3222,16 @@ export function updateOutdoorWorld(
       v.vx *= Math.exp(-5.2 * delta);
       v.vz *= Math.exp(-5.2 * delta);
       v.speed = THREE.MathUtils.damp(v.speed, 0, 8, delta);
-      const hazardBlink = Math.sin(elapsed * 16 + i) > 0 ? 2.8 : 0.25;
-      v.headlightMat.emissiveIntensity = hazardBlink;
       v.crashRoll = THREE.MathUtils.damp(v.crashRoll, Math.sin(elapsed * 8 + i) * 0.04, 4, delta);
       v.crashPitch = THREE.MathUtils.damp(v.crashPitch, 0, 4, delta);
-      v.group.position.set(v.x, getNepalSurfaceFloorY(v.x, v.z), v.z);
-      v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
+      const vehVis = isPosInView(v.x, 1.0, v.z, 3.4, maxVehDist);
+      v.group.visible = vehVis;
+      if (vehVis) {
+        const hazardBlink = Math.sin(elapsed * 16 + i) > 0 ? 2.8 : 0.25;
+        v.headlightMat.emissiveIntensity = hazardBlink;
+        v.group.position.set(v.x, getNepalSurfaceFloorY(v.x, v.z), v.z);
+        v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
+      }
       continue;
     }
 
@@ -3257,24 +3312,30 @@ export function updateOutdoorWorld(
       v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 6, delta);
       v.crashPitch = THREE.MathUtils.damp(v.crashPitch, 0, 6, delta);
 
-      const floorY = getNepalSurfaceFloorY(v.x, v.z);
-      v.group.position.set(v.x, floorY, v.z);
-      v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
+      const vehVis = isPosInView(v.x, 1.0, v.z, 3.4, maxVehDist);
+      v.group.visible = vehVis;
+      if (vehVis) {
+        const floorY = getNepalSurfaceFloorY(v.x, v.z);
+        v.group.position.set(v.x, floorY, v.z);
+        v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
 
-      if (v.carRig) {
-        animateCarWheels(v.carRig, v.speed, delta, isNightOrDusk);
-        if (v.occupantHeads) {
-          for (let h = 0; h < v.occupantHeads.length; h++) {
-            v.occupantHeads[h].rotation.y = Math.sin(elapsed * 1.3 + i * 1.7 + h * 2.1) * 0.1;
+        if (v.carRig) {
+          animateCarWheels(v.carRig, v.speed, delta, isNightOrDusk);
+          if (v.occupantHeads) {
+            for (let h = 0; h < v.occupantHeads.length; h++) {
+              v.occupantHeads[h].rotation.y = Math.sin(elapsed * 1.3 + i * 1.7 + h * 2.1) * 0.1;
+            }
           }
-        }
-      } else {
-        for (let w = 0; w < v.wheels.length; w++) {
-          v.wheels[w].rotation.x += v.speed * delta * 3.8;
-        }
-        v.headlightMat.emissiveIntensity = isNightOrDusk ? 2.1 : 0.85;
-        if (v.riderHead) {
-          v.riderHead.rotation.y = Math.sin(elapsed * 1.4 + i) * 0.08;
+        } else {
+          for (let w = 0; w < v.wheels.length; w++) {
+            v.wheels[w].rotation.x += v.speed * delta * 3.8;
+          }
+          v.headlightMat.emissiveIntensity = isNightOrDusk ? 2.3 : 0;
+          if (v.taillightMat) v.taillightMat.emissiveIntensity = isNightOrDusk ? 1.35 : 0;
+          if (v.blinkerMat) v.blinkerMat.emissiveIntensity = isNightOrDusk ? 0.9 : 0;
+          if (v.riderHead) {
+            v.riderHead.rotation.y = Math.sin(elapsed * 1.4 + i) * 0.08;
+          }
         }
       }
 
@@ -3441,23 +3502,29 @@ export function updateOutdoorWorld(
     v.x += v.dir * moveStep;
     if (v.dir === 1 && v.x > streetBound) v.x -= loopLen;
     if (v.dir === -1 && v.x < -streetBound) v.x += loopLen;
-    v.group.position.set(v.x, getNepalSurfaceFloorY(v.x, v.z), v.z);
-    v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
+    const vehVis = isPosInView(v.x, 1.0, v.z, 3.4, maxVehDist);
+    v.group.visible = vehVis;
+    if (vehVis) {
+      v.group.position.set(v.x, getNepalSurfaceFloorY(v.x, v.z), v.z);
+      v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
 
-    if (v.carRig) {
-      animateCarWheels(v.carRig, v.speed, delta, isNightOrDusk);
-      if (v.occupantHeads) {
-        for (let h = 0; h < v.occupantHeads.length; h++) {
-          v.occupantHeads[h].rotation.y = Math.sin(elapsed * 1.3 + i * 1.7 + h * 2.1) * 0.1;
+      if (v.carRig) {
+        animateCarWheels(v.carRig, v.speed, delta, isNightOrDusk);
+        if (v.occupantHeads) {
+          for (let h = 0; h < v.occupantHeads.length; h++) {
+            v.occupantHeads[h].rotation.y = Math.sin(elapsed * 1.3 + i * 1.7 + h * 2.1) * 0.1;
+          }
         }
-      }
-    } else {
-      for (let w = 0; w < v.wheels.length; w++) {
-        v.wheels[w].rotation.x += v.speed * delta * 3.8;
-      }
-      v.headlightMat.emissiveIntensity = isNightOrDusk ? 2.1 : 0.85;
-      if (v.riderHead) {
-        v.riderHead.rotation.y = Math.sin(elapsed * 1.4 + i) * 0.08;
+      } else {
+        for (let w = 0; w < v.wheels.length; w++) {
+          v.wheels[w].rotation.x += v.speed * delta * 3.8;
+        }
+        v.headlightMat.emissiveIntensity = isNightOrDusk ? 2.3 : 0;
+        if (v.taillightMat) v.taillightMat.emissiveIntensity = isNightOrDusk ? 1.35 : 0;
+        if (v.blinkerMat) v.blinkerMat.emissiveIntensity = isNightOrDusk ? 0.9 : 0;
+        if (v.riderHead) {
+          v.riderHead.rotation.y = Math.sin(elapsed * 1.4 + i) * 0.08;
+        }
       }
     }
 
@@ -3557,13 +3624,18 @@ export function updateOutdoorWorld(
 
     const pMinX = p.patrolBounds ? p.patrolBounds.minX : -pedBound;
     const pMaxX = p.patrolBounds ? p.patrolBounds.maxX : pedBound;
-    const pMinZ = p.patrolBounds ? p.patrolBounds.minZ : 10.1;
-    const pMaxZ = p.patrolBounds ? p.patrolBounds.maxZ : 18.2;
+    const pMinZ = p.patrolBounds ? p.patrolBounds.minZ : 10.22;
+    const pMaxZ = p.patrolBounds ? p.patrolBounds.maxZ : 17.46;
 
     if (p.fallTimer > 0) {
       p.fallTimer = Math.max(0, p.fallTimer - delta);
       p.x = THREE.MathUtils.clamp(p.x + p.vx * delta, pMinX, pMaxX);
       p.z = THREE.MathUtils.clamp(p.z + p.vz * delta, pMinZ, pMaxZ);
+      if (!p.patrolBounds && p.x >= 34.4 && p.x <= 50.6) {
+        p.z = p.laneZ < 13.8
+          ? THREE.MathUtils.clamp(p.z, 10.20, 10.94)
+          : THREE.MathUtils.clamp(p.z, 16.66, 17.44);
+      }
       p.vx *= Math.exp(-5.0 * delta);
       p.vz *= Math.exp(-5.0 * delta);
 
@@ -3573,18 +3645,22 @@ export function updateOutdoorWorld(
       const getUpBlend = p.fallTimer < getUpWindow ? p.fallTimer / getUpWindow : 1.0;
       const tiltBlend = Math.min(fallInBlend, getUpBlend);
 
-      const groundY = getNepalSurfaceFloorY(p.x, p.z);
-      const isFullFall = p.fallAngle > 0.8;
-      p.root.position.set(p.x, groundY + (isFullFall ? 0.16 * tiltBlend : 0), p.z);
-      p.root.rotation.set(
-        p.fallDir * p.fallAngle * tiltBlend,
-        p.yaw,
-        (isFullFall ? 0.22 : 0.12) * p.fallDir * tiltBlend
-      );
-      p.leftLeg.rotation.x = (isFullFall ? 0.42 : 0.25) * tiltBlend;
-      p.rightLeg.rotation.x = (isFullFall ? -0.35 : -0.22) * tiltBlend;
-      p.leftArm.rotation.x = (isFullFall ? -1.05 : -0.65) * tiltBlend;
-      p.rightArm.rotation.x = (isFullFall ? -0.72 : 0.45) * tiltBlend;
+      const pedVis = isPosInView(p.x, 0.9, p.z, 1.8, maxPedDist);
+      p.root.visible = pedVis;
+      if (pedVis) {
+        const groundY = getNepalSurfaceFloorY(p.x, p.z);
+        const isFullFall = p.fallAngle > 0.8;
+        p.root.position.set(p.x, groundY + (isFullFall ? 0.16 * tiltBlend : 0), p.z);
+        p.root.rotation.set(
+          p.fallDir * p.fallAngle * tiltBlend,
+          p.yaw,
+          (isFullFall ? 0.22 : 0.12) * p.fallDir * tiltBlend
+        );
+        p.leftLeg.rotation.x = (isFullFall ? 0.42 : 0.25) * tiltBlend;
+        p.rightLeg.rotation.x = (isFullFall ? -0.35 : -0.22) * tiltBlend;
+        p.leftArm.rotation.x = (isFullFall ? -1.05 : -0.65) * tiltBlend;
+        p.rightArm.rotation.x = (isFullFall ? -0.72 : 0.45) * tiltBlend;
+      }
       continue;
     }
 
@@ -3687,10 +3763,22 @@ export function updateOutdoorWorld(
         p.x += p.dir * p.speed * delta;
         if (p.dir === 1 && p.x > pedBound) p.x = -pedBound;
         if (p.dir === -1 && p.x < -pedBound) p.x = pedBound;
-        p.z = THREE.MathUtils.damp(p.z, p.laneZ + avoidOffsetZ, 4.5, delta);
+        // Keep river-crossing highway pedestrians centered cleanly on the bridge footpaths (pul)
+        const onBridgeZone = p.x >= 34.4 && p.x <= 50.6;
+        const targetZ = p.laneZ + (onBridgeZone ? avoidOffsetZ * 0.35 : avoidOffsetZ);
+        p.z = THREE.MathUtils.damp(p.z, targetZ, 5.5, delta);
+        if (onBridgeZone) {
+          p.z = p.laneZ < 13.8
+            ? THREE.MathUtils.clamp(p.z, 10.24, 10.92)
+            : THREE.MathUtils.clamp(p.z, 16.68, 17.42);
+        }
         p.yaw = p.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
       }
     }
+
+    const pedVis = isPosInView(p.x, 0.9, p.z, 1.8, maxPedDist);
+    p.root.visible = pedVis;
+    if (!pedVis) continue;
 
     p.root.position.x = p.x;
     p.root.position.z = p.z;
@@ -3771,6 +3859,10 @@ export function updateOutdoorWorld(
   // 3. Animate Realistic Garden Butterflies (figure-8 flower gliding + wing-beat kinematics)
   for (let i = 0; i < rig.butterflies.length; i++) {
     const b = rig.butterflies[i];
+    const bVis = isPosInView(b.centerX, b.baseY, b.centerZ, b.radius + 1.2, 34);
+    b.root.visible = bVis;
+    if (!bVis) continue;
+
     const t = elapsed * b.speed + b.phase;
     const xNow = b.centerX + Math.sin(t) * b.radius;
     const zNow = b.centerZ + Math.sin(t * 2.0) * (b.radius * 0.42);
@@ -3792,9 +3884,20 @@ export function updateOutdoorWorld(
   // 3b. Animate Detailed 3D Birds (Soaring Valley Flocks + Hopping Courtyard Birds)
   const birdPlayerX = context?.playerPos?.x ?? 999;
   const birdPlayerZ = context?.playerPos?.z ?? 999;
+  const maxBirdSkyDist = vf ? Math.min(220, vf.maxViewDist * 0.95) : 320;
   for (let i = 0; i < rig.birds.length; i++) {
     const bd = rig.birds[i];
     if (bd.mode === 'sky') {
+      const bdVis = isPosInView(
+        bd.centerX,
+        bd.baseY,
+        bd.centerZ,
+        Math.max(bd.radiusX, bd.radiusZ) + 4,
+        maxBirdSkyDist
+      );
+      bd.root.visible = bdVis;
+      if (!bdVis) continue;
+
       const t = elapsed * bd.speed + bd.phase;
       // Organic asymmetrical soaring curve with cross-breeze thermal drift
       const nx = bd.centerX + Math.sin(t) * bd.radiusX + Math.cos(t * 0.43 + bd.flapSeed) * (bd.radiusX * 0.18);
@@ -3839,6 +3942,13 @@ export function updateOutdoorWorld(
       applyBirdWingPose(bd, bd.wingFold, innerBeat, outerWhip, rowSweep);
       bd.tailPivot.rotation.x = (wantsClimbFlap ? 0.06 : 0.15) + Math.sin(elapsed * 2.2 + i) * 0.04;
     } else {
+      const bdVis = isPosInView(bd.groundHomeX, 1.0, bd.groundHomeZ, 4.0, 68);
+      bd.root.visible = bdVis;
+      if (!bdVis) {
+        if (bd.fleeTimer > 0) bd.fleeTimer = Math.max(0, bd.fleeTimer - delta);
+        continue;
+      }
+
       const pDist = Math.hypot(birdPlayerX - bd.root.position.x, birdPlayerZ - bd.root.position.z);
       if (pDist < 2.9 && bd.fleeTimer <= 0) {
         bd.flightDuration = 3.2;
@@ -4034,10 +4144,10 @@ export function updateOutdoorWorld(
       context?.onPoliceCatchPlayer?.(pol.x, pol.z);
     }
   } else {
-    pol.redBeaconMat.emissiveIntensity = isNightOrDusk ? 0.55 : 0.2;
-    pol.blueBeaconMat.emissiveIntensity = isNightOrDusk ? 0.55 : 0.2;
-    pol.grilleRedMat.emissiveIntensity = isNightOrDusk ? 0.4 : 0.15;
-    pol.grilleBlueMat.emissiveIntensity = isNightOrDusk ? 0.4 : 0.15;
+    pol.redBeaconMat.emissiveIntensity = isNightOrDusk ? 0.65 : 0;
+    pol.blueBeaconMat.emissiveIntensity = isNightOrDusk ? 0.65 : 0;
+    pol.grilleRedMat.emissiveIntensity = isNightOrDusk ? 0.45 : 0;
+    pol.grilleBlueMat.emissiveIntensity = isNightOrDusk ? 0.45 : 0;
     pol.redHalo.visible = false;
     pol.blueHalo.visible = false;
     pol.driverHead.rotation.y = Math.sin(elapsed * 0.8) * 0.12;
@@ -4087,12 +4197,17 @@ export function updateOutdoorWorld(
       pol.yaw += THREE.MathUtils.clamp(diffYaw, -delta * 2.4, delta * 2.4);
     }
   }
-  pol.group.position.set(pol.x, getNepalSurfaceFloorY(pol.x, pol.z), pol.z);
-  pol.group.rotation.y = pol.yaw;
-  animateCarWheels(pol.carRig, pol.speed, delta, isNightOrDusk || pol.wantedTimer > 0);
+  const polVis = pol.wantedTimer > 0 || isPosInView(pol.x, 1.0, pol.z, 3.4, maxVehDist);
+  pol.group.visible = polVis;
+  if (polVis) {
+    pol.group.position.set(pol.x, getNepalSurfaceFloorY(pol.x, pol.z), pol.z);
+    pol.group.rotation.y = pol.yaw;
+    animateCarWheels(pol.carRig, pol.speed, delta, isNightOrDusk || pol.wantedTimer > 0);
+  }
 
   // 4. Streetlamp dusk/night glow, warm asphalt light pools & 2 pooled dynamic PointLights
-  const bulbEmissive = isNightOrDusk ? 2.1 : 0.2;
+  const showLamps = isNightOrDusk && !(vf?.enclosedIndoor ?? false);
+  const bulbEmissive = isNightOrDusk ? 2.5 : 0;
   for (let i = 0; i < rig.streetLampGlows.length; i++) {
     rig.streetLampGlows[i].emissiveIntensity = bulbEmissive;
   }
@@ -4104,12 +4219,13 @@ export function updateOutdoorWorld(
   let nearestD2 = Infinity;
   for (let i = 0; i < rig.streetLampPools.length; i++) {
     const item = rig.streetLampPools[i];
-    item.coneMesh.visible = isNightOrDusk;
-    item.poolMesh.visible = isNightOrDusk;
-    item.coneMat.opacity = isNightOrDusk ? 0.16 : 0;
-    item.poolMat.opacity = isNightOrDusk ? 0.44 : 0;
-    if (isNightOrDusk) {
-      const d = Math.hypot(item.bulbX - px, item.bulbZ - pz);
+    const d = showLamps ? Math.hypot(item.bulbX - px, item.bulbZ - pz) : Infinity;
+    const poolVis = showLamps && d < 68;
+    item.coneMesh.visible = poolVis;
+    item.poolMesh.visible = poolVis;
+    item.coneMat.opacity = isNightOrDusk ? 0.18 : 0;
+    item.poolMat.opacity = isNightOrDusk ? 0.48 : 0;
+    if (showLamps) {
       if (d < nearestD1) {
         nearestD2 = nearestD1;
         nearestIdx2 = nearestIdx1;
@@ -4127,7 +4243,7 @@ export function updateOutdoorWorld(
     const idx = nearestIndices[i];
     if (isNightOrDusk && idx >= 0 && rig.streetLampPools[idx]) {
       l.position.set(rig.streetLampPools[idx].bulbX, 3.05, rig.streetLampPools[idx].bulbZ);
-      l.intensity = 2.85;
+      l.intensity = 2.95;
     } else {
       l.intensity = 0;
     }

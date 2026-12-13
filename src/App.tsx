@@ -193,7 +193,14 @@ export default function App() {
   });
 
   const isOnline = useOnlineStatus();
-  const { isFullscreen, toggleFullscreen } = useFullscreen(false);
+  const [wantsFullscreen, setWantsFullscreen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return Boolean(
+      window.matchMedia?.('(pointer: coarse)').matches ||
+        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+    );
+  });
+  const { isFullscreen, enterFullscreen, exitFullscreen } = useFullscreen(wantsFullscreen);
   const joystickRef = useRef<JoystickInput>({ dx: 0, dy: 0, active: false });
   const jumpTriggerRef = useRef<boolean>(false);
   const autoWalkTargetRef = useRef<{
@@ -2724,11 +2731,20 @@ export default function App() {
         <TitleScreen
           gameState={gameState}
           hasSave={hasSave}
+          isFullscreen={isFullscreen}
+          onEnterFullscreen={() => {
+            setWantsFullscreen(true);
+            enterFullscreen(true);
+          }}
           onPlay={() => {
+            setWantsFullscreen(true);
+            enterFullscreen(true);
             setGameState((p) => ({ ...p, started: true }));
             launchWorldWithLoading(false);
           }}
           onNewGame={() => {
+            setWantsFullscreen(true);
+            enterFullscreen(true);
             const fresh = resetSavedGame();
             setHasSave(false);
             setGameState({ ...fresh, started: true });
@@ -2758,12 +2774,16 @@ export default function App() {
         hasSave={hasSave}
         onClose={() => setActiveModal(null)}
         onStartNewGame={() => {
+          setWantsFullscreen(true);
+          enterFullscreen(true);
           const fresh = { ...createInitialGameState(), started: true };
           setGameState(fresh);
           setActiveModal(null);
           launchWorldWithLoading(true);
         }}
         onContinueGame={() => {
+          setWantsFullscreen(true);
+          enterFullscreen(true);
           setGameState((p) => ({ ...p, started: true }));
           setActiveModal(null);
           if (!worldMounted) {
@@ -2846,11 +2866,19 @@ export default function App() {
           setGameState((p) => ({ ...p, weatherMode: mode }))
         }
         onOpenHudCustomizer={handleOpenHudCustomizer}
-        isFullscreen={isFullscreen}
+        isFullscreen={isFullscreen || wantsFullscreen}
         onToggleFullscreen={() => {
-          void toggleFullscreen();
+          if (isFullscreen || wantsFullscreen) {
+            setWantsFullscreen(false);
+            void exitFullscreen();
+          } else {
+            setWantsFullscreen(true);
+            enterFullscreen(true);
+          }
         }}
         onResetSave={() => {
+          setWantsFullscreen(true);
+          enterFullscreen(true);
           const fresh = resetSavedGame();
           setHasSave(false);
           setGameState({ ...fresh, started: true });
