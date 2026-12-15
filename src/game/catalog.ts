@@ -1314,6 +1314,7 @@ export function createInitialGameState(): GameState {
       soundEnabled: true,
       musicEnabled: true,
       soundVolume: 0.9,
+      musicVolume: 0.8,
       daySpeed: 1,
       cameraSensitivity: 1,
       displayQuality: 'high',

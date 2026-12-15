@@ -198,12 +198,16 @@ export interface BlastShockwaveFx {
 }
 
 export interface StreetLampPoolItem {
-  coneMat: THREE.MeshBasicMaterial;
-  coneMesh: THREE.Mesh;
   poolMat: THREE.MeshBasicMaterial;
   poolMesh: THREE.Mesh;
   bulbX: number;
   bulbZ: number;
+}
+
+export interface StreetLampRootItem {
+  group: THREE.Group;
+  x: number;
+  z: number;
 }
 
 export interface OutdoorWorldRig {
@@ -215,6 +219,7 @@ export interface OutdoorWorldRig {
   policeStation: PoliceStationRig;
   streetLampGlows: THREE.MeshStandardMaterial[];
   streetLampPools: StreetLampPoolItem[];
+  streetLampRoots: StreetLampRootItem[];
   streetLampLights: THREE.PointLight[];
   fxPool: CrashFxParticle[];
   blastPool: BlastShockwaveFx[];
@@ -1267,6 +1272,7 @@ export function buildGardenAndStreetWorld(
 ): OutdoorWorldRig {
   const streetLampGlows: THREE.MeshStandardMaterial[] = [];
   const streetLampPools: StreetLampPoolItem[] = [];
+  const streetLampRoots: StreetLampRootItem[] = [];
   const streetLampLights: THREE.PointLight[] = [];
   const lampPoolTex = createWarmLightPoolTexture();
   const butterflies: ButterflyRig[] = [];
@@ -1590,85 +1596,124 @@ export function buildGardenAndStreetWorld(
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  for (let dx = -245; dx <= 295; dx += 3.6) {
+  const dashGeo = new THREE.PlaneGeometry(1.75, 0.14);
+  dashGeo.rotateX(-Math.PI / 2);
+  const dashXs: number[] = [];
+  for (let dx = -187; dx <= 269; dx += 3.6) {
     if (Math.abs(dx) < 2.2) continue;
     if (dx > 35.2 && dx < 49.6) continue;
-    const dash = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.14), stripeMat);
-    dash.rotation.x = -Math.PI / 2;
-    dash.position.set(dx, 0.025, 13.8);
-    root.add(dash);
+    if (
+      Math.abs(dx - -189.5) < 4.0 ||
+      Math.abs(dx - -169) < 3.6 ||
+      Math.abs(dx - -142) < 3.6 ||
+      Math.abs(dx - -64.5) < 5.0 ||
+      Math.abs(dx - -56) < 3.6 ||
+      Math.abs(dx - -42) < 3.6 ||
+      Math.abs(dx - 106) < 4.0 ||
+      Math.abs(dx - 120) < 3.0 ||
+      Math.abs(dx - 152) < 3.0 ||
+      Math.abs(dx - 274) < 3.6
+    ) {
+      continue;
+    }
+    dashXs.push(dx);
   }
+  const dashInst = new THREE.InstancedMesh(dashGeo, stripeMat, dashXs.length);
+  const dashDummy = new THREE.Object3D();
+  for (let i = 0; i < dashXs.length; i++) {
+    dashDummy.position.set(dashXs[i], 0.025, 13.8);
+    dashDummy.updateMatrix();
+    dashInst.setMatrixAt(i, dashDummy.matrix);
+  }
+  dashInst.instanceMatrix.needsUpdate = true;
+  dashInst.computeBoundingSphere();
+  root.add(dashInst);
+
   // Real-life Zebra Crossing: stripes parallel to road travel (wide in X), stacked across road width (Z = 11.45..16.05)
+  const zebraGeo = new THREE.PlaneGeometry(2.6, 0.36);
+  zebraGeo.rotateX(-Math.PI / 2);
   for (let zz = 11.48; zz <= 16.12; zz += 0.76) {
-    const zebra = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.36), stripeMat);
-    zebra.rotation.x = -Math.PI / 2;
+    const zebra = new THREE.Mesh(zebraGeo, stripeMat);
     zebra.position.set(0, 0.026, zz);
     root.add(zebra);
   }
 
-  // Far-side paved sidewalk along opposite edge of road (west & east of river bridge)
+  // Far-side paved sidewalk segmented cleanly around south-side road T-junction mouths
   const farSidewalkMat = new THREE.MeshStandardMaterial({ color: 0x82513e, roughness: 0.88, metalness: 0.02 });
-  const farSidewalk = new THREE.Mesh(new THREE.BoxGeometry(276, 0.032, 1.3), farSidewalkMat);
-  farSidewalk.position.set(-102.0, 0.016, 17.2);
-  farSidewalk.receiveShadow = true;
-  root.add(farSidewalk);
+  [
+    [-186.2, -144.8],
+    [-138.2, -59.8],
+    [-53.2, -45.4],
+    [-39.0, 36.0],
+    [48.5, 102.8],
+    [110.0, 270.8],
+  ].forEach(([sx1, sx2]) => {
+    const len = sx2 - sx1;
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(len, 0.032, 1.3), farSidewalkMat);
+    seg.position.set((sx1 + sx2) * 0.5, 0.016, 17.2);
+    seg.receiveShadow = true;
+    root.add(seg);
+  });
 
-  const farSidewalkEast = new THREE.Mesh(new THREE.BoxGeometry(241, 0.032, 1.3), farSidewalkMat);
-  farSidewalkEast.position.set(169.5, 0.016, 17.2);
-  farSidewalkEast.receiveShadow = true;
-  root.add(farSidewalkEast);
-
-  // Real-Life Streetlamps along both sides of the extended highway, bridge approaches & east avenue
+  // Real-Life Streetlamps along sidewalks (clean of intersections, driveways & airport curb, realistic bulbs + ground pools)
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 });
-  const coneGeo = new THREE.CylinderGeometry(0.18, 1.65, 3.15, 12, 1, true);
+  const poleGeo = new THREE.CylinderGeometry(0.06, 0.09, 3.4, 8);
+  const armGeo = new THREE.BoxGeometry(0.08, 0.08, 0.65);
+  const bulbGeo = new THREE.SphereGeometry(0.17, 10, 10);
+  const sharedLampBulbMat = new THREE.MeshStandardMaterial({
+    color: 0xfef3c7,
+    emissive: 0xfbbf24,
+    emissiveIntensity: 0,
+    roughness: 0.2,
+  });
+  streetLampGlows.push(sharedLampBulbMat);
   const poolGeo = new THREE.CircleGeometry(2.75, 18);
+  const isNorthLampClear = (lx: number) =>
+    lx >= -184 &&
+    lx <= 268 &&
+    !(lx > -173.5 && lx < -164.5) &&
+    !(lx > -72.0 && lx < -60.0) &&
+    !(lx > 73.5 && lx < 79.5) &&
+    !(lx > 101.0 && lx < 111.5) &&
+    !(lx > 116.5 && lx < 155.5);
+  const isSouthLampClear = (lx: number) =>
+    lx >= -184 &&
+    lx <= 268 &&
+    !(lx > -146.0 && lx < -137.0) &&
+    !(lx > -61.0 && lx < -52.0) &&
+    !(lx > -46.5 && lx < -38.0) &&
+    !(lx > 101.5 && lx < 111.0);
   const lampSpecs: { x: number; z: number; yaw: number }[] = [
     ...[
-      -214.0, -196.0, -178.0, -160.0, -144.0, -129.0, -114.0, -98.0, -82.0, -69.0, -58.0, -45.5,
-      -33.0, -22.5, -13.5, -2.6, 11.5, 22.8, 33.4, 53.0, 65.5, 79.0, 93.0, 108.0, 122.0, 140.0,
-      160.0, 180.0, 200.0, 220.0, 240.0, 260.0, 280.0,
-    ].map((x) => ({ x, z: 10.72, yaw: 0 })),
+      -178.0, -160.0, -144.0, -129.0, -114.0, -98.0, -82.0, -56.0, -45.5,
+      -33.0, -22.5, -13.5, -2.6, 11.5, 22.8, 33.4, 53.0, 65.5, 83.0, 95.0,
+      160.0, 180.0, 200.0, 220.0, 240.0, 260.0,
+    ]
+      .filter(isNorthLampClear)
+      .map((x) => ({ x, z: 10.72, yaw: 0 })),
     ...[
-      -205.0, -187.0, -169.0, -151.0, -135.0, -120.0, -106.0, -90.0, -75.0, -63.0, -52.0, -40.0,
-      -28.0, -16.5, -6.5, 4.5, 16.5, 28.5, 51.5, 62.5, 75.0, 89.0, 103.0, 116.0, 130.0, 150.0,
-      170.0, 190.0, 210.0, 230.0, 250.0, 270.0, 288.0,
-    ].map((x) => ({ x, z: 17.88, yaw: Math.PI })),
+      -170.0, -152.0, -133.0, -120.0, -106.0, -90.0, -75.0, -64.0,
+      -28.0, -16.5, -6.5, 4.5, 16.5, 28.5, 51.5, 62.5, 75.0, 89.0, 118.0, 134.0, 150.0,
+      170.0, 190.0, 210.0, 230.0, 250.0, 266.0,
+    ]
+      .filter(isSouthLampClear)
+      .map((x) => ({ x, z: 17.88, yaw: Math.PI })),
   ];
   lampSpecs.forEach(({ x: lx, z: lz, yaw }) => {
     obstacles.push({ minX: lx - 0.18, maxX: lx + 0.18, minZ: lz - 0.18, maxZ: lz + 0.18 });
     const lamp = new THREE.Group();
     lamp.position.set(lx, 0, lz);
     lamp.rotation.y = yaw;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 3.4, 8), poleMat);
+    const pole = new THREE.Mesh(poleGeo, poleMat);
     pole.position.y = 1.7;
-    pole.castShadow = true;
+    if (Math.abs(lx) < 36) pole.castShadow = true;
     lamp.add(pole);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.65), poleMat);
+    const arm = new THREE.Mesh(armGeo, poleMat);
     arm.position.set(0, 3.35, 0.3);
     lamp.add(arm);
-    const bulbMat = new THREE.MeshStandardMaterial({
-      color: 0xfef3c7,
-      emissive: 0xfbbf24,
-      emissiveIntensity: 0,
-      roughness: 0.2,
-    });
-    streetLampGlows.push(bulbMat);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 10), bulbMat);
+    const bulb = new THREE.Mesh(bulbGeo, sharedLampBulbMat);
     bulb.position.set(0, 3.24, 0.58);
     lamp.add(bulb);
-
-    const coneMat = new THREE.MeshBasicMaterial({
-      color: 0xfef08a,
-      transparent: true,
-      opacity: 0,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const coneMesh = new THREE.Mesh(coneGeo, coneMat);
-    coneMesh.position.set(0, 1.62, 0.58);
-    coneMesh.visible = false;
-    lamp.add(coneMesh);
 
     const poolMat = new THREE.MeshBasicMaterial({
       map: lampPoolTex,
@@ -1688,13 +1733,12 @@ export function buildGardenAndStreetWorld(
 
     const dirSign = yaw === 0 ? 1 : -1;
     streetLampPools.push({
-      coneMat,
-      coneMesh,
       poolMat,
       poolMesh,
       bulbX: lx,
       bulbZ: lz + dirSign * 0.62,
     });
+    streetLampRoots.push({ group: lamp, x: lx, z: lz });
     root.add(lamp);
   });
 
@@ -2086,29 +2130,29 @@ export function buildGardenAndStreetWorld(
     createStreetPedestrianRig(7, 'girl', 0x14b8a6, 0xf472b6, 0x3f2414, 0xffffff, false, 10.65, -1, 1.38, -46, 2.7),
     createStreetPedestrianRig(8, 'boy', 0xf43f5e, 0x334155, 0x4a2a19, 0x38bdf8, true, 17.15, 1, 1.44, 56, 3.9),
     // Lalitpur Heritage Plaza & Market walkers (5)
-    addCityPedestrian(9, 'girl', 0xf97316, 0x7c2d12, 0x311d11, 0xfde047, true, -134, 52.2, -148, -104, 50.8, 53.5, 1, 1.35, 0.5, 'x'),
-    addCityPedestrian(10, 'boy', 0x0284c7, 0x1e293b, 0x452818, 0xf8fafc, false, -116, 42.8, -148, -104, 41.5, 44.0, -1, 1.4, 2.1, 'x'),
-    addCityPedestrian(11, 'girl', 0xec4899, 0xfde047, 0x3b2113, 0xef4444, true, -141.6, 56.0, -142.8, -140.4, 54.0, 68.0, 1, 1.32, 1.4, 'z'),
-    addCityPedestrian(12, 'boy', 0x16a34a, 0x334155, 0x29180d, 0xfbbf24, false, -112.4, 66.0, -113.5, -111.3, 56.0, 70.0, -1, 1.38, 3.7, 'z'),
-    addCityPedestrian(13, 'girl', 0x8b5cf6, 0xf472b6, 0x4a2a19, 0xffffff, false, -150.5, 62.0, -152.0, -149.2, 52.0, 74.0, 1, 1.42, 4.9, 'z'),
+    addCityPedestrian(9, 'girl', 0xf97316, 0x7c2d12, 0x311d11, 0xfde047, true, -134, 77.75, -142, -106, 77.6, 77.9, 1, 1.35, 0.5, 'x'),
+    addCityPedestrian(10, 'boy', 0x0284c7, 0x1e293b, 0x452818, 0xf8fafc, false, -116, 41.6, -124, -108, 41.2, 42.0, -1, 1.4, 2.1, 'x'),
+    addCityPedestrian(11, 'girl', 0xec4899, 0xfde047, 0x3b2113, 0xef4444, true, -120, 77.9, -140, -110, 77.7, 78.1, 1, 1.32, 1.4, 'x'),
+    addCityPedestrian(12, 'boy', 0x16a34a, 0x334155, 0x29180d, 0xfbbf24, false, -112.4, 66.5, -112.9, -111.9, 63.0, 70.5, -1, 1.38, 3.7, 'z'),
+    addCityPedestrian(13, 'girl', 0x8b5cf6, 0xf472b6, 0x4a2a19, 0xffffff, false, -155.0, 64.0, -155.5, -154.5, 58.0, 72.0, 1, 1.42, 4.9, 'z'),
     // Pokhara Lakeside Promenade & Hotel Strip walkers (5)
-    addCityPedestrian(14, 'girl', 0xec4899, 0x0f766e, 0x3b2113, 0xffffff, true, -162, 18.4, -174, -148, 17.6, 19.0, 1, 1.42, 1.2, 'x'),
-    addCityPedestrian(15, 'boy', 0x10b981, 0x334155, 0x29180d, 0xf97316, false, -152, 18.8, -175, -149, 17.8, 19.2, -1, 1.32, 3.4, 'x'),
-    addCityPedestrian(16, 'girl', 0x38bdf8, 0x1e3a8a, 0x311d11, 0xfde047, true, -140.2, 26.0, -141.2, -139.2, 22.0, 42.0, 1, 1.36, 0.9, 'z'),
-    addCityPedestrian(17, 'boy', 0xf59e0b, 0x1e293b, 0x452818, 0xef4444, false, -156, -11.5, -168, -144, -12.6, -10.4, 1, 1.4, 2.8, 'x'),
-    addCityPedestrian(18, 'girl', 0xf43f5e, 0xfde047, 0x4a2a19, 0x38bdf8, true, -148, -17.5, -167, -144, -18.8, -16.2, -1, 1.38, 4.4, 'x'),
+    addCityPedestrian(14, 'girl', 0xec4899, 0x0f766e, 0x3b2113, 0xffffff, true, -158, 18.1, -166, -146, 17.8, 18.4, 1, 1.42, 1.2, 'x'),
+    addCityPedestrian(15, 'boy', 0x10b981, 0x334155, 0x29180d, 0xf97316, false, -152, 18.9, -165, -148, 18.6, 19.2, -1, 1.32, 3.4, 'x'),
+    addCityPedestrian(16, 'girl', 0x38bdf8, 0x1e3a8a, 0x311d11, 0xfde047, true, -133.0, 28.0, -133.5, -132.5, 22.0, 36.0, 1, 1.36, 0.9, 'z'),
+    addCityPedestrian(17, 'boy', 0xf59e0b, 0x1e293b, 0x452818, 0xef4444, false, -156, -12.1, -164, -142, -12.6, -11.6, 1, 1.4, 2.8, 'x'),
+    addCityPedestrian(18, 'girl', 0xf43f5e, 0xfde047, 0x4a2a19, 0x38bdf8, true, -148, -17.0, -164, -142, -17.5, -16.5, -1, 1.38, 4.4, 'x'),
     // Surya Nagar City walkers (5)
-    addCityPedestrian(19, 'girl', 0x6366f1, 0xf472b6, 0x4a2a19, 0xef4444, true, 88, 51.4, 78, 106, 50.2, 52.6, 1, 1.45, 2.6, 'x'),
-    addCityPedestrian(20, 'boy', 0x0ea5e9, 0x0f172a, 0x311d11, 0xffffff, false, 96, 77.6, 82, 103, 76.9, 78.2, -1, 1.38, 1.1, 'x'),
-    addCityPedestrian(21, 'girl', 0x14b8a6, 0xfbbf24, 0x3b2113, 0xf43f5e, true, 74.8, 62.0, 73.6, 76.0, 58.5, 71.5, 1, 1.34, 3.8, 'z'),
-    addCityPedestrian(22, 'boy', 0xf97316, 0x1d4ed8, 0x29180d, 0xf8fafc, false, 108.2, 68.0, 107.0, 109.2, 58.5, 71.5, -1, 1.42, 0.7, 'z'),
-    addCityPedestrian(23, 'girl', 0xc084fc, 0x334155, 0x452818, 0xfde047, false, 82, 49.2, 68, 116, 48.2, 50.2, 1, 1.36, 5.1, 'x'),
+    addCityPedestrian(19, 'girl', 0x6366f1, 0xf472b6, 0x4a2a19, 0xef4444, true, 88, 78.3, 80, 98, 78.0, 78.6, 1, 1.45, 2.6, 'x'),
+    addCityPedestrian(20, 'boy', 0x0ea5e9, 0x0f172a, 0x311d11, 0xffffff, false, 96, 78.2, 82, 108, 77.9, 78.5, -1, 1.38, 1.1, 'x'),
+    addCityPedestrian(21, 'girl', 0x14b8a6, 0xfbbf24, 0x3b2113, 0xf43f5e, true, 102, 78.1, 94, 114, 77.8, 78.4, 1, 1.34, 3.8, 'x'),
+    addCityPedestrian(22, 'boy', 0xf97316, 0x1d4ed8, 0x29180d, 0xf8fafc, false, 114.0, 46.0, 113.5, 114.5, 42.0, 50.0, -1, 1.42, 0.7, 'z'),
+    addCityPedestrian(23, 'girl', 0xc084fc, 0x334155, 0x452818, 0xfde047, false, 82, 48.6, 66, 98, 48.2, 49.0, 1, 1.36, 5.1, 'x'),
     // Birat Metro Downtown walkers (5)
-    addCityPedestrian(24, 'boy', 0xeab308, 0x0f172a, 0x3f2414, 0x38bdf8, true, 284.8, 18.0, 283.8, 285.6, 8.0, 54.0, 1, 1.46, 1.9, 'z'),
-    addCityPedestrian(25, 'girl', 0xfb7185, 0x38bdf8, 0x4a2a19, 0xffffff, true, 284.8, 44.0, 283.8, 285.6, 12.0, 48.0, -1, 1.39, 3.2, 'z'),
-    addCityPedestrian(26, 'boy', 0x22c55e, 0x1e293b, 0x29180d, 0xf97316, false, 255.2, 24.0, 254.0, 256.4, 6.0, 46.0, 1, 1.41, 0.4, 'z'),
-    addCityPedestrian(27, 'girl', 0x0ea5e9, 0xfde047, 0x3b2113, 0xef4444, true, 260, -10.5, 250, 270, -11.8, -9.2, 1, 1.37, 2.5, 'x'),
-    addCityPedestrian(28, 'boy', 0xf43f5e, 0x475569, 0x311d11, 0xfacc15, false, 264, 47.0, 250, 270, 45.8, 48.2, -1, 1.44, 4.6, 'x'),
+    addCityPedestrian(24, 'boy', 0xeab308, 0x0f172a, 0x3f2414, 0x38bdf8, true, 286.4, 18.0, 286.0, 286.8, 12.0, 52.0, 1, 1.46, 1.9, 'z'),
+    addCityPedestrian(25, 'girl', 0xfb7185, 0x38bdf8, 0x4a2a19, 0xffffff, true, 287.6, 44.0, 287.2, 288.0, 16.0, 48.0, -1, 1.39, 3.2, 'z'),
+    addCityPedestrian(26, 'boy', 0x22c55e, 0x1e293b, 0x29180d, 0xf97316, false, 268.7, 0.0, 268.2, 269.2, -10.0, 9.0, 1, 1.41, 0.4, 'z'),
+    addCityPedestrian(27, 'girl', 0x0ea5e9, 0xfde047, 0x3b2113, 0xef4444, true, 258, -18.8, 248, 266, -19.2, -18.4, 1, 1.37, 2.5, 'x'),
+    addCityPedestrian(28, 'boy', 0xf43f5e, 0x475569, 0x311d11, 0xfacc15, false, 260, 51.4, 252, 270, 51.0, 51.8, -1, 1.44, 4.6, 'x'),
     // Jholunge Suspension Bridge scenic walkers crossing over Khola river
     addCityPedestrian(29, 'girl', 0xec4899, 0x0f766e, 0x3b2113, 0xfacc15, true, 37.5, 22.42, 34.0, 50.8, 22.24, 22.76, 1, 1.25, 0.6, 'x'),
     addCityPedestrian(30, 'boy', 0x0284c7, 0x334155, 0x29180d, 0xf8fafc, false, 47.0, 22.58, 34.0, 50.8, 22.24, 22.76, -1, 1.18, 2.9, 'x'),
@@ -2767,6 +2811,7 @@ export function buildGardenAndStreetWorld(
     policeStation,
     streetLampGlows,
     streetLampPools,
+    streetLampRoots,
     streetLampLights,
     fxPool,
     blastPool,
@@ -2784,13 +2829,17 @@ export function buildGardenAndStreetWorld(
       policeStation.dispose();
       detailedPolice.dispose();
       lampPoolTex.dispose();
-      coneGeo.dispose();
+      dashGeo.dispose();
+      zebraGeo.dispose();
+      stripeMat.dispose();
+      poleGeo.dispose();
+      armGeo.dispose();
+      bulbGeo.dispose();
       poolGeo.dispose();
       poleMat.dispose();
       farSidewalkMat.dispose();
       streetLampGlows.forEach((m) => m.dispose());
       streetLampPools.forEach((p) => {
-        p.coneMat.dispose();
         p.poolMat.dispose();
       });
     },
@@ -2799,7 +2848,7 @@ export function buildGardenAndStreetWorld(
 
 export function triggerPoliceChase(rig: OutdoorWorldRig, targetX: number, targetZ: number) {
   if (rig.police.caughtCooldown > 0.5) return;
-  rig.police.wantedTimer = 26.0;
+  rig.police.wantedTimer = 30.0;
   rig.police.targetX = targetX;
   rig.police.targetZ = targetZ;
 }
@@ -2872,6 +2921,8 @@ export interface OutdoorUpdateContext {
     camZ: number;
     maxViewDist: number;
     enclosedIndoor: boolean;
+    isMobile?: boolean;
+    lowQuality?: boolean;
   };
 }
 
@@ -2887,13 +2938,37 @@ export function updateOutdoorWorld(
   isNightOrDusk: boolean,
   context?: OutdoorUpdateContext
 ) {
-  const streetBound = 240;
+  const streetBound = 186;
   const loopLen = streetBound * 2;
   const pedBound = 165;
   const umeshCar = context?.umeshCar;
   const vf = context?.viewFilter;
-  const maxVehDist = vf ? vf.maxViewDist : 420;
-  const maxPedDist = vf ? Math.min(135, vf.maxViewDist * 0.72) : 260;
+  const isMobile = Boolean(vf?.isMobile);
+  const lowQuality = Boolean(vf?.lowQuality);
+  const maxVehDist = vf
+    ? lowQuality
+      ? Math.min(vf.maxViewDist, 72)
+      : isMobile
+        ? Math.min(vf.maxViewDist, 102)
+        : vf.maxViewDist
+    : 420;
+  const maxPedDist = vf
+    ? lowQuality
+      ? Math.min(40, vf.maxViewDist * 0.52)
+      : isMobile
+        ? Math.min(54, vf.maxViewDist * 0.62)
+        : Math.min(135, vf.maxViewDist * 0.72)
+    : 260;
+  const maxLampDist = vf ? (lowQuality ? 56 : isMobile ? 78 : 138) : 420;
+  const maxLampPoolDist = lowQuality ? 30 : isMobile ? 42 : 68;
+  const maxButterflyDist = lowQuality ? 12 : isMobile ? 18 : 34;
+  const farVehDetailDistSq = (lowQuality ? 24 : isMobile ? 36 : 62) ** 2;
+  const isNearVehDetail = (x: number, z: number): boolean => {
+    if (!vf) return true;
+    const dx = x - vf.camX;
+    const dz = z - vf.camZ;
+    return dx * dx + dz * dz <= farVehDetailDistSq;
+  };
   const isPosInView = (x: number, y: number, z: number, radius: number, maxDist: number): boolean => {
     if (!vf) return true;
     if (vf.enclosedIndoor) return false;
@@ -3319,23 +3394,36 @@ export function updateOutdoorWorld(
         v.group.position.set(v.x, floorY, v.z);
         v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
 
+        const highVehDetail = isNearVehDetail(v.x, v.z);
         if (v.carRig) {
-          animateCarWheels(v.carRig, v.speed, delta, isNightOrDusk);
-          if (v.occupantHeads) {
-            for (let h = 0; h < v.occupantHeads.length; h++) {
-              v.occupantHeads[h].rotation.y = Math.sin(elapsed * 1.3 + i * 1.7 + h * 2.1) * 0.1;
+          if (highVehDetail) {
+            animateCarWheels(v.carRig, v.speed, delta, isNightOrDusk);
+            if (v.occupantHeads) {
+              for (let h = 0; h < v.occupantHeads.length; h++) {
+                v.occupantHeads[h].rotation.y = Math.sin(elapsed * 1.3 + i * 1.7 + h * 2.1) * 0.1;
+              }
+            }
+          } else {
+            const beam = isNightOrDusk ? 2.25 : 0;
+            for (let hm = 0; hm < v.carRig.headlightMats.length; hm++) {
+              v.carRig.headlightMats[hm].emissiveIntensity = beam;
+            }
+            if (v.carRig.taillightMat) {
+              v.carRig.taillightMat.emissiveIntensity = isNightOrDusk ? 1.3 : 0;
             }
           }
         } else {
-          for (let w = 0; w < v.wheels.length; w++) {
-            v.wheels[w].rotation.x += v.speed * delta * 3.8;
+          if (highVehDetail) {
+            for (let w = 0; w < v.wheels.length; w++) {
+              v.wheels[w].rotation.x += v.speed * delta * 3.8;
+            }
+            if (v.riderHead) {
+              v.riderHead.rotation.y = Math.sin(elapsed * 1.4 + i) * 0.08;
+            }
           }
           v.headlightMat.emissiveIntensity = isNightOrDusk ? 2.3 : 0;
           if (v.taillightMat) v.taillightMat.emissiveIntensity = isNightOrDusk ? 1.35 : 0;
           if (v.blinkerMat) v.blinkerMat.emissiveIntensity = isNightOrDusk ? 0.9 : 0;
-          if (v.riderHead) {
-            v.riderHead.rotation.y = Math.sin(elapsed * 1.4 + i) * 0.08;
-          }
         }
       }
 
@@ -3508,23 +3596,36 @@ export function updateOutdoorWorld(
       v.group.position.set(v.x, getNepalSurfaceFloorY(v.x, v.z), v.z);
       v.group.rotation.set(v.crashPitch, v.yaw, v.crashRoll);
 
+      const highVehDetail = isNearVehDetail(v.x, v.z);
       if (v.carRig) {
-        animateCarWheels(v.carRig, v.speed, delta, isNightOrDusk);
-        if (v.occupantHeads) {
-          for (let h = 0; h < v.occupantHeads.length; h++) {
-            v.occupantHeads[h].rotation.y = Math.sin(elapsed * 1.3 + i * 1.7 + h * 2.1) * 0.1;
+        if (highVehDetail) {
+          animateCarWheels(v.carRig, v.speed, delta, isNightOrDusk);
+          if (v.occupantHeads) {
+            for (let h = 0; h < v.occupantHeads.length; h++) {
+              v.occupantHeads[h].rotation.y = Math.sin(elapsed * 1.3 + i * 1.7 + h * 2.1) * 0.1;
+            }
+          }
+        } else {
+          const beam = isNightOrDusk ? 2.25 : 0;
+          for (let hm = 0; hm < v.carRig.headlightMats.length; hm++) {
+            v.carRig.headlightMats[hm].emissiveIntensity = beam;
+          }
+          if (v.carRig.taillightMat) {
+            v.carRig.taillightMat.emissiveIntensity = isNightOrDusk ? 1.3 : 0;
           }
         }
       } else {
-        for (let w = 0; w < v.wheels.length; w++) {
-          v.wheels[w].rotation.x += v.speed * delta * 3.8;
+        if (highVehDetail) {
+          for (let w = 0; w < v.wheels.length; w++) {
+            v.wheels[w].rotation.x += v.speed * delta * 3.8;
+          }
+          if (v.riderHead) {
+            v.riderHead.rotation.y = Math.sin(elapsed * 1.4 + i) * 0.08;
+          }
         }
         v.headlightMat.emissiveIntensity = isNightOrDusk ? 2.3 : 0;
         if (v.taillightMat) v.taillightMat.emissiveIntensity = isNightOrDusk ? 1.35 : 0;
         if (v.blinkerMat) v.blinkerMat.emissiveIntensity = isNightOrDusk ? 0.9 : 0;
-        if (v.riderHead) {
-          v.riderHead.rotation.y = Math.sin(elapsed * 1.4 + i) * 0.08;
-        }
       }
     }
 
@@ -3561,6 +3662,28 @@ export function updateOutdoorWorld(
   for (let i = 0; i < rig.pedestrians.length; i++) {
     const p = rig.pedestrians[i];
     if (p.hitCooldown > 0) p.hitCooldown = Math.max(0, p.hitCooldown - delta);
+    const pedInView = isPosInView(p.x, 0.9, p.z, 1.8, maxPedDist);
+    if (!pedInView && p.fallTimer <= 0) {
+      p.root.visible = false;
+      const pMinX = p.patrolBounds ? p.patrolBounds.minX : -pedBound;
+      const pMaxX = p.patrolBounds ? p.patrolBounds.maxX : pedBound;
+      const pMinZ = p.patrolBounds ? p.patrolBounds.minZ : 10.22;
+      const pMaxZ = p.patrolBounds ? p.patrolBounds.maxZ : 17.46;
+      if (p.patrolBounds?.axis === 'z') {
+        p.z += p.dir * p.speed * delta;
+        if (p.dir === 1 && p.z >= pMaxZ) { p.z = pMaxZ; p.dir = -1; }
+        else if (p.dir === -1 && p.z <= pMinZ) { p.z = pMinZ; p.dir = 1; }
+      } else if (p.patrolBounds) {
+        p.x += p.dir * p.speed * delta;
+        if (p.dir === 1 && p.x >= pMaxX) { p.x = pMaxX; p.dir = -1; }
+        else if (p.dir === -1 && p.x <= pMinX) { p.x = pMinX; p.dir = 1; }
+      } else if (!p.crosswalk) {
+        p.x += p.dir * p.speed * delta;
+        if (p.dir === 1 && p.x > pedBound) p.x = -pedBound;
+        if (p.dir === -1 && p.x < -pedBound) p.x = pedBound;
+      }
+      continue;
+    }
 
     // Check collisions when standing
     if (p.fallTimer <= 0 && p.hitCooldown <= 0) {
@@ -3859,7 +3982,7 @@ export function updateOutdoorWorld(
   // 3. Animate Realistic Garden Butterflies (figure-8 flower gliding + wing-beat kinematics)
   for (let i = 0; i < rig.butterflies.length; i++) {
     const b = rig.butterflies[i];
-    const bVis = isPosInView(b.centerX, b.baseY, b.centerZ, b.radius + 1.2, 34);
+    const bVis = isPosInView(b.centerX, b.baseY, b.centerZ, b.radius + 1.2, maxButterflyDist);
     b.root.visible = bVis;
     if (!bVis) continue;
 
@@ -3884,7 +4007,14 @@ export function updateOutdoorWorld(
   // 3b. Animate Detailed 3D Birds (Soaring Valley Flocks + Hopping Courtyard Birds)
   const birdPlayerX = context?.playerPos?.x ?? 999;
   const birdPlayerZ = context?.playerPos?.z ?? 999;
-  const maxBirdSkyDist = vf ? Math.min(220, vf.maxViewDist * 0.95) : 320;
+  const maxBirdSkyDist = vf
+    ? lowQuality
+      ? 105
+      : isMobile
+        ? 145
+        : Math.min(220, vf.maxViewDist * 0.95)
+    : 320;
+  const maxBirdGroundDist = lowQuality ? 32 : isMobile ? 46 : 68;
   for (let i = 0; i < rig.birds.length; i++) {
     const bd = rig.birds[i];
     if (bd.mode === 'sky') {
@@ -3942,7 +4072,7 @@ export function updateOutdoorWorld(
       applyBirdWingPose(bd, bd.wingFold, innerBeat, outerWhip, rowSweep);
       bd.tailPivot.rotation.x = (wantsClimbFlap ? 0.06 : 0.15) + Math.sin(elapsed * 2.2 + i) * 0.04;
     } else {
-      const bdVis = isPosInView(bd.groundHomeX, 1.0, bd.groundHomeZ, 4.0, 68);
+      const bdVis = isPosInView(bd.groundHomeX, 1.0, bd.groundHomeZ, 4.0, maxBirdGroundDist);
       bd.root.visible = bdVis;
       if (!bdVis) {
         if (bd.fleeTimer > 0) bd.fleeTimer = Math.max(0, bd.fleeTimer - delta);
@@ -4064,7 +4194,7 @@ export function updateOutdoorWorld(
 
   if (pol.wantedTimer > 0) {
     const distToPlayer = Math.hypot(pX - pol.x, pZ - pol.z);
-    const farOrFlying = pY > 5.5 || distToPlayer > 72;
+    const farOrFlying = pY > 5.5 || distToPlayer > 220;
     pol.wantedTimer = Math.max(0, pol.wantedTimer - delta * (farOrFlying ? 2.0 : 1.0));
 
     // Strobe Red/Blue Police Lightbar & Grille Wig-Wag LEDs alternating rapidly
@@ -4111,7 +4241,7 @@ export function updateOutdoorWorld(
 
     if (wpDist > 1.2) {
       pol.yaw += THREE.MathUtils.clamp(diffYaw, -delta * 3.4, delta * 3.4);
-      const maxChaseSpd = wpDist > 10 ? 13.2 : wpDist > 4 ? 9.5 : 5.4;
+      const maxChaseSpd = wpDist > 12 ? 14.5 : wpDist > 4 ? 9.5 : 5.4;
       pol.speed = THREE.MathUtils.damp(pol.speed, maxChaseSpd, 4.0, delta);
     } else {
       pol.speed = THREE.MathUtils.damp(pol.speed, 0, 6.0, delta);
@@ -4205,7 +4335,7 @@ export function updateOutdoorWorld(
     animateCarWheels(pol.carRig, pol.speed, delta, isNightOrDusk || pol.wantedTimer > 0);
   }
 
-  // 4. Streetlamp dusk/night glow, warm asphalt light pools & 2 pooled dynamic PointLights
+  // 4. Streetlamp frustum/distance culling + dusk/night glow, warm asphalt light pools & 2 pooled dynamic PointLights
   const showLamps = isNightOrDusk && !(vf?.enclosedIndoor ?? false);
   const bulbEmissive = isNightOrDusk ? 2.5 : 0;
   for (let i = 0; i < rig.streetLampGlows.length; i++) {
@@ -4218,23 +4348,28 @@ export function updateOutdoorWorld(
   let nearestD1 = Infinity;
   let nearestD2 = Infinity;
   for (let i = 0; i < rig.streetLampPools.length; i++) {
+    const lampRoot = rig.streetLampRoots[i];
+    const lampVis = !lampRoot || isPosInView(lampRoot.x, 1.8, lampRoot.z, 2.2, maxLampDist);
+    if (lampRoot) lampRoot.group.visible = lampVis;
     const item = rig.streetLampPools[i];
-    const d = showLamps ? Math.hypot(item.bulbX - px, item.bulbZ - pz) : Infinity;
-    const poolVis = showLamps && d < 68;
-    item.coneMesh.visible = poolVis;
+    if (!showLamps || !lampVis) {
+      item.poolMesh.visible = false;
+      continue;
+    }
+    const d = Math.hypot(item.bulbX - px, item.bulbZ - pz);
+    const poolVis = d < maxLampPoolDist;
     item.poolMesh.visible = poolVis;
-    item.coneMat.opacity = isNightOrDusk ? 0.18 : 0;
-    item.poolMat.opacity = isNightOrDusk ? 0.48 : 0;
-    if (showLamps) {
-      if (d < nearestD1) {
-        nearestD2 = nearestD1;
-        nearestIdx2 = nearestIdx1;
-        nearestD1 = d;
-        nearestIdx1 = i;
-      } else if (d < nearestD2) {
-        nearestD2 = d;
-        nearestIdx2 = i;
-      }
+    if (poolVis) {
+      item.poolMat.opacity = 0.48;
+    }
+    if (d < nearestD1) {
+      nearestD2 = nearestD1;
+      nearestIdx2 = nearestIdx1;
+      nearestD1 = d;
+      nearestIdx1 = i;
+    } else if (d < nearestD2) {
+      nearestD2 = d;
+      nearestIdx2 = i;
     }
   }
   const nearestIndices = [nearestIdx1, nearestIdx2];

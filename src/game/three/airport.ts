@@ -8,7 +8,6 @@ export interface PlaneRig {
   landingGear: THREE.Group[];
   afterburnerMats: THREE.MeshStandardMaterial[];
   strobeMat: THREE.MeshStandardMaterial;
-  landingBeamMesh: THREE.Mesh;
   x: number;
   y: number;
   z: number;
@@ -28,7 +27,6 @@ export interface HelicopterRig {
   mainRotorPivot: THREE.Group;
   tailRotorPivot: THREE.Group;
   beaconMat: THREE.MeshStandardMaterial;
-  searchlightCone: THREE.Mesh;
   x: number;
   y: number;
   z: number;
@@ -132,7 +130,7 @@ function createRunwayTexture(): THREE.CanvasTexture {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
@@ -312,9 +310,9 @@ export function createAirportComplex(
   apron.receiveShadow = true;
   staticGroup.add(apron);
 
-  // Road connector drop-off curb linking roadEast (z=13.8) directly to Terminal Entrance
-  const terminalCurb = new THREE.Mesh(new THREE.BoxGeometry(24, 0.05, 4.4), concreteMat);
-  terminalCurb.position.set(136, 0.025, 9.2);
+  // Road connector drop-off curb linking airport_terminal_drive cleanly to Terminal Entrance
+  const terminalCurb = new THREE.Mesh(new THREE.BoxGeometry(22, 0.036, 2.8), concreteMat);
+  terminalCurb.position.set(136, 0.018, 7.8);
   terminalCurb.receiveShadow = true;
   staticGroup.add(terminalCurb);
 
@@ -381,10 +379,10 @@ export function createAirportComplex(
   });
 
   // =========================================================================
-  // 2. MODERN GLASS AIRPORT TERMINAL BUILDING (x: 136, z: 3.8)
+  // 2. MODERN GLASS AIRPORT TERMINAL BUILDING (x: 136, z: 3.2)
   // =========================================================================
   const term = new THREE.Group();
-  term.position.set(136, 0, 3.8);
+  term.position.set(136, 0, 3.2);
 
   const termPlinth = new THREE.Mesh(new THREE.BoxGeometry(19.2, 0.24, 7.6), concreteMat);
   termPlinth.position.y = 0.12;
@@ -468,7 +466,7 @@ export function createAirportComplex(
   term.add(canopy);
 
   staticGroup.add(term);
-  obstacles.push({ minX: 126.2, maxX: 145.8, minZ: -0.4, maxZ: 7.7 });
+  obstacles.push({ minX: 126.2, maxX: 145.8, minZ: -1.0, maxZ: 7.1 });
 
   // =========================================================================
   // 3. AIR TRAFFIC CONTROL (ATC) TOWER WITH ROTATING RADAR (x: 151.5, z: 4.5)
@@ -627,16 +625,6 @@ export function createAirportComplex(
       color: 0xfef9c3,
       emissive: 0xfffbeb,
       emissiveIntensity: 0,
-    })
-  );
-  const floodConeMat = track(
-    new THREE.MeshBasicMaterial({
-      color: 0xfef3c7,
-      transparent: true,
-      opacity: 0.14,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
     })
   );
   const floodPoolMat = track(
@@ -885,8 +873,8 @@ export function createAirportComplex(
     staticGroup.add(railGrp);
     obstacles.push({ minX: x1 - 0.14, maxX: x2 + 0.14, minZ: zPos - 0.14, maxZ: zPos + 0.14 });
   };
-  addCurbGuardRail(125.2, 133.2, 10.6);
-  addCurbGuardRail(138.8, 146.8, 10.6);
+  addCurbGuardRail(125.2, 133.2, 8.85);
+  addCurbGuardRail(138.8, 146.8, 8.85);
 
   // 4 Apron & Runway Floodlight Towers (lights turn OFF in day, illuminate apron brightly at night)
   const floodNightGroup = new THREE.Group();
@@ -900,7 +888,6 @@ export function createAirportComplex(
     [222.0, 37.6, Math.PI],
   ];
   const floodMastGeo = track(new THREE.CylinderGeometry(0.11, 0.18, 8.8, 8));
-  const floodConeGeo = track(new THREE.ConeGeometry(4.4, 9.2, 14, 1, true));
   const floodPoolGeo = track(new THREE.CircleGeometry(5.2, 18));
   floodSpecs.forEach(([fx, fz, fyaw]) => {
     const tower = new THREE.Group();
@@ -928,15 +915,9 @@ export function createAirportComplex(
     staticGroup.add(tower);
     obstacles.push({ minX: fx - 0.35, maxX: fx + 0.35, minZ: fz - 0.35, maxZ: fz + 0.35 });
 
-    // Night-only light cone & ground light pool facing onto apron/runway
+    // Night-only ground light pool on apron/runway (no cartoonish floating air cones)
     const fwdX = Math.sin(fyaw);
     const fwdZ = Math.cos(fyaw);
-    const cone = new THREE.Mesh(floodConeGeo, floodConeMat);
-    cone.position.set(fx + fwdX * 2.2, 4.4, fz + fwdZ * 2.2);
-    cone.rotation.y = fyaw;
-    cone.rotation.x = -0.35;
-    floodNightGroup.add(cone);
-
     const pool = new THREE.Mesh(floodPoolGeo, floodPoolMat);
     pool.rotation.x = -Math.PI / 2;
     pool.position.set(fx + fwdX * 4.4, 0.055, fz + fwdZ * 4.4);
@@ -1644,24 +1625,6 @@ export function createAirportComplex(
   bellyBeacon.position.set(0, 0.65, 0.4);
   bodyGroup.add(bellyBeacon);
 
-  const landingBeamMesh = new THREE.Mesh(
-    new THREE.ConeGeometry(1.15, 7.5, 14, 1, true),
-    track(
-      new THREE.MeshBasicMaterial({
-        color: 0xfef9c3,
-        transparent: true,
-        opacity: 0.18,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
-    )
-  );
-  landingBeamMesh.rotation.x = Math.PI / 2;
-  landingBeamMesh.position.set(0, 0.65, 7.8);
-  landingBeamMesh.visible = false;
-  bodyGroup.add(landingBeamMesh);
-
   // Position Jet neatly at Airport Apron / Runway Threshold facing East (+X) down Runway 02/20
   const homeX = 136;
   const homeZ = 29.0;
@@ -1677,7 +1640,6 @@ export function createAirportComplex(
     landingGear,
     afterburnerMats,
     strobeMat,
-    landingBeamMesh,
     x: homeX,
     y: 0,
     z: homeZ,
@@ -2160,24 +2122,6 @@ export function createAirportComplex(
   }
   heliBody.add(tailRotorPivot);
 
-  const heliSearchCone = new THREE.Mesh(
-    new THREE.ConeGeometry(1.35, 6.5, 14, 1, true),
-    track(
-      new THREE.MeshBasicMaterial({
-        color: 0xfef9c3,
-        transparent: true,
-        opacity: 0.16,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
-    )
-  );
-  heliSearchCone.rotation.x = 0.55;
-  heliSearchCone.position.set(0, -1.8, 3.1);
-  heliSearchCone.visible = false;
-  heliBody.add(heliSearchCone);
-
   heliRoot.position.set(heliHomeX, 0.08, heliHomeZ);
   heliRoot.rotation.y = heliHomeYaw;
   group.add(heliRoot);
@@ -2188,7 +2132,6 @@ export function createAirportComplex(
     mainRotorPivot,
     tailRotorPivot,
     beaconMat: heliBeaconMat,
-    searchlightCone: heliSearchCone,
     x: heliHomeX,
     y: 0.08,
     z: heliHomeZ,
@@ -2265,7 +2208,6 @@ export function createAirportComplex(
 
       strobeMat.emissiveIntensity =
         isNightOrDusk || planeDriven ? ((elapsed * 1.6) % 1 < 0.14 ? 3.2 : 0.35) : 0;
-      landingBeamMesh.visible = isNightOrDusk && plane.y < 14;
     }
 
     if (heliRoot.visible || heliDriven) {
@@ -2282,7 +2224,6 @@ export function createAirportComplex(
       tailRotorPivot.rotation.x += delta * (helicopter.rotorRpm * 34);
       heliBeaconMat.emissiveIntensity =
         isNightOrDusk || heliDriven ? ((elapsed * 2.2) % 1 < 0.2 ? 3.2 : 0.35) : 0;
-      heliSearchCone.visible = isNightOrDusk && helicopter.y < 18;
     }
   };
 

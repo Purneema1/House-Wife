@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, RotateCcw, Settings } from 'lucide-react';
+import { Download, Images, RotateCcw, Settings } from 'lucide-react';
 import titleSceneLandscapeImg from '../assets/images/title_scene_landscape.webp';
 import titleScenePortraitImg from '../assets/images/title_scene_portrait.webp';
 import { HOUSE_LEVELS } from '../game/catalog';
@@ -14,6 +14,7 @@ interface TitleScreenProps {
   onEnterFullscreen?: () => void;
   onPlay: () => void;
   onNewGame: () => void;
+  onOpenAlbum: () => void;
   onOpenSettings: () => void;
 }
 
@@ -24,6 +25,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onEnterFullscreen,
   onPlay,
   onNewGame,
+  onOpenAlbum,
   onOpenSettings,
 }) => {
   const [isPortraitView, setIsPortraitView] = useState(() =>
@@ -285,6 +287,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              sound.unlockAudio();
+              sound.playTap();
+              onOpenAlbum();
+            }}
+            className="title-btn-enter-3 w-full h-10 rounded-xl bg-white/90 hover:bg-white border-2 border-amber-900/80 shadow-[0_3px_0_rgba(120,53,15,0.85),0_6px_14px_rgba(15,23,42,0.3)] px-4 flex items-center justify-center gap-2 text-amber-950 font-display font-bold text-xs tracking-wide active:translate-y-0.5 transition whitespace-nowrap"
+          >
+            <Images className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>FAMILY PHOTO ALBUM</span>
+          </button>
 
           {isInstallable && !isInstalled && (
             <button

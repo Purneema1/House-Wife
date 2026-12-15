@@ -85,6 +85,7 @@ class SoundEngine {
   public enabled = true;
   public musicEnabled = true;
   public volume = 0.9;
+  public musicVolume = 0.8;
 
   constructor() {
     this.attachAutoUnlock();
@@ -107,7 +108,9 @@ class SoundEngine {
   }
 
   private getCtx(createIfMissing = true, forceEnable = false): AudioContext | null {
-    if ((!this.enabled && !forceEnable) || typeof window === 'undefined') return null;
+    if ((!this.enabled && !this.musicEnabled && !forceEnable) || typeof window === 'undefined') {
+      return null;
+    }
     if (!this.ctx && createIfMissing) {
       const AudioCtx =
         window.AudioContext ||
@@ -488,6 +491,7 @@ class SoundEngine {
     volumeScale = 1,
     speciesHint?: 'dove' | 'swallow' | 'bulbul' | 'eagle' | 'sparrow' | 'koili'
   ) {
+    if (!this.enabled || this.volume <= 0.001) return;
     const ctx = this.getCtx();
     if (!ctx || ctx.state !== 'running') return;
     const base = Math.max(0.15, Math.min(1.15, volumeScale));
@@ -551,8 +555,8 @@ class SoundEngine {
     if (this.musicMasterGain && this.musicFilter) return;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 1850;
-    filter.Q.value = 0.6;
+    filter.frequency.value = 2550;
+    filter.Q.value = 0.55;
 
     const master = ctx.createGain();
     master.gain.value = 0;
@@ -564,22 +568,22 @@ class SoundEngine {
   }
 
   private getTargetMusicGain(): number {
-    if (!this.enabled || !this.musicEnabled) return 0;
+    if (!this.musicEnabled || this.musicVolume <= 0.001) return 0;
     if (typeof document !== 'undefined' && document.hidden) return 0;
-    const base = 0.13 * this.volume;
-    if (this.voiceDucking) return base * 0.14;
-    if (this.isGamePaused || this.isMenuDucked) return base * 0.55;
+    const base = 0.34 * this.musicVolume;
+    if (this.voiceDucking) return base * 0.16;
+    if (this.isGamePaused || this.isMenuDucked) return base * 0.72;
     return base;
   }
 
   private updateMusicGain() {
     if (!this.ctx || !this.musicMasterGain) return;
     const now = this.ctx.currentTime;
-    this.musicMasterGain.gain.setTargetAtTime(this.getTargetMusicGain(), now, 0.18);
+    this.musicMasterGain.gain.setTargetAtTime(this.getTargetMusicGain(), now, 0.12);
   }
 
   private scheduleMusicBeat(ctx: AudioContext, atTime: number, step: number) {
-    if (!this.musicFilter || !this.enabled || !this.musicEnabled) return;
+    if (!this.musicFilter || !this.musicEnabled || this.musicVolume <= 0.001) return;
     if (typeof document !== 'undefined' && document.hidden) return;
 
     // Cozy Raga Bhupali / C Major Pentatonic (C4, D4, E4, G4, A4, C5, D5, E5, G5)
@@ -594,16 +598,16 @@ class SoundEngine {
     const sub = step % 8;
     const chord = chords[bar];
 
-    // 1. Warm acoustic drone/pad chord on beat 0 of each 8-step bar
+    // 1. Warm acoustic drone/pad chord & gentle bass pulse on beat 0 of each 8-step bar
     if (sub === 0) {
       [chord.root, chord.fifth, chord.third * 2].forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         osc.type = idx === 0 ? 'sine' : 'triangle';
         osc.frequency.setValueAtTime(freq, atTime);
         const env = ctx.createGain();
-        const peak = idx === 0 ? 0.14 : 0.065;
+        const peak = idx === 0 ? 0.18 : 0.095;
         env.gain.setValueAtTime(0.0008, atTime);
-        env.gain.linearRampToValueAtTime(peak, atTime + 0.45);
+        env.gain.linearRampToValueAtTime(peak, atTime + 0.35);
         env.gain.setValueAtTime(peak * 0.85, atTime + 2.8);
         env.gain.exponentialRampToValueAtTime(0.0008, atTime + 4.15);
         osc.connect(env);
@@ -613,7 +617,7 @@ class SoundEngine {
       });
     }
 
-    // 2. Gentle plucked Santoor / Kalimba arpeggio pattern
+    // 2. Gentle plucked Santoor / Acoustic Guitar arpeggio pattern
     const melodyPattern: (number | null)[] = [
       523.25, null, 659.25, 587.33, 523.25, null, 392.0, 440.0,
       587.33, null, 783.99, 659.25, 587.33, null, 493.88, 392.0,
@@ -630,11 +634,11 @@ class SoundEngine {
       overtone.type = 'sine';
       overtone.frequency.setValueAtTime(note * 2, atTime);
       const overGain = ctx.createGain();
-      overGain.gain.value = 0.22;
+      overGain.gain.value = 0.24;
 
       const env = ctx.createGain();
       env.gain.setValueAtTime(0.0008, atTime);
-      env.gain.linearRampToValueAtTime(0.11, atTime + 0.018);
+      env.gain.linearRampToValueAtTime(0.15, atTime + 0.018);
       env.gain.exponentialRampToValueAtTime(0.0008, atTime + 0.95);
 
       pluck.connect(env);
@@ -647,7 +651,26 @@ class SoundEngine {
       overtone.stop(atTime + 1.0);
     }
 
-    // 3. Soft Bamboo Bansuri Flute sustained phrase every 16 steps
+    // 3. Soft brushed percussion pulse for gentle life-sim rhythm
+    if (sub % 4 === 2) {
+      const shaker = ctx.createBufferSource();
+      shaker.buffer = this.getPinkNoiseBuffer(ctx);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.frequency.setValueAtTime(2200, atTime);
+      hp.Q.value = 1.4;
+      const sEnv = ctx.createGain();
+      sEnv.gain.setValueAtTime(0.0005, atTime);
+      sEnv.gain.linearRampToValueAtTime(0.032, atTime + 0.012);
+      sEnv.gain.exponentialRampToValueAtTime(0.0005, atTime + 0.09);
+      shaker.connect(hp);
+      hp.connect(sEnv);
+      sEnv.connect(this.musicFilter!);
+      shaker.start(atTime);
+      shaker.stop(atTime + 0.11);
+    }
+
+    // 4. Soft Bamboo Bansuri Flute sustained phrase every 16 steps
     if (step % 16 === 4 || step % 16 === 12) {
       const fluteNotes = [659.25, 783.99, 880.0, 587.33];
       const fFreq = fluteNotes[Math.floor(step / 8) % fluteNotes.length];
@@ -666,8 +689,8 @@ class SoundEngine {
 
       const fEnv = ctx.createGain();
       fEnv.gain.setValueAtTime(0.0006, atTime);
-      fEnv.gain.linearRampToValueAtTime(0.068, atTime + 0.22);
-      fEnv.gain.setValueAtTime(0.056, atTime + 1.05);
+      fEnv.gain.linearRampToValueAtTime(0.105, atTime + 0.22);
+      fEnv.gain.setValueAtTime(0.088, atTime + 1.05);
       fEnv.gain.exponentialRampToValueAtTime(0.0006, atTime + 1.65);
 
       flute.connect(fEnv);
@@ -680,7 +703,7 @@ class SoundEngine {
   }
 
   public startBackgroundMusic() {
-    if (typeof window === 'undefined' || !this.enabled || !this.musicEnabled) {
+    if (typeof window === 'undefined' || !this.musicEnabled || this.musicVolume <= 0.001) {
       this.updateMusicGain();
       return;
     }
@@ -694,7 +717,7 @@ class SoundEngine {
     this.musicTimerId = window.setInterval(() => {
       if (!this.ctx || this.ctx.state !== 'running') return;
       this.updateMusicGain();
-      if (!this.enabled || !this.musicEnabled) return;
+      if (!this.musicEnabled || this.musicVolume <= 0.001) return;
       const stepSec = 0.52;
       const lookahead = this.ctx.currentTime + 0.45;
       if (this.musicNextNoteAt < this.ctx.currentTime - 0.5) {
@@ -708,11 +731,17 @@ class SoundEngine {
     }, 180);
   }
 
-  public syncMusicSettings(soundEnabled: boolean, musicEnabled: boolean, volume: number) {
+  public syncMusicSettings(
+    soundEnabled: boolean,
+    musicEnabled: boolean,
+    volume: number,
+    musicVolume = this.musicVolume
+  ) {
     this.enabled = soundEnabled;
     this.musicEnabled = musicEnabled;
     this.volume = volume;
-    if (this.ctx && this.ctx.state === 'running' && soundEnabled && musicEnabled) {
+    this.musicVolume = musicVolume;
+    if (this.ctx && this.ctx.state === 'running' && musicEnabled && musicVolume > 0.001) {
       this.startBackgroundMusic();
     }
     this.updateMusicGain();
@@ -722,7 +751,11 @@ class SoundEngine {
     this.isGamePaused = state.isPaused;
     this.updateMusicGain();
 
-    if (!this.enabled || typeof window === 'undefined') {
+    if (this.ctx && this.ctx.state === 'running' && this.musicEnabled && this.musicVolume > 0.001 && this.musicTimerId === null) {
+      this.startBackgroundMusic();
+    }
+
+    if (!this.enabled || this.volume <= 0.001 || typeof window === 'undefined') {
       if (this.ctx && this.ambientReady) {
         const now = this.ctx.currentTime;
         this.rainLowGain?.gain.setTargetAtTime(0, now, 0.05);
@@ -745,9 +778,6 @@ class SoundEngine {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     this.ensureAmbientNodes(ctx);
-    if (this.musicEnabled && this.musicTimerId === null) {
-      this.startBackgroundMusic();
-    }
 
     const now = ctx.currentTime;
     const duckMult = this.voiceDucking ? 0.14 : 1.0;
@@ -966,7 +996,7 @@ class SoundEngine {
         void ctx
           .resume()
           .then(() => {
-            if (this.enabled && this.musicEnabled) {
+            if (this.musicEnabled && this.musicVolume > 0.001) {
               this.startBackgroundMusic();
             }
           })
@@ -985,7 +1015,7 @@ class SoundEngine {
           // ignore
         }
       }
-      if (ctx.state === 'running' && this.enabled && this.musicEnabled) {
+      if (ctx.state === 'running' && this.musicEnabled && this.musicVolume > 0.001) {
         this.startBackgroundMusic();
       }
     }
@@ -1294,6 +1324,7 @@ class SoundEngine {
     volume = 0.14,
     delay = 0
   ) {
+    if (!this.enabled || this.volume <= 0.001) return;
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime + delay;
@@ -1323,6 +1354,7 @@ class SoundEngine {
     volume: number;
     delay?: number;
   }) {
+    if (!this.enabled || this.volume <= 0.001) return;
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime + (opts.delay ?? 0);
@@ -1681,6 +1713,27 @@ class SoundEngine {
     });
   }
 
+  playCameraShutter() {
+    this.playNoise({
+      filterType: 'bandpass',
+      startFreq: 2800,
+      endFreq: 1100,
+      q: 1.8,
+      duration: 0.055,
+      volume: 0.16,
+    });
+    this.playTone(1420, 680, 0.04, 'triangle', 0.08, 0);
+    this.playNoise({
+      filterType: 'highpass',
+      startFreq: 2100,
+      endFreq: 1600,
+      q: 1.2,
+      duration: 0.04,
+      volume: 0.1,
+      delay: 0.065,
+    });
+  }
+
   private triggerHornPulse(
     ctx: AudioContext,
     f1: number,
@@ -1747,6 +1800,7 @@ class SoundEngine {
   }
 
   playCarHorn(pitchMult = 1, duration = 0.24, doubleHonk = false) {
+    if (!this.enabled || this.volume <= 0.001) return;
     const ctx = this.getCtx();
     if (!ctx) return;
     const f1 = 405 * pitchMult;
@@ -1760,6 +1814,7 @@ class SoundEngine {
   }
 
   playBikeHorn(pitchMult = 1) {
+    if (!this.enabled || this.volume <= 0.001) return;
     const ctx = this.getCtx();
     if (!ctx) return;
     const f1 = 560 * pitchMult;
@@ -1771,6 +1826,7 @@ class SoundEngine {
     kind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter' = 'car',
     intensity = 1.0
   ) {
+    if (!this.enabled || this.volume <= 0.001) return;
     const ctx = this.getCtx();
     if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;

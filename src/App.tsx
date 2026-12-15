@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bike,
   Briefcase,
+  Camera,
   Car,
   Check,
   ChevronDown,
@@ -11,6 +12,7 @@ import {
   Compass,
   Heart,
   Home,
+  Images,
   ListChecks,
   Lock,
   LogOut,
@@ -64,6 +66,12 @@ import {
   snapPct,
 } from './game/hudLayout';
 import { sound } from './game/sound';
+import {
+  AlbumPhoto,
+  getWorldLocationLabel,
+  loadCapturedMemories,
+  saveCapturedMemories,
+} from './game/photoAlbum';
 import {
   formatGameClock,
   hasSavedGame,
@@ -258,6 +266,9 @@ export default function App() {
   const liveStepCountRef = useRef<number>(0);
   const liveChoreKindRef = useRef<MiniGameId | null>(null);
   const cameraZoomCmdRef = useRef<{ delta?: number; reset?: boolean } | null>(null);
+  const capturePhotoTriggerRef = useRef<boolean>(false);
+  const [capturedPhotos, setCapturedPhotos] = useState<AlbumPhoto[]>(() => loadCapturedMemories());
+  const [cameraFlash, setCameraFlash] = useState<boolean>(false);
   const toastTimerRef = useRef<number | null>(null);
   const prevGaveMoneyRef = useRef<boolean>(gameState.umesh.gaveMoneyToday);
   const loadingMinDoneAtRef = useRef<number>(0);
@@ -441,6 +452,47 @@ export default function App() {
     }, 1150);
   }, []);
 
+  const handleRequestCapture = useCallback(() => {
+    if (!worldMounted) return;
+    sound.unlockAudio(true);
+    sound.playCameraShutter();
+    setCameraFlash(true);
+    window.setTimeout(() => setCameraFlash(false), 180);
+    capturePhotoTriggerRef.current = true;
+  }, [worldMounted]);
+
+  const handlePhotoCaptured = useCallback(
+    (payload: { dataUrl: string; x: number; z: number; room: RoomId }) => {
+      const locationLabel = getWorldLocationLabel(payload.room, payload.x, payload.z);
+      const timeLabel = formatGameClock(gameState.timeMinutes);
+      const nextPhoto: AlbumPhoto = {
+        id: `mem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        category: 'captured',
+        title: `${locationLabel} Memory`,
+        caption: `Purnima & Umesh moment at ${locationLabel} on Day ${gameState.day}.`,
+        src: payload.dataUrl,
+        locationLabel,
+        dateLabel: `Day ${gameState.day} · ${timeLabel}`,
+        takenAt: Date.now(),
+      };
+      setCapturedPhotos((prev) => saveCapturedMemories([nextPhoto, ...prev]));
+      setToastMessage(`Photo saved to Album (${locationLabel})!`);
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 2600);
+    },
+    [gameState.day, gameState.timeMinutes]
+  );
+
+  const handleDeletePhoto = useCallback((id: string) => {
+    setCapturedPhotos((prev) => saveCapturedMemories(prev.filter((p) => p.id !== id)));
+  }, []);
+
+  const handleUpdatePhotoCaption = useCallback((id: string, caption: string) => {
+    setCapturedPhotos((prev) =>
+      saveCapturedMemories(prev.map((p) => (p.id === id ? { ...p, caption } : p)))
+    );
+  }, []);
+
   // Notify when Umesh walks over in the evening and hands his salary to Purnima
   useEffect(() => {
     if (gameState.umesh.gaveMoneyToday && !prevGaveMoneyRef.current) {
@@ -456,17 +508,19 @@ export default function App() {
     showToast,
   ]);
 
-  // Sync sound setting, background music & master volume
+  // Sync sound setting, background music & individual SFX / music volumes
   useEffect(() => {
     sound.syncMusicSettings(
       gameState.settings.soundEnabled,
       gameState.settings.musicEnabled ?? true,
-      gameState.settings.soundVolume ?? 0.9
+      gameState.settings.soundVolume ?? 0.9,
+      gameState.settings.musicVolume ?? 0.8
     );
   }, [
     gameState.settings.soundEnabled,
     gameState.settings.musicEnabled,
     gameState.settings.soundVolume,
+    gameState.settings.musicVolume,
   ]);
 
   // Clear pedal & flight holds when exiting a vehicle or plane, and collapse tasks list while driving for clear view
@@ -1619,6 +1673,7 @@ export default function App() {
           liveStepCountRef={liveStepCountRef}
           liveChoreKindRef={liveChoreKindRef}
           cameraZoomCmdRef={cameraZoomCmdRef}
+          capturePhotoTriggerRef={capturePhotoTriggerRef}
           activeAction={activeAction}
           highlightStationId={highlightStationId}
           wardrobeOpen={activeModal === 'wardrobe'}
@@ -1645,6 +1700,7 @@ export default function App() {
               happiness: Math.max(0, prev.happiness - 6),
             }));
           }}
+          onPhotoCaptured={handlePhotoCaptured}
           onLoadProgress={(progress, stage) => {
             setLoadingOverlay((prev) =>
               prev.visible
@@ -1654,6 +1710,10 @@ export default function App() {
           }}
           onSceneReady={finishLoadingScreen}
         />
+      )}
+
+      {cameraFlash && (
+        <div className="pointer-events-none fixed inset-0 z-[70] bg-white/75 transition-opacity duration-150" />
       )}
 
       {/* TOP HUD BAR (Left: Level/Clock/Weather | Right: Money/Happiness/XP) */}
@@ -1747,7 +1807,7 @@ export default function App() {
                 aria-label={(gameState.settings.musicEnabled ?? true) ? 'Mute Background Music' : 'Enable Background Music'}
                 title={(gameState.settings.musicEnabled ?? true) ? 'Music On' : 'Music Off'}
                 className={`p-1 sm:p-1.5 rounded-lg border shrink-0 active:scale-95 transition ${
-                  (gameState.settings.musicEnabled ?? true) && gameState.settings.soundEnabled
+                  (gameState.settings.musicEnabled ?? true) && (gameState.settings.musicVolume ?? 0.8) > 0
                     ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-300/40 text-emerald-300'
                     : 'bg-white/10 hover:bg-white/20 border-white/15 text-slate-400'
                 }`}
@@ -1949,6 +2009,14 @@ export default function App() {
                   className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center active:scale-90 transition"
                 >
                   <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
+                </button>
+                <button
+                  onClick={handleRequestCapture}
+                  aria-label="Take Photo Memory"
+                  title="Snap Photo to Album"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 text-amber-300 flex items-center justify-center active:scale-90 transition"
+                >
+                  <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </button>
                 <button
                   onClick={() => {
@@ -2228,6 +2296,16 @@ export default function App() {
                   <button
                     onClick={() => {
                       sound.playTap();
+                      setActiveModal('album');
+                    }}
+                    className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+                  >
+                    <Images className="w-4 h-4 text-amber-300" />
+                    <span>Album</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
                       setActiveModal('main_menu');
                     }}
                     className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
@@ -2273,9 +2351,19 @@ export default function App() {
                       showToast("Walking to Anu's House...");
                     }}
                     aria-label="Visit Neighbors"
-                    className="w-10 h-10 rounded-xl bg-slate-900/85 border border-white/20 text-emerald-400 flex items-center justify-center shadow-lg"
+                    className="w-9 h-9 rounded-xl bg-slate-900/85 border border-white/20 text-emerald-400 flex items-center justify-center shadow-lg"
                   >
                     <Users className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      setActiveModal('album');
+                    }}
+                    aria-label="Open Photo Album"
+                    className="w-9 h-9 rounded-xl bg-slate-900/85 border border-white/20 text-amber-300 flex items-center justify-center shadow-lg"
+                  >
+                    <Images className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => {
@@ -2283,7 +2371,7 @@ export default function App() {
                       setActiveMiniGame('umesh_office');
                     }}
                     aria-label="Umesh Office Work"
-                    className="w-10 h-10 rounded-xl border bg-slate-900/85 border-white/20 text-sky-400 flex items-center justify-center shadow-lg transition"
+                    className="w-9 h-9 rounded-xl border bg-slate-900/85 border-white/20 text-sky-400 flex items-center justify-center shadow-lg transition"
                   >
                     <Briefcase className="w-4 h-4" />
                   </button>
@@ -2574,6 +2662,13 @@ export default function App() {
                       <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
                     </button>
                     <button
+                      onClick={handleRequestCapture}
+                      aria-label="Take Photo Memory"
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 text-amber-300 flex items-center justify-center active:scale-90 transition"
+                    >
+                      <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    </button>
+                    <button
                       onClick={() => {
                         sound.playTap();
                         setActiveModal('settings');
@@ -2751,6 +2846,9 @@ export default function App() {
             launchWorldWithLoading(true);
             showToast('Fresh life started on Day 1!');
           }}
+          onOpenAlbum={() => {
+            setActiveModal('album');
+          }}
           onOpenSettings={() => {
             setActiveModal('settings');
           }}
@@ -2866,6 +2964,11 @@ export default function App() {
           setGameState((p) => ({ ...p, weatherMode: mode }))
         }
         onOpenHudCustomizer={handleOpenHudCustomizer}
+        capturedPhotos={capturedPhotos}
+        canCaptureFromWorld={worldMounted && !showTitleScreen}
+        onTakePhoto={handleRequestCapture}
+        onDeletePhoto={handleDeletePhoto}
+        onUpdatePhotoCaption={handleUpdatePhotoCaption}
         isFullscreen={isFullscreen || wantsFullscreen}
         onToggleFullscreen={() => {
           if (isFullscreen || wantsFullscreen) {

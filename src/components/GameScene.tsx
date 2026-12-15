@@ -161,6 +161,7 @@ interface GameSceneProps {
   liveStepCountRef: React.MutableRefObject<number>;
   liveChoreKindRef: React.MutableRefObject<MiniGameId | null>;
   cameraZoomCmdRef?: React.MutableRefObject<{ delta?: number; reset?: boolean } | null>;
+  capturePhotoTriggerRef?: React.MutableRefObject<boolean>;
   activeAction: PurnimaAction;
   highlightStationId: StationId | null;
   wardrobeOpen?: boolean;
@@ -173,6 +174,12 @@ interface GameSceneProps {
   onWorldToast?: (message: string) => void;
   onUmeshDeliverSalary?: () => void;
   onPoliceFine?: (fineAmount: number) => void;
+  onPhotoCaptured?: (payload: {
+    dataUrl: string;
+    x: number;
+    z: number;
+    room: RoomId;
+  }) => void;
   onLoadProgress?: (progress: number, stage: string) => void;
   onSceneReady?: () => void;
 }
@@ -779,6 +786,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
   liveStepCountRef,
   liveChoreKindRef,
   cameraZoomCmdRef,
+  capturePhotoTriggerRef,
   activeAction,
   highlightStationId,
   wardrobeOpen = false,
@@ -791,6 +799,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
   onWorldToast,
   onUmeshDeliverSalary,
   onPoliceFine,
+  onPhotoCaptured,
   onLoadProgress,
   onSceneReady,
 }) => {
@@ -833,6 +842,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
   const policeFineCallbackRef = useRef(onPoliceFine);
   policeFineCallbackRef.current = onPoliceFine;
+
+  const photoCapturedCallbackRef = useRef(onPhotoCaptured);
+  photoCapturedCallbackRef.current = onPhotoCaptured;
 
   const loadProgressCallbackRef = useRef(onLoadProgress);
   loadProgressCallbackRef.current = onLoadProgress;
@@ -883,8 +895,15 @@ export const GameScene: React.FC<GameSceneProps> = ({
     const maxTargetDpr = isSoftwareGl
       ? 1
       : isTouchDevice
-        ? Math.min(1.5, window.devicePixelRatio || 1.35)
-        : Math.min(1.85, window.devicePixelRatio || 1.5);
+        ? Math.min(1.85, Math.max(1.5, window.devicePixelRatio || 1.5))
+        : Math.min(2.0, window.devicePixelRatio || 1.5);
+    const getCrispDpr = (quality: 'high' | 'standard') => {
+      if (isSoftwareGl) return 1;
+      const devDpr = window.devicePixelRatio || 1.5;
+      return quality === 'high'
+        ? Math.min(devDpr, maxTargetDpr)
+        : Math.min(devDpr, isTouchDevice ? 1.45 : 1.5);
+    };
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
@@ -893,15 +912,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = isTouchDevice ? 1.24 : 1.14;
-    const initDpr =
-      stateRef.current.settings.displayQuality === 'high'
-        ? Math.min(window.devicePixelRatio || 1, maxTargetDpr)
-        : 1;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : initDpr);
+    renderer.setPixelRatio(getCrispDpr(stateRef.current.settings.displayQuality));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.shadowMap.enabled =
       !isSoftwareGl && stateRef.current.settings.displayQuality === 'high';
-    renderer.shadowMap.type = isSoftwareGl ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = !(isSoftwareGl || isTouchDevice);
+    renderer.shadowMap.type = isSoftwareGl || isTouchDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -909,7 +925,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x5bc0f8);
-    scene.fog = new THREE.Fog(0x5bc0f8, 185, 620);
+    scene.fog = new THREE.Fog(
+      0x5bc0f8,
+      isTouchDevice ? 60 : 95,
+      isTouchDevice ? 145 : 245
+    );
 
     if (!isSoftwareGl) {
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -928,7 +948,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       computeFovForAspect(initAspect, Boolean(stateRef.current.settings.wideFov)),
       initAspect,
       0.1,
-      1200
+      isTouchDevice ? 430 : 1050
     );
 
     const ambientFill = new THREE.AmbientLight(0xfff7ed, isTouchDevice ? 0.44 : 0.22);
@@ -941,13 +961,14 @@ export const GameScene: React.FC<GameSceneProps> = ({
     sunLight.position.set(18, 26, 16);
     sunLight.castShadow = !isSoftwareGl && stateRef.current.settings.displayQuality === 'high';
     const shadowRes = isSoftwareGl ? 512 : isTouchDevice ? 1024 : 1536;
+    const shadowSpan = isTouchDevice ? 16 : 26;
     sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = 96;
-    sunLight.shadow.camera.left = -28;
-    sunLight.shadow.camera.right = 28;
-    sunLight.shadow.camera.top = 28;
-    sunLight.shadow.camera.bottom = -28;
+    sunLight.shadow.camera.far = isTouchDevice ? 68 : 96;
+    sunLight.shadow.camera.left = -shadowSpan;
+    sunLight.shadow.camera.right = shadowSpan;
+    sunLight.shadow.camera.top = shadowSpan;
+    sunLight.shadow.camera.bottom = -shadowSpan;
     sunLight.shadow.bias = -0.0011;
     sunLight.shadow.normalBias = 0.045;
     scene.add(sunLight);
@@ -1225,6 +1246,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
     let lastSunglasses = stateRef.current.equippedSunglasses;
     let lastQuality = stateRef.current.settings.displayQuality;
     let lastWideFov = Boolean(stateRef.current.settings.wideFov);
+    let adaptiveLowQuality = false;
+    let avgFrameDelta = 0.016;
+    let slowFrameTime = 0;
+    let fastFrameTime = 0;
+    let shadowFrameCounter = 0;
+    let wasFarFromHome = false;
     let wasLiveChore = false;
     let minimapTimer = 0;
     let frameId = 0;
@@ -1688,6 +1715,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         scene.add(worldRefs.root);
       } else if (syncItemsFlagRef.current) {
         syncItemsFlagRef.current = false;
+        wasFarFromHome = false;
         worldRefs.syncOwnedItems(gs.ownedItems);
       }
 
@@ -1703,14 +1731,41 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       if (lastQuality !== gs.settings.displayQuality) {
         lastQuality = gs.settings.displayQuality;
+        adaptiveLowQuality = false;
+        slowFrameTime = 0;
+        fastFrameTime = 0;
         if (!isSoftwareGl) {
-          renderer.setPixelRatio(
-            lastQuality === 'high'
-              ? Math.min(window.devicePixelRatio || 1, maxTargetDpr)
-              : 1
-          );
+          renderer.setPixelRatio(getCrispDpr(lastQuality));
           renderer.shadowMap.enabled = lastQuality === 'high';
           sunLight.castShadow = lastQuality === 'high';
+        }
+      }
+
+      // Adaptive mobile FPS scaling: keep the visible frame razor-sharp and ONLY reduce far/off-focus background detail if FPS dips
+      if (isTouchDevice && !isSoftwareGl && elapsed > 2.2 && !pausedRef.current) {
+        avgFrameDelta = avgFrameDelta * 0.9 + delta * 0.1;
+        if (avgFrameDelta > 0.032) {
+          slowFrameTime += delta;
+          fastFrameTime = 0;
+          if (!adaptiveLowQuality && slowFrameTime > 0.85) {
+            adaptiveLowQuality = true;
+          }
+        } else if (adaptiveLowQuality && avgFrameDelta < 0.021) {
+          fastFrameTime += delta;
+          slowFrameTime = 0;
+          if (fastFrameTime > 2.6) {
+            adaptiveLowQuality = false;
+          }
+        } else {
+          slowFrameTime = Math.max(0, slowFrameTime - delta * 0.4);
+        }
+      }
+      const lowQualityTier = adaptiveLowQuality || gs.settings.displayQuality !== 'high';
+
+      if (!renderer.shadowMap.autoUpdate && renderer.shadowMap.enabled) {
+        shadowFrameCounter = (shadowFrameCounter + 1) % 2;
+        if (shadowFrameCounter === 0) {
+          renderer.shadowMap.needsUpdate = true;
         }
       }
 
@@ -1721,23 +1776,42 @@ export const GameScene: React.FC<GameSceneProps> = ({
         camera.updateProjectionMatrix();
       }
 
-      for (let fi = 0; fi < worldRefs.wallFans.length; fi++) {
-        const wf = worldRefs.wallFans[fi];
-        wf.bladesPivot.rotation.z -= delta * 13.5;
-        wf.headPivot.rotation.y = Math.sin(elapsed * 1.1 + fi * 1.4) * 0.44;
+      const distFromHome = Math.hypot(pPos.x, pPos.z);
+      const farFromHomeNow = distFromHome > 44 && currentRoom === 'outdoor';
+      if (farFromHomeNow && !wasFarFromHome) {
+        wasFarFromHome = true;
+        worldRefs.aquarium.group.visible = false;
+        worldRefs.cat.group.visible = false;
+        worldRefs.dog.group.visible = false;
+        worldRefs.catFeeding.group.visible = false;
+        worldRefs.dogFeeding.group.visible = false;
+        worldRefs.petTower.group.visible = false;
+        worldRefs.dirtGroup.visible = false;
+      } else if (!farFromHomeNow && wasFarFromHome) {
+        wasFarFromHome = false;
+        worldRefs.dirtGroup.visible = true;
+        worldRefs.syncOwnedItems(gs.ownedItems);
       }
 
-      // Update Real-Time Analog (if mounted) or Digital LED Wall Clock cleanly from live system time
-      const liveWallDate = new Date();
-      if (worldRefs.clockHourPivot && worldRefs.clockMinutePivot && worldRefs.clockSecondPivot) {
-        const secFloat = liveWallDate.getSeconds() + liveWallDate.getMilliseconds() / 1000;
-        const minFloat = liveWallDate.getMinutes() + secFloat / 60;
-        const hrFloat = (liveWallDate.getHours() % 12) + minFloat / 60;
-        worldRefs.clockHourPivot.rotation.z = -(hrFloat / 12) * Math.PI * 2;
-        worldRefs.clockMinutePivot.rotation.z = -(minFloat / 60) * Math.PI * 2;
-        worldRefs.clockSecondPivot.rotation.z = -(secFloat / 60) * Math.PI * 2;
+      if (!farFromHomeNow) {
+        for (let fi = 0; fi < worldRefs.wallFans.length; fi++) {
+          const wf = worldRefs.wallFans[fi];
+          wf.bladesPivot.rotation.z -= delta * 13.5;
+          wf.headPivot.rotation.y = Math.sin(elapsed * 1.1 + fi * 1.4) * 0.44;
+        }
+
+        // Update Real-Time Analog (if mounted) or Digital LED Wall Clock cleanly from live system time
+        const liveWallDate = new Date();
+        if (worldRefs.clockHourPivot && worldRefs.clockMinutePivot && worldRefs.clockSecondPivot) {
+          const secFloat = liveWallDate.getSeconds() + liveWallDate.getMilliseconds() / 1000;
+          const minFloat = liveWallDate.getMinutes() + secFloat / 60;
+          const hrFloat = (liveWallDate.getHours() % 12) + minFloat / 60;
+          worldRefs.clockHourPivot.rotation.z = -(hrFloat / 12) * Math.PI * 2;
+          worldRefs.clockMinutePivot.rotation.z = -(minFloat / 60) * Math.PI * 2;
+          worldRefs.clockSecondPivot.rotation.z = -(secFloat / 60) * Math.PI * 2;
+        }
+        worldRefs.updateDigitalClock(liveWallDate);
       }
-      worldRefs.updateDigitalClock(liveWallDate);
 
       // Maintain 60fps continuous clock interpolation so car motion & lighting glide smoothly
       if (gs.timeMinutes !== lastDiscreteMins) {
@@ -3672,12 +3746,55 @@ export const GameScene: React.FC<GameSceneProps> = ({
           Boolean(activeNeighbor));
       const maxZoneViewDist =
         drivenPlane || drivenHeli
-          ? 380
+          ? isTouchDevice
+            ? lowQualityTier
+              ? 185
+              : 255
+            : 380
           : enclosedIndoor
-            ? 28
+            ? isTouchDevice
+              ? 18
+              : 26
             : currentRoom === 'living'
-              ? 125
-              : 220;
+              ? isTouchDevice
+                ? 68
+                : 115
+              : isTouchDevice
+                ? lowQualityTier
+                  ? 108
+                  : 145
+                : 235;
+      const detailViewDist = isTouchDevice ? (lowQualityTier ? 28 : 44) : 76;
+      if (scene.fog instanceof THREE.Fog) {
+        const targetFogNear = enclosedIndoor
+          ? 120
+          : drivenPlane || drivenHeli
+            ? isTouchDevice
+              ? 110
+              : 170
+            : currentRoom === 'living'
+              ? 90
+              : isTouchDevice
+                ? lowQualityTier
+                  ? 46
+                  : 60
+                : 95;
+        const targetFogFar = enclosedIndoor
+          ? 340
+          : drivenPlane || drivenHeli
+            ? isTouchDevice
+              ? 265
+              : 460
+            : currentRoom === 'living'
+              ? 220
+              : isTouchDevice
+                ? lowQualityTier
+                  ? 116
+                  : 148
+                : 245;
+        scene.fog.near = THREE.MathUtils.damp(scene.fog.near, targetFogNear, 4.5, delta);
+        scene.fog.far = THREE.MathUtils.damp(scene.fog.far, targetFogFar, 4.5, delta);
+      }
       for (let ni = 0; ni < worldRefs.neighborHouses.length; ni++) {
         const nRig = worldRefs.neighborHouses[ni];
         const isHere = activeNeighbor?.rig === nRig;
@@ -4093,6 +4210,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
           camZ: camera.position.z,
           maxViewDist: maxZoneViewDist,
           enclosedIndoor,
+          isMobile: isTouchDevice,
+          lowQuality: lowQualityTier,
         },
         onAccident: (_severity, ax, az) => {
           const distToCam = Math.hypot(ax - pPos.x, az - pPos.z);
@@ -4118,19 +4237,15 @@ export const GameScene: React.FC<GameSceneProps> = ({
             sound.playPedestrianFall();
             fallSfxCooldown = 0.65;
           }
-          if (byPlayer) {
-            const wasWanted = worldRefs.outdoor.police.wantedTimer > 0;
-            triggerPoliceChase(worldRefs.outdoor, pPos.x, pPos.z);
-            if (!wasWanted) {
-              sound.playPoliceAlert();
-            }
+          if (distToCam < 18 && worldToastCooldown <= 0) {
             worldToastCallbackRef.current?.(
-              'Police Alert! Manche thokiyo — Police le lakhatdai cha!'
+              byPlayer
+                ? 'Oops! Manche ladhyo — bistarai chalaunu hola!'
+                : byVehicle
+                  ? 'Oops! Gadhi le manche lai thokyo!'
+                  : 'Oops! Manche ladhyo!'
             );
-            worldToastCooldown = 3.6;
-          } else if (byVehicle && distToCam < 18 && worldToastCooldown <= 0) {
-            worldToastCallbackRef.current?.('Oops! Gadhi le manche lai thokyo!');
-            worldToastCooldown = 3.5;
+            worldToastCooldown = 3.2;
           }
         },
         onPoliceCatchPlayer: () => {
@@ -4140,7 +4255,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
           }
           policeFineCallbackRef.current?.(50);
           worldToastCallbackRef.current?.(
-            'Police le samatyo! -$50 Fine! Bato ma manche nahirkau hola!'
+            'Police le samatyo! -$50 Fine! Gadhi blast nagarnu hola!'
           );
           worldToastCooldown = 4.0;
         },
@@ -4185,6 +4300,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
           }
         },
         onVehicleBlast: (v, bx, bz, wasDrivenByPlayer, playerDist, knockX, knockZ) => {
+          const wasWanted = worldRefs.outdoor.police.wantedTimer > 0;
+          triggerPoliceChase(worldRefs.outdoor, bx, bz);
+          if (!wasWanted && playerDist < 140) {
+            sound.playPoliceAlert();
+          }
           if (playerDist < 60) {
             sound.playVehicleExplosion(Math.max(0.22, 1 - playerDist / 56));
           }
@@ -4207,8 +4327,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
             playerKnockVX = knockX;
             playerKnockVZ = knockZ;
             sound.playPedestrianFall();
-            worldToastCallbackRef.current?.('BAAAM! Gadhi dherai aago lagera blast bhayo!');
-            worldToastCooldown = 3.2;
+            worldToastCallbackRef.current?.('BAAAM! Gadhi blast bhayo — Police aaudaicha!');
+            worldToastCooldown = 3.4;
           } else if (playerDist < 8.5 && !drivenPlane && !drivenHeli) {
             if (drivenVehicle && drivenVehicle !== v) {
               const pushScale = (1 - playerDist / 8.5) * 0.45;
@@ -4219,16 +4339,19 @@ export const GameScene: React.FC<GameSceneProps> = ({
               if (drivenVehicle.explodedTimer <= 0) {
                 drivenVehicle.fireHeat = Math.min(0.92, drivenVehicle.fireHeat + (playerDist < 4.5 ? 0.52 : 0.28));
               }
-              worldToastCallbackRef.current?.('BAAAM! Najeekai blast bhayera gadhi halliyo!');
-              worldToastCooldown = 2.6;
+              worldToastCallbackRef.current?.('BAAAM! Gadhi blast bhayo — Police aaudaicha!');
+              worldToastCooldown = 3.0;
             } else if (!drivenVehicle && playerStumbleTimer <= 0) {
               playerStumbleTimer = 1.15;
               playerKnockVX = knockX;
               playerKnockVZ = knockZ;
               sound.playPedestrianFall();
-              worldToastCallbackRef.current?.('BAAAM! Najeekai gadhi blast bhayo — jhatka lagyo!');
-              worldToastCooldown = 2.8;
+              worldToastCallbackRef.current?.('BAAAM! Najeekai gadhi blast bhayo — Police aaudaicha!');
+              worldToastCooldown = 3.0;
             }
+          } else if (playerDist < 120 && worldToastCooldown <= 0) {
+            worldToastCallbackRef.current?.('Police Alert! Gadhi blast bhayo — Police aaudaicha!');
+            worldToastCooldown = 3.2;
           }
         },
         onVehicleRecovered: (v) => {
@@ -4247,7 +4370,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
         Boolean(drivenPlane),
         Boolean(drivenPlane && isPlayerTurbo),
         Boolean(drivenHeli),
-        Boolean(drivenHeli && isPlayerTurbo)
+        Boolean(drivenHeli && isPlayerTurbo),
+        !lowQualityTier,
+        camera.position.y
       );
 
       // 4. Weather & Day/Night Lighting + Natural Sky/Clouds/Sun/Moon
@@ -4792,12 +4917,15 @@ export const GameScene: React.FC<GameSceneProps> = ({
         const dz = districtZones[zi];
         if (enclosedIndoor) {
           dz.group.visible = false;
+          dz.detailGroup.visible = false;
         } else {
           const d = Math.hypot(dz.x - camCullX, dz.z - camCullZ);
-          dz.group.visible =
+          const vis =
             d < dz.radius + maxZoneViewDist &&
             (d < dz.radius + 26 ||
               _cullFrustum.intersectsSphere(_cullSphere.set(_cullCenter.set(dz.x, 4, dz.z), dz.radius)));
+          dz.group.visible = vis;
+          dz.detailGroup.visible = vis && d < dz.radius + detailViewDist;
         }
       }
       const nepalZones = worldRefs.nepalWorld.viewZones;
@@ -4805,12 +4933,17 @@ export const GameScene: React.FC<GameSceneProps> = ({
         const vz = nepalZones[zi];
         if (vz.hideWhenEnclosed && enclosedIndoor) {
           vz.group.visible = false;
+          if (vz.detailGroup) vz.detailGroup.visible = false;
         } else {
           const d = Math.hypot(vz.x - camCullX, vz.z - camCullZ);
-          vz.group.visible =
+          const vis =
             d < vz.radius + maxZoneViewDist &&
             (d < vz.radius + 26 ||
               _cullFrustum.intersectsSphere(_cullSphere.set(_cullCenter.set(vz.x, 4, vz.z), vz.radius)));
+          vz.group.visible = vis;
+          if (vz.detailGroup) {
+            vz.detailGroup.visible = vis && d < vz.radius + detailViewDist;
+          }
         }
       }
       const cullJet = worldRefs.nepalWorld.airport.plane;
@@ -4917,6 +5050,37 @@ export const GameScene: React.FC<GameSceneProps> = ({
       }
 
       renderer.render(scene, camera);
+      if (capturePhotoTriggerRef?.current) {
+        capturePhotoTriggerRef.current = false;
+        try {
+          const srcCanvas = renderer.domElement;
+          const maxW = 960;
+          const ratio = srcCanvas.width > maxW ? maxW / srcCanvas.width : 1;
+          const targetW = Math.max(320, Math.round(srcCanvas.width * ratio));
+          const targetH = Math.max(180, Math.round(srcCanvas.height * ratio));
+          const offscreen = document.createElement('canvas');
+          offscreen.width = targetW;
+          offscreen.height = targetH;
+          const ctx2d = offscreen.getContext('2d');
+          let dataUrl = '';
+          if (ctx2d) {
+            ctx2d.drawImage(srcCanvas, 0, 0, targetW, targetH);
+            dataUrl = offscreen.toDataURL('image/jpeg', 0.84);
+          } else {
+            dataUrl = srcCanvas.toDataURL('image/jpeg', 0.82);
+          }
+          if (dataUrl) {
+            photoCapturedCallbackRef.current?.({
+              dataUrl,
+              x: pPos.x,
+              z: pPos.z,
+              room: currentRoom,
+            });
+          }
+        } catch {
+          // ignore snapshot errors
+        }
+      }
       if (!reportedSceneReady) {
         reportedSceneReady = true;
         sceneReadyCallbackRef.current?.();
@@ -4984,7 +5148,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         container.removeChild(canvasEl);
       }
     };
-  }, [joystickRef, jumpTriggerRef, autoWalkTargetRef, roomCommandRef, vehicleCommandRef, vehicleControlInputRef, brushBurstRef, pasteProgressRef, liveStepCountRef, liveChoreKindRef, cameraZoomCmdRef]);
+  }, [joystickRef, jumpTriggerRef, autoWalkTargetRef, roomCommandRef, vehicleCommandRef, vehicleControlInputRef, brushBurstRef, pasteProgressRef, liveStepCountRef, liveChoreKindRef, cameraZoomCmdRef, capturePhotoTriggerRef]);
 
   return (
     <div

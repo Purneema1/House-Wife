@@ -622,15 +622,15 @@ export function buildHouseWorld(
   lawn.receiveShadow = true;
   root.add(lawn);
 
-  const roadWest = new THREE.Mesh(new THREE.PlaneGeometry(316, 5.6), mats.roadAsphalt);
+  const roadWest = new THREE.Mesh(new THREE.PlaneGeometry(228, 5.6), mats.roadAsphalt);
   roadWest.rotation.x = -Math.PI / 2;
-  roadWest.position.set(-122.0, 0.012, 13.8);
+  roadWest.position.set(-78.0, 0.012, 13.8);
   roadWest.receiveShadow = true;
   root.add(roadWest);
 
-  const roadEast = new THREE.Mesh(new THREE.PlaneGeometry(292, 5.6), mats.roadAsphalt);
+  const roadEast = new THREE.Mesh(new THREE.PlaneGeometry(225.5, 5.6), mats.roadAsphalt);
   roadEast.rotation.x = -Math.PI / 2;
-  roadEast.position.set(194.5, 0.012, 13.8);
+  roadEast.position.set(161.25, 0.012, 13.8);
   roadEast.receiveShadow = true;
   root.add(roadEast);
 
@@ -3723,33 +3723,41 @@ export function buildHouseWorld(
     });
   });
 
-  // Front paved sidewalk linking West Forest <-> West Village <-> House <-> Office <-> River & East Surya Jungle
-  const sidewalkEastTex = mats.sidewalkPaver.map ? mats.sidewalkPaver.map.clone() : null;
-  if (sidewalkEastTex) {
-    sidewalkEastTex.repeat.set(140, 1);
-    sidewalkEastTex.needsUpdate = true;
-  }
-  const sidewalkEastMat = new THREE.MeshStandardMaterial({
-    color: sidewalkEastTex ? 0xffffff : 0x82513e,
-    map: sidewalkEastTex ?? undefined,
-    roughness: 0.88,
-    metalness: 0.02,
-  });
+  // Front paved sidewalk segmented cleanly around T-junction mouths & Airport Terminal drive
   const shopPatioMat = new THREE.MeshStandardMaterial({
     color: 0x82513e,
     roughness: 0.88,
     metalness: 0.02,
   });
 
-  const frontSidewalk = new THREE.Mesh(new THREE.BoxGeometry(276.0, 0.042, 1.35), mats.sidewalkPaver);
-  frontSidewalk.position.set(-102.0, 0.021, 10.65);
-  frontSidewalk.receiveShadow = true;
-  root.add(frontSidewalk);
+  const addNorthSidewalkSpan = (x1: number, x2: number) => {
+    const len = x2 - x1;
+    if (len < 0.5) return;
+    const segTex = mats.sidewalkPaver.map ? mats.sidewalkPaver.map.clone() : null;
+    if (segTex) {
+      segTex.repeat.set(Math.max(1, Math.round(len * 0.5)), 1);
+      segTex.needsUpdate = true;
+    }
+    const segMat = new THREE.MeshStandardMaterial({
+      color: segTex ? 0xffffff : 0x82513e,
+      map: segTex ?? undefined,
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(len, 0.042, 1.35), segMat);
+    seg.position.set((x1 + x2) * 0.5, 0.021, 10.65);
+    seg.receiveShadow = true;
+    root.add(seg);
+  };
 
-  const frontSidewalkEast = new THREE.Mesh(new THREE.BoxGeometry(241.0, 0.042, 1.35), sidewalkEastMat);
-  frontSidewalkEast.position.set(169.5, 0.021, 10.65);
-  frontSidewalkEast.receiveShadow = true;
-  root.add(frontSidewalkEast);
+  [
+    [-186.2, -172.0],
+    [-166.0, -70.5],
+    [-61.5, 36.0],
+    [48.5, 102.2],
+    [110.5, 117.5],
+    [154.5, 270.8],
+  ].forEach(([sx1, sx2]) => addNorthSidewalkSpan(sx1, sx2));
 
   // 12. REALISTIC 3D NEIGHBORHOOD SHOP ("DREAM MART") RIGHT BESIDE HOUSE (x: -15.6, z: 4.6)
   const shopGroup = new THREE.Group();
@@ -5575,7 +5583,6 @@ export function buildHouseWorld(
       roofTileTex.dispose();
       stoneBrickTex.dispose();
       houseSignTex.dispose();
-      sidewalkEastTex?.dispose();
     },
   };
 }

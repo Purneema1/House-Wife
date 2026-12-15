@@ -284,7 +284,8 @@ export type HudLayoutMap = Record<HudButtonId, HudButtonConfig>;
 export interface GameSettings {
   soundEnabled: boolean;
   musicEnabled?: boolean;
-  soundVolume: number; // 0.25..1
+  soundVolume: number; // 0..1 (Sound Effects volume)
+  musicVolume?: number; // 0..1 (Background Music volume)
   daySpeed: 1 | 2 | 4;
   cameraSensitivity: number;
   displayQuality: 'high' | 'standard';
@@ -351,4 +352,5 @@ export type ActiveModal =
   | 'finances'
   | 'pets'
   | 'missions'
+  | 'album'
   | 'settings';

@@ -291,11 +291,18 @@ export const Minimap: React.FC<MinimapProps> = ({
               strokeWidth="0.8"
             />
 
-            {/* Main East-West Highway */}
+            {/* Main East-West Highway (West & East of Khola River Bridge) */}
             <rect
-              x={0}
+              x={toMapX(-192)}
               y={toMapY(11.1)}
-              width={W}
+              width={Math.max(3, toMapX(36) - toMapX(-192))}
+              height={Math.max(4, toMapY(16.4) - toMapY(11.1))}
+              fill="#475569"
+            />
+            <rect
+              x={toMapX(48.5)}
+              y={toMapY(11.1)}
+              width={Math.max(3, toMapX(274) - toMapX(48.5))}
               height={Math.max(4, toMapY(16.4) - toMapY(11.1))}
               fill="#475569"
             />

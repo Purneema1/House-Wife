@@ -35,6 +35,7 @@ export function loadGameState(): GameState {
       ...base.settings,
       ...(parsed.settings ?? {}),
       musicEnabled: parsed.settings?.musicEnabled ?? base.settings.musicEnabled ?? true,
+      musicVolume: parsed.settings?.musicVolume ?? base.settings.musicVolume ?? 0.8,
     };
     if (!parsed.settings?.joystickCustomized && (parsed.settings?.joystickOffsetY ?? 0) === 0) {
       mergedSettings.joystickOffsetY = base.settings.joystickOffsetY;

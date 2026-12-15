@@ -16,6 +16,7 @@ import { createRealisticTree } from './outdoor';
 export interface NepalViewZone {
   id: string;
   group: THREE.Group;
+  detailGroup?: THREE.Group;
   x: number;
   z: number;
   radius: number;
@@ -43,7 +44,9 @@ export interface NepalSurroundingsRig {
     planeDriven?: boolean,
     planeBoost?: boolean,
     heliDriven?: boolean,
-    heliBoost?: boolean
+    heliBoost?: boolean,
+    highDetail?: boolean,
+    camY?: number
   ) => void;
   dispose: () => void;
 }
@@ -587,7 +590,15 @@ export function createNepalSurroundings(
   // 1. GRAND 3D NEPAL HIMALAYAS (HIMAL) + TERRACED GREEN HILLS (PAHAD)
   // =========================================================================
   const himalGroup = new THREE.Group();
+  const himalDetailGroup = new THREE.Group();
+  himalGroup.add(himalDetailGroup);
   const himalBackdropGroup = new THREE.Group();
+  const westValleyGrassGroup = new THREE.Group();
+  const westValleyGrassDetail = new THREE.Group();
+  westValleyGrassGroup.add(westValleyGrassDetail);
+  const eastValleyGrassGroup = new THREE.Group();
+  const eastValleyGrassDetail = new THREE.Group();
+  eastValleyGrassGroup.add(eastValleyGrassDetail);
   const westForestGroup = new THREE.Group();
   const eastForestGroup = new THREE.Group();
   const peakMat = track(
@@ -910,15 +921,15 @@ export function createNepalSurroundings(
   const hutSpecs: [number, number, number][] = [
     [-70, -34, 0.3],
     [-92, -38, -0.4],
-    [-28, -42, 0.15],
+    [-22, -52, 0.15],
     [-12, -52, -0.2],
     [14, -44, 0.4],
-    [70, -36, -0.35],
-    [-96, -14, 1.2],
+    [72, -48, -0.35],
+    [-104, -6, 1.2],
     [98, -16, -1.3],
-    [-92, 42, 0.65],
+    [-98, 36, 0.65],
     [94, 42, -0.75],
-    [58, -40, 0.25],
+    [58, -42, 0.25],
     [-54, -44, -0.15],
   ].filter(([hx, hz]) => !isOnCurvedRoadOrCity(hx, hz, 3.0)) as [number, number, number][];
   const hutCount = isSoftwareGl ? Math.min(8, hutSpecs.length) : hutSpecs.length;
@@ -1071,63 +1082,290 @@ export function createNepalSurroundings(
     }
   }
 
-  if (valleyGrassCoords.length > 0) {
-    const vGrassMesh = new THREE.InstancedMesh(valleyGrassGeo, valleyGrassMat, valleyGrassCoords.length);
+  const buildInstancedGrassSide = (
+    coords: { x: number; z: number; sc: number; rot: number; shade: number }[],
+    targetGrp: THREE.Group
+  ) => {
+    if (coords.length === 0) return;
+    const mesh = new THREE.InstancedMesh(valleyGrassGeo, valleyGrassMat, coords.length);
     const gCol = new THREE.Color();
     const valleyTints = [0x4ade80, 0x22c55e, 0x84cc16, 0x16a34a];
-    valleyGrassCoords.forEach((g, idx) => {
+    coords.forEach((g, idx) => {
       const gy = getNepalSurfaceFloorY(g.x, g.z) - 0.015;
       dummy.position.set(g.x, gy, g.z);
       dummy.rotation.set(0, g.rot, 0);
       dummy.scale.setScalar(g.sc);
       dummy.updateMatrix();
-      vGrassMesh.setMatrixAt(idx, dummy.matrix);
-      vGrassMesh.setColorAt(idx, gCol.setHex(valleyTints[g.shade]));
+      mesh.setMatrixAt(idx, dummy.matrix);
+      mesh.setColorAt(idx, gCol.setHex(valleyTints[g.shade]));
     });
-    vGrassMesh.instanceMatrix.needsUpdate = true;
-    if (vGrassMesh.instanceColor) vGrassMesh.instanceColor.needsUpdate = true;
-    vGrassMesh.computeBoundingSphere();
-    himalGroup.add(vGrassMesh);
-  }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    targetGrp.add(mesh);
+  };
+  buildInstancedGrassSide(valleyGrassCoords.filter((g) => g.x < 42), westValleyGrassGroup);
+  buildInstancedGrassSide(valleyGrassCoords.filter((g) => g.x >= 42), eastValleyGrassGroup);
 
-  if (valleyFlowerCoords.length > 0) {
-    const vFlowerMesh = new THREE.InstancedMesh(valleyFlowerGeo, valleyFlowerMat, valleyFlowerCoords.length);
+  const buildInstancedFlowerSide = (
+    coords: { x: number; z: number; sc: number; colIdx: number }[],
+    targetGrp: THREE.Group
+  ) => {
+    if (coords.length === 0) return;
+    const mesh = new THREE.InstancedMesh(valleyFlowerGeo, valleyFlowerMat, coords.length);
     const fCol = new THREE.Color();
     const fPal = [0xfef08a, 0xfb7185, 0xffffff, 0xf97316, 0x60a5fa];
-    valleyFlowerCoords.forEach((fl, idx) => {
+    coords.forEach((fl, idx) => {
       const fy = getNepalSurfaceFloorY(fl.x, fl.z) - 0.01;
       dummy.position.set(fl.x, fy, fl.z);
       dummy.rotation.set(0, idx * 1.1, 0);
       dummy.scale.setScalar(fl.sc);
       dummy.updateMatrix();
-      vFlowerMesh.setMatrixAt(idx, dummy.matrix);
-      vFlowerMesh.setColorAt(idx, fCol.setHex(fPal[fl.colIdx]));
+      mesh.setMatrixAt(idx, dummy.matrix);
+      mesh.setColorAt(idx, fCol.setHex(fPal[fl.colIdx]));
     });
-    vFlowerMesh.instanceMatrix.needsUpdate = true;
-    if (vFlowerMesh.instanceColor) vFlowerMesh.instanceColor.needsUpdate = true;
-    vFlowerMesh.computeBoundingSphere();
-    himalGroup.add(vFlowerMesh);
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    targetGrp.add(mesh);
+  };
+  buildInstancedFlowerSide(valleyFlowerCoords.filter((fl) => fl.x < 42), westValleyGrassDetail);
+  buildInstancedFlowerSide(valleyFlowerCoords.filter((fl) => fl.x >= 42), eastValleyGrassDetail);
+
+  // Detailed 3D Himalayan Laligurans (Rhododendron arboreum) Trees on Pahad Hillslopes
+  // (Never floating, never on roads, trails, bridges, or plazas)
+  const laliguransSpots: { x: number; z: number; sc: number; rot: number; tintIdx: number }[] = [];
+  const nearTrailOrHut = (tx: number, tz: number): boolean => {
+    if (distToSeg(tx, tz, -64, 9.5, -82, -28) < 3.4) return true;
+    if (distToSeg(tx, tz, 68, 9.5, 86, -28) < 3.4) return true;
+    if (distToSeg(tx, tz, -20, -20, -8, -46) < 3.4) return true;
+    for (let h = 0; h < hutSpecs.length; h++) {
+      if (Math.hypot(tx - hutSpecs[h][0], tz - hutSpecs[h][1]) < 4.5) return true;
+    }
+    return false;
+  };
+
+  const targetLaligurans = isSoftwareGl ? 24 : 42;
+  for (let i = 0; i < 240 && laliguransSpots.length < targetLaligurans; i++) {
+    const u = (i * 0.6180339887 + 0.13) % 1;
+    const v = (i * 0.3819660113 + Math.cos(i * 1.9) * 0.17 + 1) % 1;
+    const bx = -112 + u * 224;
+    const bz = -62 + v * 116;
+    if (Math.abs(bx - getNepalRiverCenterX(bz)) < 8.5) continue;
+    if (!isValleyGrassClear(bx, bz)) continue;
+    if (isOnCurvedRoadOrCity(bx, bz, 3.8)) continue;
+    if (nearTrailOrHut(bx, bz)) continue;
+    const hillY = getNepalHillHeight(bx, bz);
+    if (hillY < 0.35) continue; // Only grow on natural Pahad hillslopes, never flat asphalt corridors
+    let tooClose = false;
+    for (let k = 0; k < laliguransSpots.length; k++) {
+      if (Math.hypot(bx - laliguransSpots[k].x, bz - laliguransSpots[k].z) < 5.5) {
+        tooClose = true;
+        break;
+      }
+    }
+    if (tooClose) continue;
+    const sc = 0.88 + (i % 4) * 0.14;
+    laliguransSpots.push({
+      x: bx,
+      z: bz,
+      sc,
+      rot: i * 1.37,
+      tintIdx: i % 4,
+    });
+    obstacles.push({
+      minX: bx - 0.32 * sc,
+      maxX: bx + 0.32 * sc,
+      minZ: bz - 0.32 * sc,
+      maxZ: bz + 0.32 * sc,
+    });
   }
 
-  // Crimson Laligurans (Rhododendron) Blooms scattered on hillside ridges
-  const bloomCount = isSoftwareGl ? 24 : 46;
-  const bloomGeo = track(new THREE.SphereGeometry(0.42, 6, 5));
-  const bloomMat = track(new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.65 }));
-  const blooms = new THREE.InstancedMesh(bloomGeo, bloomMat, bloomCount);
-  for (let i = 0; i < bloomCount; i++) {
-    const t = i / bloomCount;
-    let bx = -102 + t * 204;
-    if (Math.abs(bx - getNepalRiverCenterX(-34)) < 7.0) bx += 11;
-    const bz = -28 - (i % 4) * 4.5;
-    const by = getNepalHillHeight(bx, bz) + 1.6;
-    dummy.position.set(bx, by, bz);
-    dummy.scale.setScalar(0.85 + (i % 3) * 0.22);
-    dummy.rotation.set(0, i, 0);
-    dummy.updateMatrix();
-    blooms.setMatrixAt(i, dummy.matrix);
+  if (laliguransSpots.length > 0) {
+    // 1. Gnarled Bark Trunk & Forked Upper Limbs (grounded slightly below hill slope)
+    const rTrunkGeo = track(new THREE.CylinderGeometry(0.11, 0.22, 1.55, 8));
+    rTrunkGeo.translate(0, 0.72, 0);
+    const rLimbGeo = track(new THREE.CylinderGeometry(0.05, 0.095, 1.12, 7));
+    rLimbGeo.translate(0, 0.56, 0);
+
+    // 2. Dense Dark-Green Leathery Rhododendron Leaf Canopy Clusters
+    const rLeafCrownGeo = track(new THREE.IcosahedronGeometry(0.86, 1));
+    rLeafCrownGeo.scale(1.18, 0.78, 1.12);
+    const rLeafTuftGeo = track(new THREE.DodecahedronGeometry(0.56, 1));
+    rLeafTuftGeo.scale(1.1, 0.8, 1.1);
+
+    // 3. Sculpted 5-Petal Cupped Bell-Flower Laligurans Cluster Geometry (no plain spheres!)
+    const buildLaliguransClusterGeo = (): THREE.BufferGeometry => {
+      const pos: number[] = [];
+      const idx: number[] = [];
+      const petalRing = 5;
+      // Build 5 radially arranged bell-shaped petals per rosette
+      for (let p = 0; p < petalRing; p++) {
+        const ang = (p / petalRing) * Math.PI * 2;
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const cx = ca * 0.09;
+        const cz = sa * 0.09;
+        const ox = ca * 0.27;
+        const oz = sa * 0.27;
+        const px = -sa * 0.11;
+        const pz = ca * 0.11;
+        const base = pos.length / 3;
+        // Throat center, left lobe, flared tip, right lobe
+        pos.push(
+          cx * 0.35, -0.04, cz * 0.35,
+          ox * 0.72 - px, 0.12, oz * 0.72 - pz,
+          ox * 1.12, 0.17, oz * 1.12,
+          ox * 0.72 + px, 0.12, oz * 0.72 + pz
+        );
+        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    };
+    const rRosetteGeo = track(buildLaliguransClusterGeo());
+    const rStamenGeo = track(new THREE.OctahedronGeometry(0.065, 0));
+    const rFallenPetalGeo = track(new THREE.RingGeometry(0.32, 0.92, 10, 1));
+    rFallenPetalGeo.rotateX(-Math.PI / 2);
+
+    const rBarkMat = track(new THREE.MeshStandardMaterial({ color: 0x4b3222, roughness: 0.92 }));
+    const rLeafMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.74 }));
+    const rBloomMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.52,
+        side: THREE.DoubleSide,
+      })
+    );
+    const rStamenMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xfde047,
+        emissive: 0xca8a04,
+        emissiveIntensity: 0.15,
+        roughness: 0.45,
+      })
+    );
+    const rFallenMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xbe123c,
+        roughness: 0.82,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      })
+    );
+
+    const nTrees = laliguransSpots.length;
+    const rTrunks = new THREE.InstancedMesh(rTrunkGeo, rBarkMat, nTrees);
+    const rLimbs = new THREE.InstancedMesh(rLimbGeo, rBarkMat, nTrees * 3);
+    const rCanopies = new THREE.InstancedMesh(rLeafCrownGeo, rLeafMat, nTrees);
+    const rSubLeaves = new THREE.InstancedMesh(rLeafTuftGeo, rLeafMat, nTrees * 3);
+    const rBlossoms = new THREE.InstancedMesh(rRosetteGeo, rBloomMat, nTrees * 7);
+    const rStamens = new THREE.InstancedMesh(rStamenGeo, rStamenMat, nTrees * 7);
+    const rFallen = new THREE.InstancedMesh(rFallenPetalGeo, rFallenMat, nTrees);
+
+    const leafPalette = [0x14532d, 0x166534, 0x15803d, 0x1e4620];
+    const bloomPalette = [0xe11d48, 0xdc2626, 0xbe123c, 0xf43f5e];
+    const rCol = new THREE.Color();
+
+    const subLeafOffsets: [number, number, number, number][] = [
+      [0.58, 1.55, 0.34, 0.9],
+      [-0.56, 1.68, 0.24, 0.85],
+      [0.08, 1.52, -0.6, 0.88],
+    ];
+    const blossomOffsets: [number, number, number, number, number][] = [
+      [0.0, 2.52, 0.05, 0.08, 0.0],
+      [0.72, 2.02, 0.46, 0.65, 0.9],
+      [-0.74, 2.1, 0.32, 0.6, -1.05],
+      [0.12, 1.98, -0.76, -0.68, 0.15],
+      [0.82, 1.65, -0.34, 0.52, 1.9],
+      [-0.62, 1.72, -0.48, -0.5, -2.1],
+      [0.36, 2.34, 0.56, 0.44, 0.55],
+    ];
+
+    laliguransSpots.forEach((sp, ti) => {
+      const groundY = getNepalSurfaceFloorY(sp.x, sp.z) - 0.1;
+      const sc = sp.sc;
+      const cosR = Math.cos(sp.rot);
+      const sinR = Math.sin(sp.rot);
+
+      // Trunk
+      dummy.position.set(sp.x, groundY, sp.z);
+      dummy.rotation.set(0.03, sp.rot, -0.02);
+      dummy.scale.setScalar(sc);
+      dummy.updateMatrix();
+      rTrunks.setMatrixAt(ti, dummy.matrix);
+
+      // 3 Forked limbs + 3 lush green leaf sub-crowns
+      for (let li = 0; li < 3; li++) {
+        const limbAng = sp.rot + (li / 3) * Math.PI * 2;
+        dummy.position.set(sp.x, groundY + 1.05 * sc, sp.z);
+        dummy.rotation.set(0.55 * Math.cos(limbAng), limbAng, 0.55 * Math.sin(limbAng));
+        dummy.scale.setScalar(sc);
+        dummy.updateMatrix();
+        rLimbs.setMatrixAt(ti * 3 + li, dummy.matrix);
+
+        const [ox, oy, oz, lsc] = subLeafOffsets[li];
+        const wx = sp.x + (ox * cosR - oz * sinR) * sc;
+        const wz = sp.z + (ox * sinR + oz * cosR) * sc;
+        dummy.position.set(wx, groundY + oy * sc, wz);
+        dummy.rotation.set(0.1 * li, sp.rot + li * 0.9, 0);
+        dummy.scale.setScalar(sc * lsc);
+        dummy.updateMatrix();
+        rSubLeaves.setMatrixAt(ti * 3 + li, dummy.matrix);
+        rSubLeaves.setColorAt(ti * 3 + li, rCol.setHex(leafPalette[(sp.tintIdx + li) % leafPalette.length]));
+      }
+
+      // Main dense evergreen leaf canopy
+      dummy.position.set(sp.x, groundY + 1.98 * sc, sp.z);
+      dummy.rotation.set(0, sp.rot, 0);
+      dummy.scale.setScalar(sc);
+      dummy.updateMatrix();
+      rCanopies.setMatrixAt(ti, dummy.matrix);
+      rCanopies.setColorAt(ti, rCol.setHex(leafPalette[sp.tintIdx]));
+
+      // 7 Clustered crimson 5-petal Laligurans blossom rosettes + golden stamens
+      for (let bi = 0; bi < 7; bi++) {
+        const [bxo, byo, bzo, tiltX, yawO] = blossomOffsets[bi];
+        const bwx = sp.x + (bxo * cosR - bzo * sinR) * sc;
+        const bwz = sp.z + (bxo * sinR + bzo * cosR) * sc;
+        const bwy = groundY + byo * sc;
+        dummy.position.set(bwx, bwy, bwz);
+        dummy.rotation.set(tiltX, sp.rot + yawO, 0);
+        dummy.scale.setScalar(sc * (0.95 + (bi % 3) * 0.14));
+        dummy.updateMatrix();
+        rBlossoms.setMatrixAt(ti * 7 + bi, dummy.matrix);
+        rBlossoms.setColorAt(ti * 7 + bi, rCol.setHex(bloomPalette[(sp.tintIdx + bi) % bloomPalette.length]));
+
+        dummy.position.set(bwx, bwy + 0.06 * sc, bwz);
+        dummy.scale.setScalar(sc);
+        dummy.updateMatrix();
+        rStamens.setMatrixAt(ti * 7 + bi, dummy.matrix);
+      }
+
+      // Ground fallen crimson petal halo
+      dummy.position.set(sp.x, groundY + 0.13, sp.z);
+      dummy.rotation.set(0, sp.rot, 0);
+      dummy.scale.setScalar(sc);
+      dummy.updateMatrix();
+      rFallen.setMatrixAt(ti, dummy.matrix);
+    });
+
+    [rTrunks, rLimbs, rCanopies, rSubLeaves, rBlossoms, rStamens, rFallen].forEach((im) => {
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere();
+    });
+    if (rCanopies.instanceColor) rCanopies.instanceColor.needsUpdate = true;
+    if (rSubLeaves.instanceColor) rSubLeaves.instanceColor.needsUpdate = true;
+    if (rBlossoms.instanceColor) rBlossoms.instanceColor.needsUpdate = true;
+    rTrunks.castShadow = true;
+    rCanopies.castShadow = true;
+    himalGroup.add(rTrunks, rLimbs, rCanopies, rSubLeaves);
+    himalDetailGroup.add(rBlossoms, rStamens, rFallen);
   }
-  blooms.instanceMatrix.needsUpdate = true;
-  himalGroup.add(blooms);
 
   // =========================================================================
   // EXPLORABLE WALKABLE JUNGLE GROVES (WEST FOREST & EAST SURYA JUNGLE)
@@ -1328,7 +1566,15 @@ export function createNepalSurroundings(
     );
   });
 
-  group.add(himalGroup, himalBackdropGroup, westForestGroup, eastForestGroup, stupaGroup);
+  group.add(
+    himalGroup,
+    himalBackdropGroup,
+    westValleyGrassGroup,
+    eastValleyGrassGroup,
+    westForestGroup,
+    eastForestGroup,
+    stupaGroup
+  );
 
   // =========================================================================
   // 3. FLOWING 3D HIMALAYAN KHOLA RIVER + STONES + ROAD BRIDGE + JHOLUNGE PUL
@@ -2389,11 +2635,29 @@ export function createNepalSurroundings(
     { id: 'east_park', group: eastParkGroup, x: 56, z: 16, radius: 18, hideWhenEnclosed: true },
     { id: 'south_park', group: southParkGroup, x: -4, z: 33, radius: 34, hideWhenEnclosed: true },
     { id: 'west_plaza', group: westPlazaGroup, x: -48.5, z: 5.5, radius: 10, hideWhenEnclosed: true },
+    {
+      id: 'west_valley_grass',
+      group: westValleyGrassGroup,
+      detailGroup: westValleyGrassDetail,
+      x: -80,
+      z: 0,
+      radius: 132,
+      hideWhenEnclosed: true,
+    },
+    {
+      id: 'east_valley_grass',
+      group: eastValleyGrassGroup,
+      detailGroup: eastValleyGrassDetail,
+      x: 165,
+      z: 0,
+      radius: 128,
+      hideWhenEnclosed: true,
+    },
     { id: 'west_forest', group: westForestGroup, x: -78, z: 10, radius: 52, hideWhenEnclosed: true },
     { id: 'east_forest', group: eastForestGroup, x: 78, z: 12, radius: 52, hideWhenEnclosed: true },
     { id: 'airport_static', group: airport.staticGroup, x: 178, z: 18, radius: 74, hideWhenEnclosed: true },
     { id: 'river', group: riverGroup, x: 42.5, z: 6, radius: 152, hideWhenEnclosed: true },
-    { id: 'himal_terrain', group: himalGroup, x: 42, z: 0, radius: 360, hideWhenEnclosed: true },
+    { id: 'himal_terrain', group: himalGroup, detailGroup: himalDetailGroup, x: 42, z: 0, radius: 360, hideWhenEnclosed: true },
     { id: 'himal_backdrop', group: himalBackdropGroup, x: 40, z: -40, radius: 320, hideWhenEnclosed: true },
   ];
 
@@ -2412,31 +2676,33 @@ export function createNepalSurroundings(
     planeDriven = false,
     planeBoost = false,
     heliDriven = false,
-    heliBoost = false
+    heliBoost = false,
+    highDetail = true,
+    camY = 6
   ) => {
     if (riverGroup.visible) {
       // 1. Continuous downstream Himalayan Khola water animation
       waterTexture.offset.y -= delta * 0.42;
 
-      // 2. Whitewater boulder foam pulse
-      for (let i = 0; i < foamRings.length; i++) {
-        const fm = foamRings[i];
-        const ph = (fm.userData.phase as number) || 0;
-        const sc = 0.9 + Math.sin(elapsed * 3.8 + ph) * 0.16;
-        fm.scale.set(sc, sc, 1);
+      // 2. Whitewater boulder foam pulse (only when highDetail & low altitude)
+      if (highDetail && camY < 26) {
+        for (let i = 0; i < foamRings.length; i++) {
+          const fm = foamRings[i];
+          const ph = (fm.userData.phase as number) || 0;
+          const sc = 0.9 + Math.sin(elapsed * 3.8 + ph) * 0.16;
+          fm.scale.set(sc, sc, 1);
+        }
+        dungaBoat.position.y = 0.14 + Math.sin(elapsed * 2.1) * 0.035;
+        dungaBoat.rotation.z = Math.sin(elapsed * 1.6) * 0.045;
       }
 
       ghatLight.intensity = isNightOrDusk ? 2.35 + Math.sin(elapsed * 7) * 0.18 : 0;
-
-      // Gentle Dunga boat bobbing on Khola water
-      dungaBoat.position.y = 0.14 + Math.sin(elapsed * 2.1) * 0.035;
-      dungaBoat.rotation.z = Math.sin(elapsed * 1.6) * 0.045;
     } else {
       ghatLight.intensity = 0;
     }
 
-    // 3. Fluttering Nepali Prayer Flags ("Lungta") when outdoors/horizon visible
-    if (himalGroup.visible) {
+    // 3. Fluttering Nepali Prayer Flags ("Lungta") when outdoors/horizon visible & highDetail
+    if (himalGroup.visible && highDetail && camY < 28) {
       for (let i = 0; i < prayerFlagMeshes.length; i++) {
         const fl = prayerFlagMeshes[i];
         const ph = (fl.userData.phase as number) || 0;
@@ -2448,7 +2714,7 @@ export function createNepalSurroundings(
     for (let i = 0; i < diyoFlames.length; i++) {
       const df = diyoFlames[i];
       df.visible = isNightOrDusk;
-      if (isNightOrDusk) {
+      if (isNightOrDusk && highDetail) {
         const flicker = 0.88 + Math.sin(elapsed * 14 + i * 2.1) * 0.2;
         df.scale.set(flicker, 0.9 + Math.cos(elapsed * 18 + i) * 0.24, flicker);
       }
@@ -2473,7 +2739,7 @@ export function createNepalSurroundings(
     airport.update(elapsed, delta, isNightOrDusk, planeDriven, planeBoost, heliDriven, heliBoost);
 
     // 7. Curved Highways, Phewa Lake Boats & 4 City District Lights
-    cityWorld.update(elapsed, delta, isNightOrDusk);
+    cityWorld.update(elapsed, delta, isNightOrDusk, highDetail);
   };
 
   return {

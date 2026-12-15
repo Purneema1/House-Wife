@@ -45,16 +45,17 @@ export const WINDING_ROADS: CityRoadDef[] = [
   },
   {
     id: 'pokhara_mountain_loop',
-    width: 5.6,
+    width: 5.4,
     points: [
       [-62, 13.8],
       [-74, 4],
       [-94, -10],
       [-120, -22],
-      [-148, -24],
-      [-174, -15],
-      [-188, 6],
-      [-184, 32],
+      [-148, -25.5],
+      [-169, -25.5],
+      [-186, -15],
+      [-191, 6],
+      [-186, 32],
       [-164, 50],
       [-132, 62],
     ],
@@ -131,14 +132,13 @@ export const WINDING_ROADS: CityRoadDef[] = [
       [146, -24],
       [196, -24],
       [242, -14],
-      [266, 2],
-      [268, 13.8],
-      [272, 26],
+      [258, -14],
+      [274, -14],
     ],
   },
   {
     id: 'airport_terminal_drive',
-    width: 5.2,
+    width: 5.0,
     points: [
       [120, 13.8],
       [128, 11.4],
@@ -156,24 +156,13 @@ export const WINDING_ROADS: CityRoadDef[] = [
     ],
   },
   {
-    id: 'pokhara_hotel_connector',
-    width: 5.0,
-    points: [
-      [-148, -24],
-      [-155, -25.8],
-      [-162, -26.5],
-    ],
-  },
-  {
     id: 'pokhara_hotel_street',
     width: 4.8,
     points: [
-      [-136, -26.5],
-      [-162, -26.5],
-      [-170, -24],
-      [-170, -8],
-      [-170, 6],
-      [-170, 13.8],
+      [-169, -25.5],
+      [-169, -12],
+      [-169, 4],
+      [-169, 13.8],
     ],
   },
   {
@@ -187,38 +176,23 @@ export const WINDING_ROADS: CityRoadDef[] = [
   },
   {
     id: 'birat_center_ave',
-    width: 4.6,
-    points: [
-      [274, 26],
-      [274, 13.8],
-      [274, -2],
-      [274, -14],
-    ],
-  },
-  {
-    id: 'birat_north_avenue',
     width: 5.2,
     points: [
-      [276.5, 26.5],
-      [280.5, 16],
-      [279, 2],
-      [278, -11],
-      [270, -14],
-      [258, -11],
-      [248, -13],
-      [242, -14],
+      [274, -14],
+      [274, 0],
+      [274, 13.8],
+      [274, 24.5],
     ],
   },
   {
     id: 'birat_south_avenue',
     width: 5.2,
     points: [
-      [274, 41.5],
-      [279, 49],
-      [283, 60],
-      [268, 63.5],
-      [250, 61.5],
-      [246, 52],
+      [274, 43.2],
+      [279, 53],
+      [274, 64.5],
+      [257, 65.5],
+      [245, 56],
       [252, 46],
     ],
   },
@@ -236,10 +210,11 @@ export const WEST_CITY_TRAFFIC_POINTS: [number, number][] = [
   [-130, 58.2],
   [-132, 62],
   [-164, 50],
-  [-184, 32],
-  [-188, 6],
-  [-174, -15],
-  [-148, -24],
+  [-186, 32],
+  [-191, 6],
+  [-186, -15],
+  [-169, -25.5],
+  [-148, -25.5],
   [-120, -22],
   [-94, -10],
   [-74, 4],
@@ -273,10 +248,11 @@ export const EAST_CITY_TRAFFIC_POINTS: [number, number][] = [
   [146, -24],
   [196, -24],
   [242, -14],
-  [266, 2],
-  [268, 13.8],
-  [272, 26],
-  [278.5, 28],
+  [258, -14],
+  [274, -14],
+  [274, 13.8],
+  [274, 24.5],
+  [279.5, 28],
   [281.4, 34],
   [278, 40.5],
   [271, 40.8],
@@ -327,41 +303,43 @@ export const POKHARA_LALITPUR_LOCAL_POINTS: [number, number][] = [
   [-128.5, 58],
   [-132, 62],
   [-164, 50],
-  [-184, 32],
-  [-188, 6],
-  [-174, -15],
-  [-148, -24],
-  [-155, -25.8],
-  [-162, -26.5],
-  [-170, -24],
-  [-170, -8],
-  [-170, 6],
-  [-170, 13.8],
+  [-186, 32],
+  [-191, 6],
+  [-186, -15],
+  [-169, -25.5],
+  [-169, -12],
+  [-169, 4],
+  [-169, 13.8],
   [-156, 13.8],
 ];
 
 export const BIRAT_METRO_TRAFFIC_POINTS: [number, number][] = [
-  [270, -14],
-  [278, -11],
-  [279, 2],
-  [280.5, 16],
-  [276.5, 26.5],
+  [274, -14],
+  [274, 0],
+  [274, 13.8],
+  [274, 24.5],
+  [279.5, 28],
   [281.4, 34],
-  [277, 40.5],
-  [274, 41.5],
-  [279, 49],
-  [283, 60],
-  [268, 63.5],
-  [250, 61.5],
-  [246, 52],
+  [278, 40.5],
+  [274, 43.2],
+  [279, 53],
+  [274, 64.5],
+  [257, 65.5],
+  [245, 56],
   [252, 46],
   [266, 36],
-  [272, 26],
-  [268, 13.8],
-  [266, 2],
+  [274, 24.5],
+  [274, 13.8],
+  [256, 13.8],
+  [210, 13.8],
+  [162, 13.8],
+  [120, 13.8],
+  [106, 13.8],
+  [114, -12],
+  [146, -24],
+  [196, -24],
   [242, -14],
-  [248, -13],
-  [258, -11],
+  [258, -14],
 ];
 
 // Phewa Mirror Lake bounds (Pokhara Lakeside south-west scenic waterfront!)
@@ -535,7 +513,7 @@ function createNeonSignTexture(
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
@@ -577,6 +555,7 @@ function createLakeWaterTexture(): THREE.CanvasTexture {
 export interface CityViewZone {
   id: string;
   group: THREE.Group;
+  detailGroup: THREE.Group;
   x: number;
   z: number;
   radius: number;
@@ -593,7 +572,7 @@ export interface CityWorldRig {
     pokharaLalitpurLoop: THREE.CatmullRomCurve3;
     biratLoop: THREE.CatmullRomCurve3;
   };
-  update: (elapsed: number, delta: number, isNightOrDusk: boolean) => void;
+  update: (elapsed: number, delta: number, isNightOrDusk: boolean, highDetail?: boolean) => void;
   dispose: () => void;
 }
 
@@ -606,13 +585,21 @@ export function createCityWorld(
   const pokharaGroup = new THREE.Group();
   const suryaGroup = new THREE.Group();
   const biratGroup = new THREE.Group();
+  const lalitpurDetail = new THREE.Group();
+  const pokharaDetail = new THREE.Group();
+  const suryaDetail = new THREE.Group();
+  const biratDetail = new THREE.Group();
+  lalitpurGroup.add(lalitpurDetail);
+  pokharaGroup.add(pokharaDetail);
+  suryaGroup.add(suryaDetail);
+  biratGroup.add(biratDetail);
   group.add(lalitpurGroup, pokharaGroup, suryaGroup, biratGroup);
 
   const districtZones: CityViewZone[] = [
-    { id: 'lalitpur', group: lalitpurGroup, x: -126, z: 65, radius: 44 },
-    { id: 'pokhara', group: pokharaGroup, x: -166, z: 2, radius: 54 },
-    { id: 'suryanagar', group: suryaGroup, x: 91, z: 72, radius: 46 },
-    { id: 'birat', group: biratGroup, x: 274, z: 22, radius: 58 },
+    { id: 'lalitpur', group: lalitpurGroup, detailGroup: lalitpurDetail, x: -126, z: 65, radius: 44 },
+    { id: 'pokhara', group: pokharaGroup, detailGroup: pokharaDetail, x: -166, z: 2, radius: 54 },
+    { id: 'suryanagar', group: suryaGroup, detailGroup: suryaDetail, x: 91, z: 72, radius: 46 },
+    { id: 'birat', group: biratGroup, detailGroup: biratDetail, x: 274, z: 22, radius: 58 },
   ];
 
   const disposables: { dispose: () => void }[] = [];
@@ -633,16 +620,13 @@ export function createCityWorld(
       rCtx.fillStyle = i % 2 === 0 ? '#2b3647' : '#161f2c';
       rCtx.fillRect((i * 53) % 256, (i * 89) % 256, 3, 3);
     }
-    // Clean white edge shoulder lines along U = 0 & U = 1
-    rCtx.fillStyle = 'rgba(248, 250, 252, 0.78)';
-    rCtx.fillRect(6, 0, 8, 256);
-    rCtx.fillRect(242, 0, 8, 256);
   }
   const curvedRoadTex = track(new THREE.CanvasTexture(roadTexCanvas));
   curvedRoadTex.colorSpace = THREE.SRGBColorSpace;
   curvedRoadTex.wrapS = THREE.ClampToEdgeWrapping;
   curvedRoadTex.wrapT = THREE.RepeatWrapping;
   curvedRoadTex.repeat.set(1, 1);
+  curvedRoadTex.anisotropy = isSoftwareGl ? 1 : 8;
 
   const curvedAsphaltMat = track(
     new THREE.MeshStandardMaterial({
@@ -799,9 +783,38 @@ export function createCityWorld(
   };
 
   const dashPositions: { x: number; y: number; z: number; yaw: number }[] = [];
-  const cityLampSpecs: { x: number; z: number; yaw: number }[] = [];
+  const rawCityLampCandidates: { x: number; z: number; yaw: number }[] = [];
 
-  WINDING_ROADS.forEach((road) => {
+  const isPointNearRoundabout = (x: number, z: number, extra: number): boolean => {
+    for (let i = 0; i < ROUNDABOUT_CENTERS.length; i++) {
+      const rb = ROUNDABOUT_CENTERS[i];
+      if (Math.hypot(x - rb.x, z - rb.z) < rb.outerR + extra) return true;
+    }
+    return false;
+  };
+
+  const isPointNearOtherRoad = (x: number, z: number, ownRoadIdx: number, extra: number): boolean => {
+    for (let r = 0; r < WINDING_ROADS.length; r++) {
+      if (r === ownRoadIdx) continue;
+      const poly = ROAD_POLYLINES[r];
+      const rad = WINDING_ROADS[r].width * 0.5 + extra;
+      const radSq = rad * rad;
+      for (let k = 0; k < poly.length - 1; k++) {
+        if (distSqToSegment2D(x, z, poly[k][0], poly[k][1], poly[k + 1][0], poly[k + 1][1]) < radSq) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const isPointOnMainHighway = (x: number, z: number, extra: number): boolean => {
+    const inWest = x >= -193 && x <= 36 + extra;
+    const inEast = x >= 48.5 - extra && x <= 274 + extra;
+    return (inWest || inEast) && Math.abs(z - 13.8) < 2.8 + extra;
+  };
+
+  WINDING_ROADS.forEach((road, roadIdx) => {
     const curve = new THREE.CatmullRomCurve3(
       road.points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
       Boolean(road.closed),
@@ -823,17 +836,25 @@ export function createCityWorld(
     roadMesh.receiveShadow = true;
     group.add(roadMesh);
 
-    // Center dashed lane dividers & roadside streetlamps
+    // Center dashed lane dividers (skip intersections, bridges, roundabouts & main highway crossings)
     const dashStep = 3.8;
     const numDashes = Math.floor(totalLen / dashStep);
+    const startPt = road.points[0];
+    const endPt = road.points[road.points.length - 1];
     for (let d = 1; d < numDashes; d++) {
       const t = d / numDashes;
       const p = curve.getPointAt(t);
-      // Skip centerline on top of bridges so bridge arch stays crisp
       if (getCityBridgeFloorY(p.x, p.z) !== null) continue;
+      if (!road.closed) {
+        if (Math.hypot(p.x - startPt[0], p.z - startPt[1]) < 3.4) continue;
+        if (Math.hypot(p.x - endPt[0], p.z - endPt[1]) < 3.4) continue;
+      }
+      if (isPointNearRoundabout(p.x, p.z, 1.4)) continue;
+      if (isPointOnMainHighway(p.x, p.z, 0.9)) continue;
+      if (isPointNearOtherRoad(p.x, p.z, roadIdx, 1.1)) continue;
       const tan = curve.getTangentAt(t);
       const yaw = Math.atan2(tan.x, tan.z);
-      dashPositions.push({ x: p.x, y: 0.029, z: p.z, yaw });
+      dashPositions.push({ x: p.x, y: 0.031, z: p.z, yaw });
     }
 
     const lampStep = isSoftwareGl ? 28 : 19;
@@ -847,10 +868,9 @@ export function createCityWorld(
       const nx = -tan.z / len;
       const nz = tan.x / len;
       const side = l % 2 === 0 ? 1 : -1;
-      const lx = p.x + nx * side * (road.width * 0.5 + 0.65);
-      const lz = p.z + nz * side * (road.width * 0.5 + 0.65);
-      if (Math.abs(lz - 13.8) < 4.5) continue;
-      cityLampSpecs.push({
+      const lx = p.x + nx * side * (road.width * 0.5 + 0.72);
+      const lz = p.z + nz * side * (road.width * 0.5 + 0.72);
+      rawCityLampCandidates.push({
         x: lx,
         z: lz,
         yaw: Math.atan2(-nx * side, -nz * side),
@@ -875,139 +895,37 @@ export function createCityWorld(
     group.add(dashInst);
   }
 
-  // Instanced Curved-Road Streetlamps (poles + glowing bulbs + night cones/pools)
+  // City lamp pools container (populated cleanly after buildings & props register obstacles)
   const cityLampPoolsGroup = new THREE.Group();
   cityLampPoolsGroup.visible = false;
   group.add(cityLampPoolsGroup);
-  if (cityLampSpecs.length > 0) {
-    const pGeo = track(new THREE.CylinderGeometry(0.06, 0.085, 3.4, 7));
-    const aGeo = track(new THREE.BoxGeometry(0.08, 0.08, 0.62));
-    const bGeo = track(new THREE.SphereGeometry(0.16, 8, 8));
-    const coneGeo = track(new THREE.CylinderGeometry(0.18, 1.55, 3.1, 10, 1, true));
-    const poolGeo = track(new THREE.CircleGeometry(2.55, 16));
-    const poleMat = track(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 }));
 
-    const poolCanvas = document.createElement('canvas');
-    poolCanvas.width = 64;
-    poolCanvas.height = 64;
-    const pCtx = poolCanvas.getContext('2d');
-    if (pCtx) {
-      const grad = pCtx.createRadialGradient(32, 32, 2, 32, 32, 32);
-      grad.addColorStop(0, 'rgba(255, 244, 196, 0.92)');
-      grad.addColorStop(0.45, 'rgba(253, 224, 71, 0.42)');
-      grad.addColorStop(1, 'rgba(251, 191, 36, 0)');
-      pCtx.fillStyle = grad;
-      pCtx.fillRect(0, 0, 64, 64);
-    }
-    const poolTex = track(new THREE.CanvasTexture(poolCanvas));
-    poolTex.colorSpace = THREE.SRGBColorSpace;
-    const coneMat = track(
-      new THREE.MeshBasicMaterial({
-        color: 0xfef08a,
-        transparent: true,
-        opacity: 0.15,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
-    );
-    const poolMat = track(
-      new THREE.MeshBasicMaterial({
-        map: poolTex,
-        color: 0xfde68a,
-        transparent: true,
-        opacity: 0.46,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -3,
-      })
-    );
-
-    const poles = new THREE.InstancedMesh(pGeo, poleMat, cityLampSpecs.length);
-    const arms = new THREE.InstancedMesh(aGeo, poleMat, cityLampSpecs.length);
-    const bulbs = new THREE.InstancedMesh(bGeo, cityLampBulbMat, cityLampSpecs.length);
-    const cones = new THREE.InstancedMesh(coneGeo, coneMat, cityLampSpecs.length);
-    const pools = new THREE.InstancedMesh(poolGeo, poolMat, cityLampSpecs.length);
-    const lDummy = new THREE.Object3D();
-
-    cityLampSpecs.forEach((sp, i) => {
-      lDummy.position.set(sp.x, 1.7, sp.z);
-      lDummy.rotation.set(0, sp.yaw, 0);
-      lDummy.updateMatrix();
-      poles.setMatrixAt(i, lDummy.matrix);
-
-      lDummy.position.set(sp.x + Math.sin(sp.yaw) * 0.28, 3.35, sp.z + Math.cos(sp.yaw) * 0.28);
-      lDummy.updateMatrix();
-      arms.setMatrixAt(i, lDummy.matrix);
-
-      const bx = sp.x + Math.sin(sp.yaw) * 0.55;
-      const bz = sp.z + Math.cos(sp.yaw) * 0.55;
-      lDummy.position.set(bx, 3.24, bz);
-      lDummy.updateMatrix();
-      bulbs.setMatrixAt(i, lDummy.matrix);
-
-      lDummy.position.set(bx, 1.6, bz);
-      lDummy.rotation.set(0, 0, 0);
-      lDummy.updateMatrix();
-      cones.setMatrixAt(i, lDummy.matrix);
-
-      lDummy.position.set(bx, 0.032, bz);
-      lDummy.rotation.set(-Math.PI / 2, 0, 0);
-      lDummy.updateMatrix();
-      pools.setMatrixAt(i, lDummy.matrix);
-
-      obstacles.push({
-        minX: sp.x - 0.18,
-        maxX: sp.x + 0.18,
-        minZ: sp.z - 0.18,
-        maxZ: sp.z + 0.18,
-      });
-    });
-    poles.instanceMatrix.needsUpdate = true;
-    arms.instanceMatrix.needsUpdate = true;
-    bulbs.instanceMatrix.needsUpdate = true;
-    cones.instanceMatrix.needsUpdate = true;
-    pools.instanceMatrix.needsUpdate = true;
-    poles.computeBoundingSphere();
-    arms.computeBoundingSphere();
-    bulbs.computeBoundingSphere();
-    cones.computeBoundingSphere();
-    pools.computeBoundingSphere();
-    group.add(poles, arms, bulbs);
-    cityLampPoolsGroup.add(cones, pools);
-  }
-
-  // Smooth paved asphalt junction aprons where curved avenues meet main highways
-  const juncGeo = track(new THREE.CircleGeometry(3.8, 22));
-  const juncCurbGeo = track(new THREE.CircleGeometry(4.4, 22));
+  // Smooth paved asphalt junction aprons where curved avenues meet highways or each other
+  const juncGeo = track(new THREE.CircleGeometry(3.65, 22));
+  const juncCurbGeo = track(new THREE.CircleGeometry(4.35, 22));
   [
+    [-191, 13.8],
+    [-169, -25.5],
+    [-169, 13.8],
     [-142, 13.8],
-    [-148, -24],
-    [-162, -26.5],
-    [-170, -24],
-    [-170, 13.8],
     [-74, 4],
     [-62, 13.8],
     [-56, 13.8],
     [-42, 13.8],
     [106, 13.8],
-    [242, -14],
+    [120, 13.8],
+    [152, 13.8],
     [252, 46],
-    [266, 36],
-    [268, 13.8],
-    [272, 26],
+    [274, -14],
     [274, 13.8],
-    [276.5, 26.5],
-    [274, 41.5],
   ].forEach(([jx, jz]) => {
     const jCurb = new THREE.Mesh(juncCurbGeo, roadShoulderMat);
     jCurb.rotation.x = -Math.PI / 2;
-    jCurb.position.set(jx, 0.008, jz);
+    jCurb.position.set(jx, 0.0085, jz);
     group.add(jCurb);
     const jAsphalt = new THREE.Mesh(juncGeo, roundaboutAsphaltMat);
     jAsphalt.rotation.x = -Math.PI / 2;
-    jAsphalt.position.set(jx, 0.018, jz);
+    jAsphalt.position.set(jx, 0.022, jz);
     jAsphalt.receiveShadow = true;
     group.add(jAsphalt);
   });
@@ -1486,11 +1404,11 @@ export function createCityWorld(
 
   // --- CITY 1: LALITPUR HERITAGE CITY (x: -158..-94, z: 38..92) ---
   const lalitpurBuildings: BuildingSpec[] = [
-    { x: -145, z: 80, w: 8.4, d: 6.4, h: 7.4, rotY: Math.PI, wallHex: 0xc2410c, accentHex: 0xfbbf24, roofStyle: 'pagoda', signTitle: 'PATAN CAFE', signSub: 'Newari Kitchen & Tea', signColor: '#7c2d12' },
+    { x: -145, z: 81.8, w: 8.4, d: 6.4, h: 7.4, rotY: Math.PI, wallHex: 0xc2410c, accentHex: 0xfbbf24, roofStyle: 'pagoda', signTitle: 'PATAN CAFE', signSub: 'Newari Kitchen & Tea', signColor: '#7c2d12' },
     { x: -124, z: 82, w: 9.2, d: 6.8, h: 8.6, rotY: Math.PI, wallHex: 0xb91c1c, accentHex: 0xfde68a, roofStyle: 'pagoda', signTitle: 'PATAN BAZAAR', signSub: 'Crafts · Clothes · Gifts', signColor: '#7f1d1d' },
-    { x: -104, z: 80, w: 8.0, d: 6.2, h: 7.2, rotY: Math.PI, wallHex: 0xd97706, accentHex: 0x78350f, roofStyle: 'pagoda', signTitle: 'BOOK HOUSE', signSub: 'Library & Stationery', signColor: '#451a03' },
-    { x: -102, z: 48, w: 7.8, d: 6.2, h: 6.8, rotY: 0, wallHex: 0xea580c, accentHex: 0xfef3c7, roofStyle: 'flat', signTitle: 'MITHAI PALACE', signSub: 'Fresh Sweets & Bakery', signColor: '#9a3412' },
-    { x: -104, z: 64, w: 6.4, d: 8.4, h: 9.2, rotY: -Math.PI / 2, wallHex: 0x991b1b, accentHex: 0xfacc15, roofStyle: 'pagoda' },
+    { x: -104, z: 81.8, w: 8.0, d: 6.2, h: 7.2, rotY: Math.PI, wallHex: 0xd97706, accentHex: 0x78350f, roofStyle: 'pagoda', signTitle: 'BOOK HOUSE', signSub: 'Library & Stationery', signColor: '#451a03' },
+    { x: -100, z: 40.5, w: 7.8, d: 6.2, h: 6.8, rotY: 0, wallHex: 0xea580c, accentHex: 0xfef3c7, roofStyle: 'flat', signTitle: 'MITHAI PALACE', signSub: 'Fresh Sweets & Bakery', signColor: '#9a3412' },
+    { x: -103, z: 64, w: 6.4, d: 8.4, h: 9.2, rotY: -Math.PI / 2, wallHex: 0x991b1b, accentHex: 0xfacc15, roofStyle: 'pagoda' },
   ];
   lalitpurBuildings.forEach((b) => addCompositeCityBuilding(b, lalitpurGroup));
 
@@ -1709,24 +1627,24 @@ export function createCityWorld(
       maxZ: bz + 4.25,
     });
   };
-  buildDetailedCityBank(-145, 48, 0);
+  buildDetailedCityBank(-144.8, 45.8, 0);
 
   // --- CITY 2: POKHARA LAKESIDE & THAMEL METRO (x: -198..-132, z: -44..10) ---
   const pokharaBuildings: BuildingSpec[] = [
     { x: -162, z: -36, w: 10.6, d: 7.2, h: 13.5, rotY: 0, wallHex: 0xf8fafc, accentHex: 0x0284c7, roofStyle: 'spire', signTitle: 'HOTEL EVEREST', signSub: 'Lakeside Luxury Resort', signColor: '#0c4a6e' },
     { x: -142, z: -36, w: 8.8, d: 6.6, h: 10.4, rotY: 0, wallHex: 0x3b82f6, accentHex: 0xe0f2fe, roofStyle: 'flat', signTitle: 'THAMEL MALL', signSub: 'Fashion & Cinema', signColor: '#1e3a8a' },
-    { x: -182, z: -32, w: 8.4, d: 6.4, h: 11.2, rotY: 0.25, wallHex: 0xf43f5e, accentHex: 0xfef08a, roofStyle: 'flat', signTitle: 'LAKE CINEMA', signSub: '24H Multiplex & Arcade', signColor: '#881337' },
-    { x: -178, z: -6, w: 8.0, d: 6.2, h: 8.8, rotY: Math.PI / 2, wallHex: 0x8b5cf6, accentHex: 0xfde047, roofStyle: 'flat', signTitle: 'PHOENIX CLUB', signSub: 'Music & Rooftop Lounge', signColor: '#4c1d95' },
-    { x: -158, z: 2, w: 8.6, d: 6.0, h: 6.4, rotY: 0, wallHex: 0x10b981, accentHex: 0xfef3c7, roofStyle: 'flat', signTitle: 'BOAT CAFE', signSub: 'Phewa View Terrace', signColor: '#064e3b' },
+    { x: -184, z: -33, w: 8.4, d: 6.4, h: 11.2, rotY: 0.25, wallHex: 0xf43f5e, accentHex: 0xfef08a, roofStyle: 'flat', signTitle: 'LAKE CINEMA', signSub: '24H Multiplex & Arcade', signColor: '#881337' },
+    { x: -180, z: -4.5, w: 8.0, d: 6.2, h: 8.8, rotY: Math.PI / 2, wallHex: 0x8b5cf6, accentHex: 0xfde047, roofStyle: 'flat', signTitle: 'PHOENIX CLUB', signSub: 'Music & Rooftop Lounge', signColor: '#4c1d95' },
+    { x: -156, z: 2, w: 8.6, d: 6.0, h: 6.4, rotY: 0, wallHex: 0x10b981, accentHex: 0xfef3c7, roofStyle: 'flat', signTitle: 'BOAT CAFE', signSub: 'Phewa View Terrace', signColor: '#064e3b' },
     { x: -142, z: 2, w: 7.6, d: 6.0, h: 8.4, rotY: 0, wallHex: 0xf59e0b, accentHex: 0x7c2d12, roofStyle: 'pagoda' },
   ];
   pokharaBuildings.forEach((b) => addCompositeCityBuilding(b, pokharaGroup));
 
   // --- CITY 3: SURYA NAGAR MODERN CITY (x: 62..118, z: 50..96) ---
   const suryaBuildings: BuildingSpec[] = [
-    { x: 96, z: 82, w: 9.4, d: 7.2, h: 15.6, rotY: Math.PI, wallHex: 0x334155, accentHex: 0x38bdf8, roofStyle: 'spire', signTitle: 'SURYA TOWER', signSub: 'Corporate Plaza', signColor: '#0f172a' },
-    { x: 114, z: 80, w: 8.0, d: 6.8, h: 11.4, rotY: Math.PI, wallHex: 0x0ea5e9, accentHex: 0xfacc15, roofStyle: 'flat', signTitle: 'MEGA MART', signSub: 'City Hypermarket', signColor: '#0369a1' },
-    { x: 72, z: 54, w: 7.6, d: 6.0, h: 10.2, rotY: 0, wallHex: 0x6366f1, accentHex: 0xe0e7ff, roofStyle: 'flat', signTitle: 'METRO SUITES', signSub: 'Luxury Apartments', signColor: '#312e81' },
+    { x: 96, z: 82.4, w: 9.4, d: 7.2, h: 15.6, rotY: Math.PI, wallHex: 0x334155, accentHex: 0x38bdf8, roofStyle: 'spire', signTitle: 'SURYA TOWER', signSub: 'Corporate Plaza', signColor: '#0f172a' },
+    { x: 114, z: 82.0, w: 8.0, d: 6.8, h: 11.4, rotY: Math.PI, wallHex: 0x0ea5e9, accentHex: 0xfacc15, roofStyle: 'flat', signTitle: 'MEGA MART', signSub: 'City Hypermarket', signColor: '#0369a1' },
+    { x: 71, z: 49.5, w: 7.6, d: 6.0, h: 10.2, rotY: Math.PI, wallHex: 0x6366f1, accentHex: 0xe0e7ff, roofStyle: 'flat', signTitle: 'METRO SUITES', signSub: 'Luxury Apartments', signColor: '#312e81' },
   ];
   suryaBuildings.forEach((b) => addCompositeCityBuilding(b, suryaGroup));
 
@@ -2038,8 +1956,8 @@ export function createCityWorld(
     { x: 292, z: 34, w: 7.8, d: 10.2, h: 18.5, rotY: -Math.PI / 2, wallHex: 0x1e293b, accentHex: 0x38bdf8, roofStyle: 'spire', signTitle: 'BIRAT TOWERS', signSub: 'Skyline Tech Center', signColor: '#0284c7' },
     { x: 290, z: 16, w: 7.6, d: 8.6, h: 14.2, rotY: -Math.PI / 2, wallHex: 0x0f766e, accentHex: 0xfacc15, roofStyle: 'spire', signTitle: 'GRAND MALL', signSub: 'Shopping & Dining', signColor: '#115e59' },
     { x: 290, z: 50, w: 7.8, d: 8.6, h: 12.6, rotY: -Math.PI / 2, wallHex: 0x4f46e5, accentHex: 0xf472b6, roofStyle: 'flat', signTitle: 'CITY HOTEL', signSub: 'Grand Eastern Residency', signColor: '#3730a3' },
-    { x: 256, z: -18, w: 9.2, d: 6.4, h: 11.8, rotY: 0, wallHex: 0x0284c7, accentHex: 0xbae6fd, roofStyle: 'flat', signTitle: 'TECH HUB', signSub: 'Software & Robotics', signColor: '#0c4a6e' },
-    { x: 256, z: 54, w: 8.8, d: 6.6, h: 10.6, rotY: Math.PI, wallHex: 0xd97706, accentHex: 0xfef3c7, roofStyle: 'pagoda', signTitle: 'BUS TERMINAL', signSub: 'East Highway Express', signColor: '#78350f' },
+    { x: 256, z: -21.5, w: 9.2, d: 6.4, h: 11.8, rotY: 0, wallHex: 0x0284c7, accentHex: 0xbae6fd, roofStyle: 'flat', signTitle: 'TECH HUB', signSub: 'Software & Robotics', signColor: '#0c4a6e' },
+    { x: 258.5, z: 54.5, w: 8.8, d: 6.6, h: 10.6, rotY: Math.PI, wallHex: 0xd97706, accentHex: 0xfef3c7, roofStyle: 'pagoda', signTitle: 'BUS TERMINAL', signSub: 'East Highway Express', signColor: '#78350f' },
     { x: 274, z: -22, w: 8.4, d: 6.4, h: 15.2, rotY: 0, wallHex: 0x334155, accentHex: 0xf97316, roofStyle: 'spire' },
   ];
   biratBuildings.forEach((b) => addCompositeCityBuilding(b, biratGroup));
@@ -2051,24 +1969,24 @@ export function createCityWorld(
   const crownMatMain = track(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.78 }));
   const crownMatLight = track(new THREE.MeshStandardMaterial({ color: 0x4ade80, roughness: 0.74 }));
   const treeCoords: [number, number][] = [
-    [-135, 65],
-    [-113, 65],
-    [-135, 50],
-    [-113, 50],
-    [-150, 10],
-    [-172, 10],
-    [-152, -20],
-    [-172, -20],
-    [-141, 23],
-    [-141, 39],
-    [80, 65],
-    [104, 65],
-    [82, 74],
-    [102, 74],
+    [-136.5, 66],
+    [-111.5, 66],
+    [-141.5, 54.5],
+    [-112, 48],
+    [-150, 8.5],
+    [-174.5, 8.5],
+    [-152, -30.5],
+    [-174, -30.5],
+    [-146, 24],
+    [-141, 38],
+    [76, 68],
+    [106, 60],
+    [82, 70.5],
+    [103, 70.5],
     [260, 24],
-    [260, 42],
-    [282, 24],
-    [282, 42],
+    [257, 36],
+    [285.5, 22],
+    [285.5, 45],
     [262, -6],
     [282, -6],
   ];
@@ -2127,16 +2045,16 @@ export function createCityWorld(
   };
   // Lalitpur
   addCityZebra(-124, 74.8, 0, lalitpurGroup);
-  addCityZebra(-137, 64, Math.PI / 2, lalitpurGroup);
+  addCityZebra(-138, 62, Math.PI / 2, lalitpurGroup);
   // Pokhara
-  addCityZebra(-154, -26.5, 0, pokharaGroup);
-  addCityZebra(-170, -14, Math.PI / 2, pokharaGroup);
+  addCityZebra(-156, -25.5, 0, pokharaGroup);
+  addCityZebra(-169, -12, Math.PI / 2, pokharaGroup);
   // Surya Nagar
   addCityZebra(92, 74.8, 0, suryaGroup);
-  addCityZebra(104, 64, Math.PI / 2, suryaGroup);
+  addCityZebra(106, 62, Math.PI / 2, suryaGroup);
   // Birat Metro
-  addCityZebra(274, 6, Math.PI / 2, biratGroup);
-  addCityZebra(274, 48, Math.PI / 2, biratGroup);
+  addCityZebra(274, 4, Math.PI / 2, biratGroup);
+  addCityZebra(277, 50, Math.PI / 2, biratGroup);
 
   // 6b. City Plaza Benches & Colorful Marigold Flower Planters
   const benchWoodMat = track(new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.72 }));
@@ -2195,45 +2113,45 @@ export function createCityWorld(
     obstacles.push({ minX: px - 1.0, maxX: px + 1.0, minZ: pz - 0.52, maxZ: pz + 0.52 });
   };
 
-  // Lalitpur benches & planters
-  addCityBench(-138, 60, Math.PI / 2, lalitpurGroup);
-  addCityBench(-138, 68, Math.PI / 2, lalitpurGroup);
-  addCityBench(-111, 55, -Math.PI / 2, lalitpurGroup);
-  addCityBench(-135, 55, Math.PI / 2, lalitpurGroup);
-  addCityPlanter(-139, 64, lalitpurGroup);
-  addCityPlanter(-110, 60, lalitpurGroup);
-  addCityPlanter(-124, 51, lalitpurGroup);
-  addCityPlanter(-138, 77.6, lalitpurGroup);
+  // Lalitpur benches & planters (inside high-detail LOD group)
+  addCityBench(-138, 66.8, Math.PI / 2, lalitpurDetail);
+  addCityBench(-138, 69.0, Math.PI / 2, lalitpurDetail);
+  addCityBench(-110.5, 68.5, -Math.PI / 2, lalitpurDetail);
+  addCityBench(-136.5, 54.5, Math.PI / 2, lalitpurDetail);
+  addCityPlanter(-139.0, 67.5, lalitpurDetail);
+  addCityPlanter(-110.5, 67.0, lalitpurDetail);
+  addCityPlanter(-124, 51, lalitpurDetail);
+  addCityPlanter(-138, 78.2, lalitpurDetail);
 
   // Pokhara Lakeside benches & planters
-  addCityBench(-150, 19.6, 0, pokharaGroup);
-  addCityBench(-162, 19.6, 0, pokharaGroup);
-  addCityBench(-172, 19.6, 0, pokharaGroup);
-  addCityBench(-142.2, 29.0, -Math.PI / 2, pokharaGroup);
-  addCityPlanter(-156, 19.6, pokharaGroup);
-  addCityPlanter(-167, 19.6, pokharaGroup);
-  addCityPlanter(-152, -14, pokharaGroup);
-  addCityPlanter(-162, -14, pokharaGroup);
+  addCityBench(-150, 19.6, 0, pokharaDetail);
+  addCityBench(-162, 19.6, 0, pokharaDetail);
+  addCityBench(-173.5, 19.6, 0, pokharaDetail);
+  addCityBench(-143.5, 29.0, -Math.PI / 2, pokharaDetail);
+  addCityPlanter(-156, 19.6, pokharaDetail);
+  addCityPlanter(-165.5, 19.6, pokharaDetail);
+  addCityPlanter(-153, -15, pokharaDetail);
+  addCityPlanter(-162, -15, pokharaDetail);
 
   // Surya Nagar benches & planters
-  addCityBench(79, 62, Math.PI / 2, suryaGroup);
-  addCityBench(105, 62, -Math.PI / 2, suryaGroup);
-  addCityBench(80, 77.6, Math.PI, suryaGroup);
-  addCityBench(105, 77.6, Math.PI, suryaGroup);
-  addCityPlanter(79, 66, suryaGroup);
-  addCityPlanter(105, 66, suryaGroup);
-  addCityPlanter(86, 54, suryaGroup);
-  addCityPlanter(99, 54, suryaGroup);
+  addCityBench(77.5, 67.5, Math.PI / 2, suryaDetail);
+  addCityBench(106, 56, -Math.PI / 2, suryaDetail);
+  addCityBench(82, 78.2, Math.PI, suryaDetail);
+  addCityBench(105, 78.2, Math.PI, suryaDetail);
+  addCityPlanter(77.5, 69.5, suryaDetail);
+  addCityPlanter(107.5, 60.5, suryaDetail);
+  addCityPlanter(86, 51.5, suryaDetail);
+  addCityPlanter(93, 50.0, suryaDetail);
 
   // Birat Metro benches & planters
-  addCityBench(263, 21, Math.PI / 2, biratGroup);
-  addCityBench(263, 46, Math.PI / 2, biratGroup);
-  addCityBench(282, 20, -Math.PI / 2, biratGroup);
-  addCityBench(282, 47, -Math.PI / 2, biratGroup);
-  addCityPlanter(260, 19, biratGroup);
-  addCityPlanter(260, 47, biratGroup);
-  addCityPlanter(282, 8, biratGroup);
-  addCityPlanter(282, 55, biratGroup);
+  addCityBench(262, 22, Math.PI / 2, biratDetail);
+  addCityBench(260, 26, Math.PI / 2, biratDetail);
+  addCityBench(285.5, 24, -Math.PI / 2, biratDetail);
+  addCityBench(285.5, 45, -Math.PI / 2, biratDetail);
+  addCityPlanter(259, 19, biratDetail);
+  addCityPlanter(258, 23, biratDetail);
+  addCityPlanter(282, 8, biratDetail);
+  addCityPlanter(284, 55, biratDetail);
 
   // 6c. Vibrant Street Market Kiosks (Tea/Momo Stalls, Boat Tickets & Book/Fruit Carts)
   const addStreetKiosk = (
@@ -2296,28 +2214,123 @@ export function createCityWorld(
   };
 
   // Two lively street kiosks in every city!
-  addStreetKiosk(-139, 70.6, 0, 0xdc2626, 0xfacc15, lalitpurGroup); // Lalitpur Newari Tea Stall
-  addStreetKiosk(-110, 70.6, 0, 0x0f766e, 0xfde047, lalitpurGroup); // Lalitpur Handicraft Stand
-  addStreetKiosk(-142.5, 34.8, -Math.PI / 2, 0x0284c7, 0xf8fafc, pokharaGroup); // Pokhara Boating Ticket Booth
-  addStreetKiosk(-150, -21.2, 0, 0xf97316, 0xfef08a, pokharaGroup); // Pokhara Momo & Juice Cart
-  addStreetKiosk(78, 70.6, 0, 0x16a34a, 0xfef08a, suryaGroup); // Surya Nagar Fresh Juice Kiosk
-  addStreetKiosk(106, 70.6, 0, 0x2563eb, 0xfde047, suryaGroup); // Surya Nagar Book & Coffee Stall
-  addStreetKiosk(258, 30, Math.PI / 2, 0xe11d48, 0xfacc15, biratGroup); // Birat Metro Snack & Chai Hub
-  addStreetKiosk(258, 38, Math.PI / 2, 0x7c3aed, 0x38bdf8, biratGroup); // Birat Metro Bus Ticket Kiosk
+  addStreetKiosk(-140, 70.0, 0, 0xdc2626, 0xfacc15, lalitpurDetail); // Lalitpur Newari Tea Stall
+  addStreetKiosk(-109, 70.0, 0, 0x0f766e, 0xfde047, lalitpurDetail); // Lalitpur Handicraft Stand
+  addStreetKiosk(-142.5, 34.8, -Math.PI / 2, 0x0284c7, 0xf8fafc, pokharaDetail); // Pokhara Boating Ticket Booth
+  addStreetKiosk(-151, -30.5, 0, 0xf97316, 0xfef08a, pokharaDetail); // Pokhara Momo & Juice Cart
+  addStreetKiosk(77, 70.2, 0, 0x16a34a, 0xfef08a, suryaDetail); // Surya Nagar Fresh Juice Kiosk
+  addStreetKiosk(107, 70.2, 0, 0x2563eb, 0xfde047, suryaDetail); // Surya Nagar Book & Coffee Stall
+  addStreetKiosk(258, 28, Math.PI / 2, 0xe11d48, 0xfacc15, biratDetail); // Birat Metro Snack & Chai Hub
+  addStreetKiosk(258, 33, Math.PI / 2, 0x7c3aed, 0x38bdf8, biratDetail); // Birat Metro Bus Ticket Kiosk
+
+  // Filter curved-road streetlamps against ALL roads, roundabouts, main highway, Phewa Lake & obstacles
+  const isCityLampClear = (lx: number, lz: number): boolean => {
+    if (isPointOnMainHighway(lx, lz, 0.95)) return false;
+    if (isPointNearRoundabout(lx, lz, 0.95)) return false;
+    if (isPointNearOtherRoad(lx, lz, -1, 0.38)) return false;
+    if (isInPhewaLake(lx, lz)) return false;
+    for (let i = 0; i < obstacles.length; i++) {
+      const ob = obstacles[i];
+      if (lx >= ob.minX - 0.55 && lx <= ob.maxX + 0.55 && lz >= ob.minZ - 0.55 && lz <= ob.maxZ + 0.55) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const cityLampSpecs = rawCityLampCandidates.filter((sp) => isCityLampClear(sp.x, sp.z));
+  if (cityLampSpecs.length > 0) {
+    const pGeo = track(new THREE.CylinderGeometry(0.06, 0.085, 3.4, 7));
+    const aGeo = track(new THREE.BoxGeometry(0.08, 0.08, 0.62));
+    const bGeo = track(new THREE.SphereGeometry(0.16, 8, 8));
+    const poolGeo = track(new THREE.CircleGeometry(2.55, 16));
+    const poleMat = track(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.65 }));
+
+    const poolCanvas = document.createElement('canvas');
+    poolCanvas.width = 64;
+    poolCanvas.height = 64;
+    const pCtx = poolCanvas.getContext('2d');
+    if (pCtx) {
+      const grad = pCtx.createRadialGradient(32, 32, 2, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(255, 244, 196, 0.92)');
+      grad.addColorStop(0.45, 'rgba(253, 224, 71, 0.42)');
+      grad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      pCtx.fillStyle = grad;
+      pCtx.fillRect(0, 0, 64, 64);
+    }
+    const poolTex = track(new THREE.CanvasTexture(poolCanvas));
+    poolTex.colorSpace = THREE.SRGBColorSpace;
+    const poolMat = track(
+      new THREE.MeshBasicMaterial({
+        map: poolTex,
+        color: 0xfde68a,
+        transparent: true,
+        opacity: 0.48,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+      })
+    );
+
+    const poles = new THREE.InstancedMesh(pGeo, poleMat, cityLampSpecs.length);
+    const arms = new THREE.InstancedMesh(aGeo, poleMat, cityLampSpecs.length);
+    const bulbs = new THREE.InstancedMesh(bGeo, cityLampBulbMat, cityLampSpecs.length);
+    const pools = new THREE.InstancedMesh(poolGeo, poolMat, cityLampSpecs.length);
+    const lDummy = new THREE.Object3D();
+
+    cityLampSpecs.forEach((sp, i) => {
+      lDummy.position.set(sp.x, 1.7, sp.z);
+      lDummy.rotation.set(0, sp.yaw, 0);
+      lDummy.updateMatrix();
+      poles.setMatrixAt(i, lDummy.matrix);
+
+      lDummy.position.set(sp.x + Math.sin(sp.yaw) * 0.28, 3.35, sp.z + Math.cos(sp.yaw) * 0.28);
+      lDummy.updateMatrix();
+      arms.setMatrixAt(i, lDummy.matrix);
+
+      const bx = sp.x + Math.sin(sp.yaw) * 0.55;
+      const bz = sp.z + Math.cos(sp.yaw) * 0.55;
+      lDummy.position.set(bx, 3.24, bz);
+      lDummy.updateMatrix();
+      bulbs.setMatrixAt(i, lDummy.matrix);
+
+      lDummy.position.set(bx, 0.032, bz);
+      lDummy.rotation.set(-Math.PI / 2, 0, 0);
+      lDummy.updateMatrix();
+      pools.setMatrixAt(i, lDummy.matrix);
+
+      obstacles.push({
+        minX: sp.x - 0.18,
+        maxX: sp.x + 0.18,
+        minZ: sp.z - 0.18,
+        maxZ: sp.z + 0.18,
+      });
+    });
+    poles.instanceMatrix.needsUpdate = true;
+    arms.instanceMatrix.needsUpdate = true;
+    bulbs.instanceMatrix.needsUpdate = true;
+    pools.instanceMatrix.needsUpdate = true;
+    poles.computeBoundingSphere();
+    arms.computeBoundingSphere();
+    bulbs.computeBoundingSphere();
+    pools.computeBoundingSphere();
+    group.add(poles, arms, bulbs);
+    cityLampPoolsGroup.add(pools);
+  }
 
   // 6d. Pokhara Phewa Lake Wooden Waterfront Railings & Lantern Bollards
   for (let lx = -175; lx <= -147; lx += 4.2) {
     const lz = 20.6;
     const post = new THREE.Mesh(track(new THREE.CylinderGeometry(0.06, 0.08, 0.78, 6)), woodMat);
     post.position.set(lx, 0.39, lz);
-    pokharaGroup.add(post);
+    pokharaDetail.add(post);
     const lantern = new THREE.Mesh(track(new THREE.SphereGeometry(0.11, 7, 7)), cityLampBulbMat);
     lantern.position.set(lx, 0.84, lz);
-    pokharaGroup.add(lantern);
+    pokharaDetail.add(lantern);
   }
   const lakeRail = new THREE.Mesh(track(new THREE.BoxGeometry(28.4, 0.07, 0.08)), woodMat);
   lakeRail.position.set(-161, 0.66, 20.6);
-  pokharaGroup.add(lakeRail);
+  pokharaDetail.add(lakeRail);
   obstacles.push({ minX: -175.3, maxX: -146.7, minZ: 20.42, maxZ: 20.78 });
 
   // 6e. Lush 3D Meadow Grass Tufts & Wildflowers in City Parks & Roadside Strips
@@ -2372,6 +2385,9 @@ export function createCityWorld(
     }
   });
 
+  const cityParkDetailGroup = new THREE.Group();
+  group.add(cityParkDetailGroup);
+
   if (cityGrassPts.length > 0) {
     const cGrassInst = new THREE.InstancedMesh(cityGrassGeo, cityGrassMat, cityGrassPts.length);
     const cgDummy = new THREE.Object3D();
@@ -2388,7 +2404,7 @@ export function createCityWorld(
     cGrassInst.instanceMatrix.needsUpdate = true;
     if (cGrassInst.instanceColor) cGrassInst.instanceColor.needsUpdate = true;
     cGrassInst.computeBoundingSphere();
-    group.add(cGrassInst);
+    cityParkDetailGroup.add(cGrassInst);
   }
   if (cityFlowerPts.length > 0) {
     const cFlowerInst = new THREE.InstancedMesh(cityFlowerGeo, cityFlowerMat, cityFlowerPts.length);
@@ -2406,7 +2422,7 @@ export function createCityWorld(
     cFlowerInst.instanceMatrix.needsUpdate = true;
     if (cFlowerInst.instanceColor) cFlowerInst.instanceColor.needsUpdate = true;
     cFlowerInst.computeBoundingSphere();
-    group.add(cFlowerInst);
+    cityParkDetailGroup.add(cFlowerInst);
   }
 
   // Build Traffic Loops
@@ -2447,18 +2463,21 @@ export function createCityWorld(
     0.45
   );
 
-  const update = (elapsed: number, delta: number, isNightOrDusk: boolean) => {
+  const update = (elapsed: number, delta: number, isNightOrDusk: boolean, highDetail = true) => {
     if (pokharaGroup.visible) {
       lakeTex.offset.x += delta * 0.03;
       lakeTex.offset.y -= delta * 0.02;
 
-      for (let i = 0; i < lakeBoats.length; i++) {
-        const b = lakeBoats[i];
-        b.group.position.y = b.baseY + Math.sin(elapsed * 1.9 + b.phase) * 0.035;
-        b.group.rotation.z = Math.sin(elapsed * 1.4 + b.phase) * 0.04;
+      if (highDetail) {
+        for (let i = 0; i < lakeBoats.length; i++) {
+          const b = lakeBoats[i];
+          b.group.position.y = b.baseY + Math.sin(elapsed * 1.9 + b.phase) * 0.035;
+          b.group.rotation.z = Math.sin(elapsed * 1.4 + b.phase) * 0.04;
+        }
       }
     }
 
+    cityParkDetailGroup.visible = highDetail;
     windowGlowMat.emissiveIntensity = isNightOrDusk ? 2.05 : 0;
     glassCurtainMat.emissiveIntensity = isNightOrDusk ? 1.15 : 0;
     cityLampBulbMat.emissiveIntensity = isNightOrDusk ? 2.55 : 0;
