@@ -2052,6 +2052,30 @@ class SoundEngine {
   playJump() {
     this.playTone(250, 480, 0.13, 'sine', 0.095);
   }
+
+  playFestivalBeat(laneIdx: number, quality: 'perfect' | 'good' | 'miss') {
+    if (quality === 'miss') {
+      this.playTone(150, 95, 0.12, 'triangle', 0.07);
+      return;
+    }
+    const scale = [523.25, 587.33, 659.25, 783.99];
+    const freq = scale[Math.abs(laneIdx) % scale.length];
+    // Warm Madal hand-drum thump + bright festive bell tone
+    this.playTone(135, 78, 0.09, 'sine', quality === 'perfect' ? 0.14 : 0.09, 0);
+    this.playTone(
+      freq,
+      quality === 'perfect' ? freq * 1.03 : freq,
+      quality === 'perfect' ? 0.18 : 0.12,
+      'triangle',
+      quality === 'perfect' ? 0.13 : 0.08,
+      0.01
+    );
+  }
+
+  playFestivalServe() {
+    this.playTone(659.25, 659.25, 0.08, 'sine', 0.1, 0);
+    this.playTone(987.77, 1046.5, 0.16, 'triangle', 0.12, 0.07);
+  }
 }
 
 export const sound = new SoundEngine();

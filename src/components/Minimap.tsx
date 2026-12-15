@@ -47,6 +47,7 @@ const NEIGHBORHOOD_LANDMARKS: Array<{
   { label: 'Dream Mart Shop', x: -15.6, z: 9.0, room: 'outdoor', color: 'bg-orange-500' },
   { label: 'Skyline Office', x: 18.5, z: 9.0, room: 'outdoor', color: 'bg-sky-500' },
   { label: 'Pashupati Mandir', x: 28.6, z: 22.8, room: 'outdoor', color: 'bg-rose-600' },
+  { label: 'Festival Pavilion', x: 10.0, z: 31.4, room: 'outdoor', color: 'bg-fuchsia-500' },
   { label: 'Suspension Bridge', x: 42.0, z: 22.5, room: 'outdoor', color: 'bg-cyan-500' },
   { label: 'Lalitpur City', x: -124.0, z: 74.0, room: 'outdoor', color: 'bg-amber-600' },
   { label: 'Pokhara Lakeside', x: -158.0, z: -12.0, room: 'outdoor', color: 'bg-sky-500' },

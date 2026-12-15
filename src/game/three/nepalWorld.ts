@@ -2597,6 +2597,119 @@ export function createNepalSurroundings(
     obstacles.push({ minX: bx - 1.05, maxX: bx + 1.05, minZ: 34.0, maxZ: 34.85 });
   });
 
+  // Neighborhood Weekly Festival Courtyard Stage & Food Stall (x: 10.0, z: 31.4..34.1)
+  const festGroup = new THREE.Group();
+  festGroup.position.set(10.0, 0, 31.4);
+  const stageDeck = new THREE.Mesh(
+    track(new THREE.BoxGeometry(4.2, 0.08, 3.0)),
+    track(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.78 }))
+  );
+  stageDeck.position.y = 0.04;
+  stageDeck.receiveShadow = true;
+  festGroup.add(stageDeck);
+
+  const festCrimsonMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.75 })
+  );
+  const danceMat = new THREE.Mesh(
+    track(new THREE.BoxGeometry(3.4, 0.02, 2.2)),
+    festCrimsonMat
+  );
+  danceMat.position.y = 0.085;
+  danceMat.receiveShadow = true;
+  festGroup.add(danceMat);
+
+  const poleCoords: [number, number][] = [
+    [-1.95, -1.35],
+    [1.95, -1.35],
+    [-1.95, 1.35],
+    [1.95, 1.35],
+  ];
+  const poleGeo = track(new THREE.CylinderGeometry(0.06, 0.075, 2.7, 7));
+  const lanternGeo = track(new THREE.SphereGeometry(0.14, 8, 8));
+  poleCoords.forEach(([px, pz]) => {
+    const pole = new THREE.Mesh(poleGeo, newariWoodMat);
+    pole.position.set(px, 1.35, pz);
+    pole.castShadow = true;
+    festGroup.add(pole);
+
+    const lantern = new THREE.Mesh(lanternGeo, marigoldMat);
+    lantern.position.set(px, 2.55, pz);
+    festGroup.add(lantern);
+  });
+
+  // Overhead festival banner beam & bunting flags
+  const frontBeam = new THREE.Mesh(
+    track(new THREE.BoxGeometry(4.1, 0.08, 0.08)),
+    newariWoodMat
+  );
+  frontBeam.position.set(0, 2.65, -1.35);
+  festGroup.add(frontBeam);
+
+  const pennantColors = [0xf59e0b, 0xef4444, 0x10b981, 0xec4899, 0x38bdf8];
+  const flagGeo = track(new THREE.ConeGeometry(0.12, 0.24, 3));
+  for (let pi = 0; pi < 9; pi++) {
+    const flag = new THREE.Mesh(
+      flagGeo,
+      track(
+        new THREE.MeshStandardMaterial({
+          color: pennantColors[pi % pennantColors.length],
+          roughness: 0.6,
+        })
+      )
+    );
+    flag.position.set(-1.6 + pi * 0.4, 2.5, -1.35);
+    flag.rotation.x = Math.PI;
+    festGroup.add(flag);
+  }
+
+  // Adjacent Momo & Sel Roti Food Stall Counter
+  const foodStall = new THREE.Group();
+  foodStall.position.set(0, 0, 2.7);
+  const counterBase = new THREE.Mesh(
+    track(new THREE.BoxGeometry(3.0, 1.0, 0.95)),
+    redBrickMat
+  );
+  counterBase.position.y = 0.5;
+  counterBase.castShadow = true;
+  foodStall.add(counterBase);
+  const counterTop = new THREE.Mesh(
+    track(new THREE.BoxGeometry(3.15, 0.08, 1.08)),
+    newariWoodMat
+  );
+  counterTop.position.y = 1.02;
+  foodStall.add(counterTop);
+  const stallRoof = new THREE.Mesh(
+    track(new THREE.BoxGeometry(3.4, 0.12, 1.7)),
+    marigoldMat
+  );
+  stallRoof.position.set(0, 2.25, 0.05);
+  stallRoof.rotation.x = -0.14;
+  foodStall.add(stallRoof);
+  const sPostGeo = track(new THREE.CylinderGeometry(0.05, 0.05, 2.25, 6));
+  [-1.4, 1.4].forEach((sx) => {
+    const sPost = new THREE.Mesh(sPostGeo, newariWoodMat);
+    sPost.position.set(sx, 1.12, 0.42);
+    foodStall.add(sPost);
+  });
+  // Steamer pot & sel roti tray props on counter
+  const momoPot = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.22, 0.22, 0.34, 10)),
+    track(new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.65, roughness: 0.3 }))
+  );
+  momoPot.position.set(-0.65, 1.23, 0);
+  foodStall.add(momoPot);
+  const selRotiTray = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.28, 0.24, 0.06, 12)),
+    marigoldMat
+  );
+  selRotiTray.position.set(0.55, 1.09, 0);
+  foodStall.add(selRotiTray);
+
+  festGroup.add(foodStall);
+  southParkGroup.add(festGroup);
+  obstacles.push({ minX: 8.4, maxX: 11.6, minZ: 33.45, maxZ: 34.75 });
+
   // West Village Roadside Plaza & Tea Stall Pavilion (x: -48, z: 5.5)
   const westPlaza = new THREE.Group();
   westPlaza.position.set(-48.5, 0, 5.5);

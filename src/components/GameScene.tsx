@@ -57,6 +57,8 @@ import {
   StationId,
   WeatherType,
 } from '../game/types';
+import { computeWeatherFromState } from '../game/weather';
+export { computeWeatherFromState };
 
 export interface JoystickInput {
   dx: number;
@@ -220,18 +222,6 @@ const OFFICE_TO_HOME_CURVE = new THREE.CatmullRomCurve3(
   false,
   'centripetal'
 );
-
-export function computeWeatherFromState(
-  timeMinutes: number,
-  mode: GameState['weatherMode']
-): WeatherType {
-  if (mode === 'rainy') return 'rainy';
-  if (timeMinutes >= 1230 || timeMinutes < 340) return 'night';
-  if ((timeMinutes >= 340 && timeMinutes < 430) || (timeMinutes >= 1050 && timeMinutes < 1230)) {
-    return 'sunset';
-  }
-  return 'sunny';
-}
 
 function detectRoom(x: number, z: number, bounds: HouseWorldRefs['bounds']): RoomId {
   if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) {
@@ -947,7 +937,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     const camera = new THREE.PerspectiveCamera(
       computeFovForAspect(initAspect, Boolean(stateRef.current.settings.wideFov)),
       initAspect,
-      0.1,
+      0.24,
       isTouchDevice ? 430 : 1050
     );
 
@@ -1794,6 +1784,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       }
 
       if (!farFromHomeNow) {
+        worldRefs.gardenBed.updateAnimations(elapsed);
         for (let fi = 0; fi < worldRefs.wallFans.length; fi++) {
           const wf = worldRefs.wallFans[fi];
           wf.bladesPivot.rotation.z -= delta * 13.5;
@@ -2263,9 +2254,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
         doorsOpen.bathroom = false;
         doorsOpen.kitchen = false;
         doorsOpen.bedroom = false;
-        nextX = THREE.MathUtils.damp(pPos.x, 3.2, 8, delta);
-        nextZ = THREE.MathUtils.damp(pPos.z, 7.38, 8, delta);
-        pPos.yaw = Math.PI;
+        nextX = THREE.MathUtils.damp(pPos.x, 1.62, 8, delta);
+        nextZ = THREE.MathUtils.damp(pPos.z, 6.25, 8, delta);
+        pPos.yaw = Math.PI / 2;
       } else if (drivenVehicle && !isLiveChore) {
         isDrivingNow = true;
         isFlyingNow = false;
@@ -4376,8 +4367,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
       );
 
       // 4. Weather & Day/Night Lighting + Natural Sky/Clouds/Sun/Moon
-      const weather = computeWeatherFromState(mins, gs.weatherMode);
+      const weather = computeWeatherFromState(mins, gs.weatherMode, gs.day);
       updateLightingForTime(mins, weather, elapsed, delta);
+      if (gs.garden?.plots) {
+        worldRefs.gardenBed.syncPlots(gs.garden.plots, gs.day, weather === 'rainy');
+      }
       const focusShadowX = drivenPlane
         ? drivenPlane.x
         : drivenHeli
@@ -4759,11 +4753,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
             _camGoal.set(-2.62, 1.56, 10.22);
           }
         } else if (isGardenChore) {
-          _lookTarget.set(3.2, 0.72, 6.45);
+          _lookTarget.set(2.65, 0.58, 6.25);
           if (isPortrait) {
-            _camGoal.set(4.55 + 0.35 * pull, 1.92 + 0.25 * pull, 9.45 + 0.45 * pull);
+            _camGoal.set(1.92 + 0.25 * pull, 1.88 + 0.25 * pull, 9.25 + 0.4 * pull);
           } else {
-            _camGoal.set(4.85, 1.78, 8.95);
+            _camGoal.set(1.98, 1.76, 8.95);
           }
         } else if (isWatchTVChore) {
           _lookTarget.set(-0.15, 1.12, -4.35);

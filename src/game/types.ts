@@ -103,7 +103,7 @@ export type TaskId =
   | 'watch_tv'
   | 'sleep';
 
-export type MiniGameId = TaskId | 'umesh_office';
+export type MiniGameId = TaskId | 'umesh_office' | 'festival';
 
 export type PurnimaAction =
   | 'idle'
@@ -234,7 +234,8 @@ export type StationId =
   | 'talk_sita'
   | 'talk_maya'
   | 'talk_priya'
-  | 'talk_rina';
+  | 'talk_rina'
+  | 'festival_stage';
 
 export interface InteractiveStation {
   id: StationId;
@@ -308,6 +309,37 @@ export interface GameSettings {
   hudLayout?: HudLayoutMap;
 }
 
+export type GardenCropId =
+  | 'tomato'
+  | 'spinach'
+  | 'chili'
+  | 'strawberry'
+  | 'marigold'
+  | 'rose';
+
+export interface GardenPlotState {
+  plotIndex: number;
+  cropId: GardenCropId | null;
+  plantedDay: number;
+  growthDays: number;
+  lastWateredDay: number;
+}
+
+export interface GardenState {
+  plots: GardenPlotState[];
+  totalHarvested: number;
+  flowersBloomed: number;
+}
+
+export interface FestivalProgress {
+  eventsPlayed: number;
+  weeksCelebrated: number[];
+  bestDanceScore: number;
+  bestStallScore: number;
+  totalNeighborsServed: number;
+  lastPlayedDay: number;
+}
+
 export interface GameState {
   started: boolean;
   money: number;
@@ -338,6 +370,8 @@ export interface GameState {
   finances: FinancialLedger;
   weeklyChallenges: WeeklyChallenge[];
   achievements: AchievementBadge[];
+  festival?: FestivalProgress;
+  garden?: GardenState;
   tutorialStep: number; // 0..4, 5 = completed
   settings: GameSettings;
   lastSavedAt: number;
@@ -353,4 +387,5 @@ export type ActiveModal =
   | 'pets'
   | 'missions'
   | 'album'
+  | 'garden'
   | 'settings';

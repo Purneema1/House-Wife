@@ -1,4 +1,5 @@
 import { createInitialGameState } from './catalog';
+import { normalizeGardenState } from './garden';
 import { buildHudLayoutFromSettings } from './hudLayout';
 import { GameState } from './types';
 
@@ -68,11 +69,32 @@ export function loadGameState(): GameState {
         ? parsed.completedTasksToday
         : base.completedTasksToday,
       weeklyChallenges: Array.isArray(parsed.weeklyChallenges)
-        ? parsed.weeklyChallenges
+        ? [
+            ...parsed.weeklyChallenges,
+            ...base.weeklyChallenges.filter(
+              (bc) => !parsed.weeklyChallenges?.some((pc) => pc.id === bc.id)
+            ),
+          ]
         : base.weeklyChallenges,
       achievements: Array.isArray(parsed.achievements)
-        ? parsed.achievements
+        ? [
+            ...parsed.achievements,
+            ...base.achievements.filter(
+              (ba) => !parsed.achievements?.some((pa) => pa.id === ba.id)
+            ),
+          ]
         : base.achievements,
+      festival: {
+        eventsPlayed: parsed.festival?.eventsPlayed ?? base.festival?.eventsPlayed ?? 0,
+        weeksCelebrated: Array.isArray(parsed.festival?.weeksCelebrated)
+          ? parsed.festival!.weeksCelebrated
+          : [],
+        bestDanceScore: parsed.festival?.bestDanceScore ?? 0,
+        bestStallScore: parsed.festival?.bestStallScore ?? 0,
+        totalNeighborsServed: parsed.festival?.totalNeighborsServed ?? 0,
+        lastPlayedDay: parsed.festival?.lastPlayedDay ?? 0,
+      },
+      garden: normalizeGardenState(parsed.garden),
     };
   } catch {
     return base;

@@ -311,8 +311,8 @@ export function createAirportComplex(
   staticGroup.add(apron);
 
   // Road connector drop-off curb linking airport_terminal_drive cleanly to Terminal Entrance
-  const terminalCurb = new THREE.Mesh(new THREE.BoxGeometry(22, 0.036, 2.8), concreteMat);
-  terminalCurb.position.set(136, 0.018, 7.8);
+  const terminalCurb = new THREE.Mesh(new THREE.BoxGeometry(22, 0.048, 2.8), concreteMat);
+  terminalCurb.position.set(136, 0.024, 7.8);
   terminalCurb.receiveShadow = true;
   staticGroup.add(terminalCurb);
 

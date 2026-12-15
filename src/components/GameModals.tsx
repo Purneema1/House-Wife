@@ -14,6 +14,7 @@ import {
   Move,
   Music,
   Package,
+  PartyPopper,
   PawPrint,
   Play,
   RotateCcw,
@@ -22,6 +23,7 @@ import {
   ShoppingBag,
   Sliders,
   Sparkles,
+  Sprout,
   TrendingUp,
   Volume2,
   VolumeX,
@@ -36,6 +38,7 @@ import {
   SHOP_CATALOG,
   SUNGLASSES_CATALOG,
 } from '../game/catalog';
+import { getFestivalSchedule } from '../game/festival';
 import { sound } from '../game/sound';
 import {
   ActiveModal,
@@ -49,7 +52,7 @@ import {
   ShopItemDef,
   SunglassesId,
 } from '../game/types';
-import { AlbumPhoto } from '../game/photoAlbum';
+import { AlbumPhoto, PendingPhotoDraft, PhotoCategory } from '../game/photoAlbum';
 import { PhotoAlbumModal } from './PhotoAlbumModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import { OutfitPhoto, ShoePhoto, ShopItemPhoto, SunglassesPhoto } from './ShopItemPhoto';
@@ -74,9 +77,20 @@ interface GameModalsProps {
   onUpdateSettings: (patch: Partial<GameState['settings']>) => void;
   onWeatherChange: (mode: GameState['weatherMode']) => void;
   onOpenHudCustomizer: () => void;
+  onOpenFestival?: () => void;
   capturedPhotos: AlbumPhoto[];
   canCaptureFromWorld: boolean;
-  onTakePhoto: () => void;
+  pendingPhotoDraft: PendingPhotoDraft | null;
+  onStartCameraMode: () => void;
+  onSaveDraftPhoto: (
+    draft: PendingPhotoDraft,
+    title: string,
+    caption: string,
+    category: PhotoCategory
+  ) => void;
+  onClearPhotoDraft: () => void;
+  onSetPendingPhotoDraft: (draft: PendingPhotoDraft) => void;
+  onMovePhotoCategory: (id: string, category: PhotoCategory) => void;
   onDeletePhoto: (id: string) => void;
   onUpdatePhotoCaption: (id: string, caption: string) => void;
   isFullscreen?: boolean;
@@ -405,9 +419,15 @@ export const GameModals: React.FC<GameModalsProps> = ({
   onUpdateSettings,
   onWeatherChange,
   onOpenHudCustomizer,
+  onOpenFestival,
   capturedPhotos,
   canCaptureFromWorld,
-  onTakePhoto,
+  pendingPhotoDraft,
+  onStartCameraMode,
+  onSaveDraftPhoto,
+  onClearPhotoDraft,
+  onSetPendingPhotoDraft,
+  onMovePhotoCategory,
   onDeletePhoto,
   onUpdatePhotoCaption,
   isFullscreen = false,
@@ -424,9 +444,14 @@ export const GameModals: React.FC<GameModalsProps> = ({
   if (activeModal === 'album') {
     return (
       <PhotoAlbumModal
-        capturedPhotos={capturedPhotos}
+        userPhotos={capturedPhotos}
         canCaptureFromWorld={canCaptureFromWorld}
-        onTakePhoto={onTakePhoto}
+        pendingDraft={pendingPhotoDraft}
+        onStartCameraMode={onStartCameraMode}
+        onSaveDraftPhoto={onSaveDraftPhoto}
+        onClearDraft={onClearPhotoDraft}
+        onSetPendingDraft={onSetPendingPhotoDraft}
+        onMovePhotoCategory={onMovePhotoCategory}
         onDeletePhoto={onDeletePhoto}
         onUpdatePhotoCaption={onUpdatePhotoCaption}
         onClose={onClose}
@@ -547,6 +572,34 @@ export const GameModals: React.FC<GameModalsProps> = ({
                 <Images className="w-4 h-4 text-amber-600" />
                 <span>Photo Album</span>
               </button>
+
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  onOpenModal('garden');
+                }}
+                className="py-3 px-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-950 font-semibold text-sm flex items-center gap-2.5 min-h-[48px]"
+              >
+                <Sprout className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Family Garden</span>
+              </button>
+
+              {onOpenFestival && (
+                <button
+                  onClick={() => {
+                    sound.playTap();
+                    onOpenFestival();
+                  }}
+                  className="py-3 px-4 rounded-2xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-bold text-sm flex items-center gap-2.5 min-h-[48px]"
+                >
+                  <PartyPopper className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span className="truncate">
+                    {getFestivalSchedule(gameState.day).isGrandFestivalDay
+                      ? 'Festival (2x Live!)'
+                      : 'Neighborhood Festival'}
+                  </span>
+                </button>
+              )}
 
               <button
                 onClick={() => {
@@ -1308,6 +1361,30 @@ export const GameModals: React.FC<GameModalsProps> = ({
         onClose={onClose}
       >
         <div className="space-y-5">
+          {onOpenFestival && (
+            <div className="p-4 rounded-2xl border border-amber-300 bg-amber-50 flex items-center justify-between gap-3">
+              <div>
+                <div className="font-display font-bold text-sm text-amber-950 flex items-center gap-1.5">
+                  <PartyPopper className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>Week {getFestivalSchedule(gameState.day).weekNumber} Neighborhood Festival</span>
+                </div>
+                <div className="text-xs text-amber-800 mt-0.5">
+                  {getFestivalSchedule(gameState.day).isGrandFestivalDay
+                    ? 'Grand Festival Day is live! Join dance & food stalls for 2x rewards.'
+                    : `Dance & run food stalls together · Grand Day in ${getFestivalSchedule(gameState.day).daysUntilGrandFestival}d`}
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  onOpenFestival();
+                }}
+                className="px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shrink-0 min-h-[42px] active:scale-95 transition"
+              >
+                Play Event
+              </button>
+            </div>
+          )}
           <div>
             <h4 className="font-display font-bold text-sm text-slate-900 mb-2 flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-orange-500" />

@@ -1,3 +1,4 @@
+import { createInitialGardenState } from './garden';
 import {
   AchievementBadge,
   GameState,
@@ -1197,6 +1198,26 @@ export const INITIAL_WEEKLY_CHALLENGES: WeeklyChallenge[] = [
     rewardXp: 100,
     claimed: false,
   },
+  {
+    id: 'wc_festival_1',
+    title: 'Neighborhood Festival Star',
+    description: 'Join the Weekly Neighborhood Festival for community dance or food stalls.',
+    target: 1,
+    progress: 0,
+    rewardCoins: 240,
+    rewardXp: 180,
+    claimed: false,
+  },
+  {
+    id: 'wc_garden_harvest',
+    title: 'Backyard Harvest',
+    description: 'Harvest 4 fresh vegetables, fruits, or flowers from your garden beds.',
+    target: 4,
+    progress: 0,
+    rewardCoins: 175,
+    rewardXp: 130,
+    claimed: false,
+  },
 ];
 
 export const INITIAL_ACHIEVEMENTS: AchievementBadge[] = [
@@ -1234,6 +1255,20 @@ export const INITIAL_ACHIEVEMENTS: AchievementBadge[] = [
     description: 'Grow Purnima’s TikTok channel past 1,000 followers.',
     unlocked: false,
     rewardCoins: 300,
+  },
+  {
+    id: 'ach_festival_duo',
+    title: 'Festival Heartbeat',
+    description: 'Celebrate Community Dance & Food Stalls with Umesh.',
+    unlocked: false,
+    rewardCoins: 160,
+  },
+  {
+    id: 'ach_green_thumb',
+    title: 'Home Garden Harvester',
+    description: 'Grow and harvest 3 garden vegetables or flower bouquets.',
+    unlocked: false,
+    rewardCoins: 120,
   },
   {
     id: 'ach_millionaire',
@@ -1309,6 +1344,15 @@ export function createInitialGameState(): GameState {
     },
     weeklyChallenges: INITIAL_WEEKLY_CHALLENGES.map((c) => ({ ...c })),
     achievements: INITIAL_ACHIEVEMENTS.map((a) => ({ ...a })),
+    festival: {
+      eventsPlayed: 0,
+      weeksCelebrated: [],
+      bestDanceScore: 0,
+      bestStallScore: 0,
+      totalNeighborsServed: 0,
+      lastPlayedDay: 0,
+    },
+    garden: createInitialGardenState(),
     tutorialStep: 0,
     settings: {
       soundEnabled: true,

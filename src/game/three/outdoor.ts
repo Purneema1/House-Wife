@@ -1317,11 +1317,8 @@ export function buildGardenAndStreetWorld(
   const warmFlowers = [0xf43f5e, 0xfacc15, 0xf97316, 0xec4899, 0xffffff];
   const coolFlowers = [0xa855f7, 0xf43f5e, 0xfbbf24, 0x38bdf8, 0xf472b6];
 
-  // Right front garden flower beds (clear on all levels: x: 2.1..4.3, z: 5.7..6.8)
-  const rightGardenBed = createFlowerBed(2.1, 1.05, warmFlowers);
-  rightGardenBed.position.set(3.2, 0, 6.25);
-  root.add(rightGardenBed);
-  obstacles.push({ minX: 2.1, maxX: 4.3, minZ: 5.68, maxZ: 6.82 });
+  // Front Yard Garden Beds (interactive 6-plot vegetable & flower beds built in house.ts at x: 3.2, z: 6.25)
+  obstacles.push({ minX: 2.0, maxX: 4.4, minZ: 5.58, maxZ: 6.92 });
 
   // Left front garden flower bed (always positioned clear of dog house / Lv5 pool)
   if (level < 5) {
@@ -1593,8 +1590,8 @@ export function buildGardenAndStreetWorld(
     color: 0xf8fafc,
     roughness: 0.78,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
   });
   const dashGeo = new THREE.PlaneGeometry(1.75, 0.14);
   dashGeo.rotateX(-Math.PI / 2);
@@ -1603,25 +1600,26 @@ export function buildGardenAndStreetWorld(
     if (Math.abs(dx) < 2.2) continue;
     if (dx > 35.2 && dx < 49.6) continue;
     if (
-      Math.abs(dx - -189.5) < 4.0 ||
-      Math.abs(dx - -169) < 3.6 ||
-      Math.abs(dx - -142) < 3.6 ||
-      Math.abs(dx - -64.5) < 5.0 ||
-      Math.abs(dx - -56) < 3.6 ||
-      Math.abs(dx - -42) < 3.6 ||
-      Math.abs(dx - 106) < 4.0 ||
-      Math.abs(dx - 120) < 3.0 ||
-      Math.abs(dx - 152) < 3.0 ||
-      Math.abs(dx - 274) < 3.6
+      Math.abs(dx - -190.5) < 4.5 ||
+      Math.abs(dx - -169) < 4.0 ||
+      Math.abs(dx - -142) < 4.0 ||
+      Math.abs(dx - -64.5) < 5.2 ||
+      Math.abs(dx - -56) < 4.0 ||
+      Math.abs(dx - -42) < 4.0 ||
+      Math.abs(dx - 106) < 4.2 ||
+      Math.abs(dx - 120) < 3.8 ||
+      Math.abs(dx - 152) < 3.8 ||
+      Math.abs(dx - 274) < 4.0
     ) {
       continue;
     }
     dashXs.push(dx);
   }
   const dashInst = new THREE.InstancedMesh(dashGeo, stripeMat, dashXs.length);
+  dashInst.renderOrder = 2;
   const dashDummy = new THREE.Object3D();
   for (let i = 0; i < dashXs.length; i++) {
-    dashDummy.position.set(dashXs[i], 0.025, 13.8);
+    dashDummy.position.set(dashXs[i], 0.056, 13.8);
     dashDummy.updateMatrix();
     dashInst.setMatrixAt(i, dashDummy.matrix);
   }
@@ -1634,14 +1632,15 @@ export function buildGardenAndStreetWorld(
   zebraGeo.rotateX(-Math.PI / 2);
   for (let zz = 11.48; zz <= 16.12; zz += 0.76) {
     const zebra = new THREE.Mesh(zebraGeo, stripeMat);
-    zebra.position.set(0, 0.026, zz);
+    zebra.position.set(0, 0.058, zz);
+    zebra.renderOrder = 2;
     root.add(zebra);
   }
 
   // Far-side paved sidewalk segmented cleanly around south-side road T-junction mouths
   const farSidewalkMat = new THREE.MeshStandardMaterial({ color: 0x82513e, roughness: 0.88, metalness: 0.02 });
   [
-    [-186.2, -144.8],
+    [-186.2, -145.6],
     [-138.2, -59.8],
     [-53.2, -45.4],
     [-39.0, 36.0],
@@ -1649,8 +1648,8 @@ export function buildGardenAndStreetWorld(
     [110.0, 270.8],
   ].forEach(([sx1, sx2]) => {
     const len = sx2 - sx1;
-    const seg = new THREE.Mesh(new THREE.BoxGeometry(len, 0.032, 1.3), farSidewalkMat);
-    seg.position.set((sx1 + sx2) * 0.5, 0.016, 17.2);
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(len, 0.044, 1.3), farSidewalkMat);
+    seg.position.set((sx1 + sx2) * 0.5, 0.022, 17.3);
     seg.receiveShadow = true;
     root.add(seg);
   });
@@ -1727,7 +1726,8 @@ export function buildGardenAndStreetWorld(
     });
     const poolMesh = new THREE.Mesh(poolGeo, poolMat);
     poolMesh.rotation.x = -Math.PI / 2;
-    poolMesh.position.set(0, 0.032, 0.62);
+    poolMesh.position.set(0, 0.066, 0.62);
+    poolMesh.renderOrder = 3;
     poolMesh.visible = false;
     lamp.add(poolMesh);
 

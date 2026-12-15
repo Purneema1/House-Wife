@@ -644,8 +644,8 @@ export function createCityWorld(
       roughness: 0.84,
       metalness: 0.05,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     })
   );
   const roadShoulderMat = track(
@@ -660,8 +660,8 @@ export function createCityWorld(
       color: 0xfacc15,
       roughness: 0.65,
       polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     })
   );
   const whiteStripeMat = track(
@@ -669,8 +669,8 @@ export function createCityWorld(
       color: 0xf8fafc,
       roughness: 0.75,
       polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     })
   );
 
@@ -756,10 +756,10 @@ export function createCityWorld(
       const nx = -tan.z / len;
       const nz = tan.x / len;
 
-      // Keep bridge segments neatly tucked inside arched stone parapets without poking out
+      // Keep bridge segments neatly tucked inside arched stone parapets and cleanly proud of bridge deck
       const bridgeY = getCityBridgeFloorY(pt.x, pt.z);
       const halfW = bridgeY !== null ? Math.min(width * 0.5, 2.58) : width * 0.5;
-      const y = bridgeY !== null ? bridgeY + (isShoulder ? -0.09 : 0.024) : yBase;
+      const y = bridgeY !== null ? bridgeY + (isShoulder ? -0.1 : 0.038) : yBase;
 
       pos.push(pt.x - nx * halfW, y, pt.z - nz * halfW);
       pos.push(pt.x + nx * halfW, y, pt.z + nz * halfW);
@@ -814,6 +814,33 @@ export function createCityWorld(
     return (inWest || inEast) && Math.abs(z - 13.8) < 2.8 + extra;
   };
 
+  const JUNCTION_CENTERS: [number, number][] = [
+    [-190.5, 13.8],
+    [-169, -25.5],
+    [-169, 13.8],
+    [-142, 13.8],
+    [-74, 4],
+    [-62, 13.8],
+    [-56, 13.8],
+    [-42, 13.8],
+    [106, 13.8],
+    [120, 13.8],
+    [152, 13.8],
+    [252, 46],
+    [274, -14],
+    [274, 13.8],
+  ];
+
+  const isPointNearJunction = (x: number, z: number, radius: number): boolean => {
+    const rSq = radius * radius;
+    for (let i = 0; i < JUNCTION_CENTERS.length; i++) {
+      const dx = x - JUNCTION_CENTERS[i][0];
+      const dz = z - JUNCTION_CENTERS[i][1];
+      if (dx * dx + dz * dz < rSq) return true;
+    }
+    return false;
+  };
+
   WINDING_ROADS.forEach((road, roadIdx) => {
     const curve = new THREE.CatmullRomCurve3(
       road.points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
@@ -824,16 +851,17 @@ export function createCityWorld(
     const totalLen = curve.getLength();
     const segs = Math.max(24, Math.round(totalLen / 1.8));
 
-    // Raised paver border shoulder slightly wider beneath asphalt
-    const curbGeo = track(buildCurvedRoadRibbon(curve, road.width + 1.5, 0.009, segs, true));
+    // Raised paver border shoulder slightly wider beneath asphalt, uniquely staggered per road to avoid coplanar overlap
+    const curbGeo = track(buildCurvedRoadRibbon(curve, road.width + 1.5, 0.012 + roadIdx * 0.0004, segs, true));
     const curbMesh = new THREE.Mesh(curbGeo, roadShoulderMat);
     curbMesh.receiveShadow = true;
     group.add(curbMesh);
 
-    // Asphalt surface ribbon
-    const roadGeo = track(buildCurvedRoadRibbon(curve, road.width, 0.0185, segs, false));
+    // Asphalt surface ribbon uniquely staggered per road above straight highway (0.022) & plazas (0.008)
+    const roadGeo = track(buildCurvedRoadRibbon(curve, road.width, 0.026 + roadIdx * 0.0011, segs, false));
     const roadMesh = new THREE.Mesh(roadGeo, curvedAsphaltMat);
     roadMesh.receiveShadow = true;
+    roadMesh.renderOrder = 1;
     group.add(roadMesh);
 
     // Center dashed lane dividers (skip intersections, bridges, roundabouts & main highway crossings)
@@ -844,17 +872,20 @@ export function createCityWorld(
     for (let d = 1; d < numDashes; d++) {
       const t = d / numDashes;
       const p = curve.getPointAt(t);
-      if (getCityBridgeFloorY(p.x, p.z) !== null) continue;
-      if (!road.closed) {
-        if (Math.hypot(p.x - startPt[0], p.z - startPt[1]) < 3.4) continue;
-        if (Math.hypot(p.x - endPt[0], p.z - endPt[1]) < 3.4) continue;
+      if (getCityBridgeFloorY(p.x, p.z) !== null || (Math.abs(p.x - 42.5) < 8.0 && (Math.abs(p.z + 36) < 4 || Math.abs(p.z - 56) < 4))) {
+        continue;
       }
-      if (isPointNearRoundabout(p.x, p.z, 1.4)) continue;
-      if (isPointOnMainHighway(p.x, p.z, 0.9)) continue;
-      if (isPointNearOtherRoad(p.x, p.z, roadIdx, 1.1)) continue;
+      if (!road.closed) {
+        if (Math.hypot(p.x - startPt[0], p.z - startPt[1]) < 3.9) continue;
+        if (Math.hypot(p.x - endPt[0], p.z - endPt[1]) < 3.9) continue;
+      }
+      if (isPointNearRoundabout(p.x, p.z, 2.2)) continue;
+      if (isPointNearJunction(p.x, p.z, 4.0)) continue;
+      if (isPointOnMainHighway(p.x, p.z, 1.8)) continue;
+      if (isPointNearOtherRoad(p.x, p.z, roadIdx, 2.1)) continue;
       const tan = curve.getTangentAt(t);
       const yaw = Math.atan2(tan.x, tan.z);
-      dashPositions.push({ x: p.x, y: 0.031, z: p.z, yaw });
+      dashPositions.push({ x: p.x, y: 0.056, z: p.z, yaw });
     }
 
     const lampStep = isSoftwareGl ? 28 : 19;
@@ -878,10 +909,12 @@ export function createCityWorld(
     }
   });
 
-  // Instanced center dashes for curved roads
+  // Flat instanced center dashes for curved roads (avoids box side/bottom z-fighting)
   if (dashPositions.length > 0) {
-    const dashGeo = track(new THREE.BoxGeometry(0.14, 0.012, 1.75));
+    const dashGeo = track(new THREE.PlaneGeometry(0.14, 1.75));
+    dashGeo.rotateX(-Math.PI / 2);
     const dashInst = new THREE.InstancedMesh(dashGeo, dashMat, dashPositions.length);
+    dashInst.renderOrder = 2;
     const dDummy = new THREE.Object3D();
     dashPositions.forEach((dp, i) => {
       dDummy.position.set(dp.x, dp.y, dp.z);
@@ -900,33 +933,19 @@ export function createCityWorld(
   cityLampPoolsGroup.visible = false;
   group.add(cityLampPoolsGroup);
 
-  // Smooth paved asphalt junction aprons where curved avenues meet highways or each other
+  // Smooth paved asphalt junction aprons covering intersecting white highway lines & curbs cleanly
   const juncGeo = track(new THREE.CircleGeometry(3.65, 22));
   const juncCurbGeo = track(new THREE.CircleGeometry(4.35, 22));
-  [
-    [-191, 13.8],
-    [-169, -25.5],
-    [-169, 13.8],
-    [-142, 13.8],
-    [-74, 4],
-    [-62, 13.8],
-    [-56, 13.8],
-    [-42, 13.8],
-    [106, 13.8],
-    [120, 13.8],
-    [152, 13.8],
-    [252, 46],
-    [274, -14],
-    [274, 13.8],
-  ].forEach(([jx, jz]) => {
+  JUNCTION_CENTERS.forEach(([jx, jz], jIdx) => {
     const jCurb = new THREE.Mesh(juncCurbGeo, roadShoulderMat);
     jCurb.rotation.x = -Math.PI / 2;
-    jCurb.position.set(jx, 0.0085, jz);
+    jCurb.position.set(jx, 0.019 + jIdx * 0.0001, jz);
     group.add(jCurb);
     const jAsphalt = new THREE.Mesh(juncGeo, roundaboutAsphaltMat);
     jAsphalt.rotation.x = -Math.PI / 2;
-    jAsphalt.position.set(jx, 0.022, jz);
+    jAsphalt.position.set(jx, 0.043 + jIdx * 0.0002, jz);
     jAsphalt.receiveShadow = true;
+    jAsphalt.renderOrder = 1;
     group.add(jAsphalt);
   });
 
@@ -950,7 +969,7 @@ export function createCityWorld(
       roadShoulderMat
     );
     shoulder.rotation.x = -Math.PI / 2;
-    shoulder.position.y = 0.011;
+    shoulder.position.y = 0.021;
     rb.add(shoulder);
 
     // Asphalt ring
@@ -959,17 +978,21 @@ export function createCityWorld(
       roundaboutAsphaltMat
     );
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.02;
+    ring.position.y = 0.046;
     ring.receiveShadow = true;
+    ring.renderOrder = 1;
     rb.add(ring);
 
-    // Dashed inner lane guide ring
+    // Dashed inner lane guide ring (flat plane geometry to avoid z-fighting)
     const midR = (innerR + outerR) * 0.5;
+    const rbDashGeo = track(new THREE.PlaneGeometry(0.14, 1.35));
+    rbDashGeo.rotateX(-Math.PI / 2);
     for (let k = 0; k < 16; k++) {
       const a = (k / 16) * Math.PI * 2;
-      const d = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 0.01, 1.35)), whiteStripeMat);
-      d.position.set(Math.cos(a) * midR, 0.028, Math.sin(a) * midR);
+      const d = new THREE.Mesh(rbDashGeo, whiteStripeMat);
+      d.position.set(Math.cos(a) * midR, 0.058, Math.sin(a) * midR);
       d.rotation.y = -a;
+      d.renderOrder = 2;
       rb.add(d);
     }
 
@@ -1132,7 +1155,7 @@ export function createCityWorld(
   );
   lakeBed.rotation.x = -Math.PI / 2;
   lakeBed.scale.set(PHEWA_LAKE.rx + 0.9, PHEWA_LAKE.rz + 0.9, 1);
-  lakeBed.position.y = 0.022;
+  lakeBed.position.y = 0.016;
   lakeGroup.add(lakeBed);
 
   const lakeSurface = new THREE.Mesh(
@@ -1164,7 +1187,7 @@ export function createCityWorld(
   );
   shoreRing.rotation.x = -Math.PI / 2;
   shoreRing.scale.set(PHEWA_LAKE.rx, PHEWA_LAKE.rz, 1);
-  shoreRing.position.y = 0.04;
+  shoreRing.position.y = 0.032;
   lakeGroup.add(shoreRing);
 
   // Wooden Boating Pier Dock on East Shore extending into Phewa Lake
@@ -1389,15 +1412,15 @@ export function createCityWorld(
     });
   };
 
-  // --- City Plaza Pavements ---
+  // --- City Plaza Pavements (top at y=0.008, strictly below curbs 0.012+ & roads 0.022+) ---
   [
     { x: -126, z: 65, w: 56, d: 46, mat: plazaBrickMat, parent: lalitpurGroup }, // Lalitpur Heritage Plaza
     { x: -164, z: -4, w: 54, d: 34, mat: plazaSlateMat, parent: pokharaGroup }, // Pokhara Thamel & Hotel Strip
     { x: 91, z: 72, w: 52, d: 38, mat: plazaSlateMat, parent: suryaGroup }, // Surya Nagar Modern City
     { x: 274, z: 22, w: 52, d: 76, mat: plazaSlateMat, parent: biratGroup }, // Birat Downtown East Metro
   ].forEach((p) => {
-    const pad = new THREE.Mesh(track(new THREE.BoxGeometry(p.w, 0.022, p.d)), p.mat);
-    pad.position.set(p.x, 0.011, p.z);
+    const pad = new THREE.Mesh(track(new THREE.BoxGeometry(p.w, 0.008, p.d)), p.mat);
+    pad.position.set(p.x, 0.004, p.z);
     pad.receiveShadow = true;
     p.parent.add(pad);
   });
@@ -2033,28 +2056,29 @@ export function createCityWorld(
   // 6a. City Zebra Crosswalks on internal boulevards & chowk approaches
   const addCityZebra = (cx: number, cz: number, yaw: number, targetParent: THREE.Group = group) => {
     const zGrp = new THREE.Group();
-    zGrp.position.set(cx, 0.029, cz);
+    zGrp.position.set(cx, 0.058, cz);
     zGrp.rotation.y = yaw;
     for (let s = -2; s <= 2; s++) {
       const bar = new THREE.Mesh(track(new THREE.PlaneGeometry(0.42, 2.5)), whiteStripeMat);
       bar.rotation.x = -Math.PI / 2;
       bar.position.set(s * 0.72, 0, 0);
+      bar.renderOrder = 2;
       zGrp.add(bar);
     }
     targetParent.add(zGrp);
   };
   // Lalitpur
   addCityZebra(-124, 74.8, 0, lalitpurGroup);
-  addCityZebra(-138, 62, Math.PI / 2, lalitpurGroup);
+  addCityZebra(-138, 60.0, 0.34, lalitpurGroup);
   // Pokhara
-  addCityZebra(-156, -25.5, 0, pokharaGroup);
+  addCityZebra(-156, -26.3, 0, pokharaGroup);
   addCityZebra(-169, -12, Math.PI / 2, pokharaGroup);
   // Surya Nagar
   addCityZebra(92, 74.8, 0, suryaGroup);
-  addCityZebra(106, 62, Math.PI / 2, suryaGroup);
+  addCityZebra(108, 65.2, -0.15, suryaGroup);
   // Birat Metro
   addCityZebra(274, 4, Math.PI / 2, biratGroup);
-  addCityZebra(277, 50, Math.PI / 2, biratGroup);
+  addCityZebra(277.8, 50.8, Math.PI / 2 - 0.3, biratGroup);
 
   // 6b. City Plaza Benches & Colorful Marigold Flower Planters
   const benchWoodMat = track(new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.72 }));
@@ -2121,7 +2145,7 @@ export function createCityWorld(
   addCityPlanter(-139.0, 67.5, lalitpurDetail);
   addCityPlanter(-110.5, 67.0, lalitpurDetail);
   addCityPlanter(-124, 51, lalitpurDetail);
-  addCityPlanter(-138, 78.2, lalitpurDetail);
+  addCityPlanter(-138, 78.8, lalitpurDetail);
 
   // Pokhara Lakeside benches & planters
   addCityBench(-150, 19.6, 0, pokharaDetail);
@@ -2136,8 +2160,8 @@ export function createCityWorld(
   // Surya Nagar benches & planters
   addCityBench(77.5, 67.5, Math.PI / 2, suryaDetail);
   addCityBench(106, 56, -Math.PI / 2, suryaDetail);
-  addCityBench(82, 78.2, Math.PI, suryaDetail);
-  addCityBench(105, 78.2, Math.PI, suryaDetail);
+  addCityBench(82, 78.8, Math.PI, suryaDetail);
+  addCityBench(105, 78.8, Math.PI, suryaDetail);
   addCityPlanter(77.5, 69.5, suryaDetail);
   addCityPlanter(107.5, 60.5, suryaDetail);
   addCityPlanter(86, 51.5, suryaDetail);
@@ -2223,11 +2247,12 @@ export function createCityWorld(
   addStreetKiosk(258, 28, Math.PI / 2, 0xe11d48, 0xfacc15, biratDetail); // Birat Metro Snack & Chai Hub
   addStreetKiosk(258, 33, Math.PI / 2, 0x7c3aed, 0x38bdf8, biratDetail); // Birat Metro Bus Ticket Kiosk
 
-  // Filter curved-road streetlamps against ALL roads, roundabouts, main highway, Phewa Lake & obstacles
+  // Filter curved-road streetlamps against ALL roads, junctions, roundabouts, main highway, Phewa Lake & obstacles
   const isCityLampClear = (lx: number, lz: number): boolean => {
-    if (isPointOnMainHighway(lx, lz, 0.95)) return false;
-    if (isPointNearRoundabout(lx, lz, 0.95)) return false;
-    if (isPointNearOtherRoad(lx, lz, -1, 0.38)) return false;
+    if (isPointOnMainHighway(lx, lz, 1.35)) return false;
+    if (isPointNearRoundabout(lx, lz, 1.35)) return false;
+    if (isPointNearJunction(lx, lz, 4.6)) return false;
+    if (isPointNearOtherRoad(lx, lz, -1, 0.55)) return false;
     if (isInPhewaLake(lx, lz)) return false;
     for (let i = 0; i < obstacles.length; i++) {
       const ob = obstacles[i];
@@ -2268,7 +2293,7 @@ export function createCityWorld(
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         polygonOffset: true,
-        polygonOffsetFactor: -3,
+        polygonOffsetFactor: -5,
       })
     );
 
@@ -2276,6 +2301,7 @@ export function createCityWorld(
     const arms = new THREE.InstancedMesh(aGeo, poleMat, cityLampSpecs.length);
     const bulbs = new THREE.InstancedMesh(bGeo, cityLampBulbMat, cityLampSpecs.length);
     const pools = new THREE.InstancedMesh(poolGeo, poolMat, cityLampSpecs.length);
+    pools.renderOrder = 3;
     const lDummy = new THREE.Object3D();
 
     cityLampSpecs.forEach((sp, i) => {
@@ -2294,7 +2320,7 @@ export function createCityWorld(
       lDummy.updateMatrix();
       bulbs.setMatrixAt(i, lDummy.matrix);
 
-      lDummy.position.set(bx, 0.032, bz);
+      lDummy.position.set(bx, 0.066, bz);
       lDummy.rotation.set(-Math.PI / 2, 0, 0);
       lDummy.updateMatrix();
       pools.setMatrixAt(i, lDummy.matrix);

@@ -20,6 +20,7 @@ import {
   MessageCircle,
   Moon,
   Music,
+  PartyPopper,
   Pause,
   Plane,
   RotateCcw,
@@ -27,6 +28,7 @@ import {
   ShieldAlert,
   ShoppingBag,
   Sparkles,
+  Sprout,
   Sun,
   Sunrise,
   Users,
@@ -38,6 +40,7 @@ import {
 } from 'lucide-react';
 import { AiChatModal, ChatTarget } from './components/AiChatModal';
 import { GameModals } from './components/GameModals';
+import { GardenModal } from './components/GardenModal';
 import {
   DrivingHudInfo,
   GameScene,
@@ -54,6 +57,7 @@ import { LoadingScreen } from './components/LoadingScreen';
 import { TitleScreen } from './components/TitleScreen';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import { HudCustomizerToolbar } from './components/HudCustomizerToolbar';
+import { WeatherForecastWidget } from './components/WeatherForecastWidget';
 import { NEIGHBOR_SPECS } from './game/three/neighbors';
 import { DAILY_TASKS, HOUSE_LEVELS, createInitialGameState, getUmeshCareerInfo } from './game/catalog';
 import {
@@ -66,8 +70,18 @@ import {
   snapPct,
 } from './game/hudLayout';
 import { sound } from './game/sound';
+import { FestivalResultPayload, getFestivalSchedule } from './game/festival';
+import {
+  createInitialGardenState,
+  getGardenCrop,
+  isPlotMature,
+  waterAllPlots,
+  waterSinglePlot,
+} from './game/garden';
 import {
   AlbumPhoto,
+  PendingPhotoDraft,
+  PhotoCategory,
   getWorldLocationLabel,
   loadCapturedMemories,
   saveCapturedMemories,
@@ -83,6 +97,7 @@ import { getInteractiveStations } from './game/three/house';
 import {
   ActiveModal,
   GameState,
+  GardenCropId,
   GroceryId,
   HouseLevel,
   HudButtonConfig,
@@ -267,8 +282,11 @@ export default function App() {
   const liveChoreKindRef = useRef<MiniGameId | null>(null);
   const cameraZoomCmdRef = useRef<{ delta?: number; reset?: boolean } | null>(null);
   const capturePhotoTriggerRef = useRef<boolean>(false);
+  const viewfinderCapturePendingRef = useRef<boolean>(false);
   const [capturedPhotos, setCapturedPhotos] = useState<AlbumPhoto[]>(() => loadCapturedMemories());
   const [cameraFlash, setCameraFlash] = useState<boolean>(false);
+  const [photoCameraMode, setPhotoCameraMode] = useState<boolean>(false);
+  const [pendingPhotoDraft, setPendingPhotoDraft] = useState<PendingPhotoDraft | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const prevGaveMoneyRef = useRef<boolean>(gameState.umesh.gaveMoneyToday);
   const loadingMinDoneAtRef = useRef<number>(0);
@@ -282,6 +300,7 @@ export default function App() {
     largeMapOpen,
     stationChooser,
     customizingHud,
+    photoCameraMode,
   });
   backOverlayStateRef.current = {
     activeMiniGame,
@@ -290,6 +309,7 @@ export default function App() {
     largeMapOpen,
     stationChooser,
     customizingHud,
+    photoCameraMode,
   };
 
   useEffect(() => {
@@ -321,6 +341,9 @@ export default function App() {
       if (cur.customizingHud) {
         setCustomizingHud(false);
         setHudDraft(null);
+      } else if (cur.photoCameraMode) {
+        setPhotoCameraMode(false);
+        setActiveModal('album');
       } else if (cur.largeMapOpen) {
         setLargeMapOpen(false);
       } else if (cur.chatTarget) {
@@ -452,19 +475,44 @@ export default function App() {
     }, 1150);
   }, []);
 
-  const handleRequestCapture = useCallback(() => {
-    if (!worldMounted) return;
-    sound.unlockAudio(true);
-    sound.playCameraShutter();
-    setCameraFlash(true);
-    window.setTimeout(() => setCameraFlash(false), 180);
-    capturePhotoTriggerRef.current = true;
-  }, [worldMounted]);
+  const handleRequestCapture = useCallback(
+    (fromViewfinder = false) => {
+      if (!worldMounted) return;
+      sound.unlockAudio(true);
+      sound.playCameraShutter();
+      setCameraFlash(true);
+      window.setTimeout(() => setCameraFlash(false), 180);
+      viewfinderCapturePendingRef.current = fromViewfinder;
+      capturePhotoTriggerRef.current = true;
+    },
+    [worldMounted]
+  );
+
+  const handleStartCameraMode = useCallback(() => {
+    if (!worldMounted || showTitleScreen) return;
+    setActiveModal(null);
+    setPendingPhotoDraft(null);
+    setPhotoCameraMode(true);
+  }, [showTitleScreen, worldMounted]);
 
   const handlePhotoCaptured = useCallback(
     (payload: { dataUrl: string; x: number; z: number; room: RoomId }) => {
       const locationLabel = getWorldLocationLabel(payload.room, payload.x, payload.z);
       const timeLabel = formatGameClock(gameState.timeMinutes);
+      if (viewfinderCapturePendingRef.current) {
+        viewfinderCapturePendingRef.current = false;
+        setPhotoCameraMode(false);
+        setPendingPhotoDraft({
+          dataUrl: payload.dataUrl,
+          defaultTitle: `${locationLabel} Memory`,
+          defaultCaption: `Purnima & Umesh moment at ${locationLabel} on Day ${gameState.day}.`,
+          locationLabel,
+          dateLabel: `Day ${gameState.day} · ${timeLabel}`,
+          source: '3d',
+        });
+        setActiveModal('album');
+        return;
+      }
       const nextPhoto: AlbumPhoto = {
         id: `mem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         category: 'captured',
@@ -474,6 +522,7 @@ export default function App() {
         locationLabel,
         dateLabel: `Day ${gameState.day} · ${timeLabel}`,
         takenAt: Date.now(),
+        isCustom: true,
       };
       setCapturedPhotos((prev) => saveCapturedMemories([nextPhoto, ...prev]));
       setToastMessage(`Photo saved to Album (${locationLabel})!`);
@@ -482,6 +531,47 @@ export default function App() {
     },
     [gameState.day, gameState.timeMinutes]
   );
+
+  const handleSaveDraftPhoto = useCallback(
+    (draft: PendingPhotoDraft, title: string, caption: string, category: PhotoCategory) => {
+      const nextPhoto: AlbumPhoto = {
+        id: `mem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        category,
+        title,
+        caption,
+        src: draft.dataUrl,
+        locationLabel: draft.locationLabel,
+        dateLabel: draft.dateLabel,
+        takenAt: Date.now(),
+        isCustom: true,
+      };
+      setCapturedPhotos((prev) => saveCapturedMemories([nextPhoto, ...prev]));
+      setPendingPhotoDraft(null);
+      setToastMessage(
+        category === 'family'
+          ? 'Added to Family Photo Album!'
+          : 'Saved to Captured Memories!'
+      );
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 2600);
+    },
+    []
+  );
+
+  const handleMovePhotoCategory = useCallback((id: string, category: PhotoCategory) => {
+    setCapturedPhotos((prev) =>
+      saveCapturedMemories(
+        prev.map((p) => (p.id === id ? { ...p, category, isCustom: true } : p))
+      )
+    );
+    setToastMessage(
+      category === 'family'
+        ? 'Added to Family Photos!'
+        : 'Moved to Captured Memories!'
+    );
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 2400);
+  }, []);
 
   const handleDeletePhoto = useCallback((id: string) => {
     setCapturedPhotos((prev) => saveCapturedMemories(prev.filter((p) => p.id !== id)));
@@ -847,7 +937,8 @@ export default function App() {
       stationId === 'garden_gate' ||
       stationId === 'garden_bed' ||
       stationId === 'dog_spot' ||
-      stationId === 'office_portal'
+      stationId === 'office_portal' ||
+      stationId === 'festival_stage'
     ) {
       return 'outdoor';
     }
@@ -929,6 +1020,14 @@ export default function App() {
       }
       if (station.id === 'office_portal') {
         setActiveMiniGame('umesh_office');
+        return;
+      }
+      if (station.id === 'garden_bed') {
+        setActiveModal('garden');
+        return;
+      }
+      if (station.id === 'festival_stage') {
+        setActiveMiniGame('festival');
         return;
       }
       if (station.id === 'talk_umesh') {
@@ -1017,7 +1116,8 @@ export default function App() {
       id: MiniGameId,
       bonusCoins = 0,
       bonusFollowers = 0,
-      bonusLikes = 0
+      bonusLikes = 0,
+      festivalResult?: FestivalResultPayload
     ) => {
       setActiveMiniGame(null);
 
@@ -1032,6 +1132,72 @@ export default function App() {
       }
 
       setGameState((prev) => {
+        if (id === 'festival') {
+          if (!festivalResult) return prev;
+          const prevFest = prev.festival ?? {
+            eventsPlayed: 0,
+            weeksCelebrated: [],
+            bestDanceScore: 0,
+            bestStallScore: 0,
+            totalNeighborsServed: 0,
+            lastPlayedDay: 0,
+          };
+          const weeksCelebrated = prevFest.weeksCelebrated.includes(festivalResult.weekNumber)
+            ? prevFest.weeksCelebrated
+            : [...prevFest.weeksCelebrated, festivalResult.weekNumber];
+
+          let nextMoney = prev.money + festivalResult.totalCoins;
+          const nextAchievements = prev.achievements.map((a) => {
+            if (a.id === 'ach_festival_duo' && !a.unlocked) {
+              nextMoney += a.rewardCoins;
+              return { ...a, unlocked: true };
+            }
+            if (
+              a.id === 'ach_viral_creator' &&
+              prev.followers + festivalResult.followersGain >= 1000 &&
+              !a.unlocked
+            ) {
+              nextMoney += a.rewardCoins;
+              return { ...a, unlocked: true };
+            }
+            return a;
+          });
+
+          const nextChallenges = prev.weeklyChallenges.map((c) =>
+            c.id === 'wc_festival_1' ? { ...c, progress: c.progress + 1 } : c
+          );
+
+          sound.playLevelUp();
+          showToast(
+            `Festival complete! +$${festivalResult.totalCoins} · +${festivalResult.totalXp} XP · +${festivalResult.followersGain} Fans`
+          );
+
+          return {
+            ...prev,
+            money: nextMoney,
+            happiness: Math.min(100, prev.happiness + festivalResult.happinessGain),
+            xp: prev.xp + festivalResult.totalXp,
+            followers: prev.followers + festivalResult.followersGain,
+            likes: prev.likes + festivalResult.likesGain,
+            festival: {
+              eventsPlayed: prevFest.eventsPlayed + 1,
+              weeksCelebrated,
+              bestDanceScore: Math.max(prevFest.bestDanceScore, festivalResult.danceScore),
+              bestStallScore: Math.max(prevFest.bestStallScore, festivalResult.stallRevenue),
+              totalNeighborsServed:
+                prevFest.totalNeighborsServed + festivalResult.neighborsServed,
+              lastPlayedDay: prev.day,
+            },
+            finances: {
+              ...prev.finances,
+              totalEarned: prev.finances.totalEarned + festivalResult.totalCoins,
+              savings: nextMoney,
+            },
+            weeklyChallenges: nextChallenges,
+            achievements: nextAchievements,
+          };
+        }
+
         if (id === 'umesh_office') {
           const curLvl = Math.max(1, prev.umesh.officeLevel ?? 1);
           const curTier = getUmeshCareerInfo(curLvl);
@@ -1206,13 +1372,21 @@ export default function App() {
           prev.tutorialStep === 1 ? 2 : prev.tutorialStep;
 
         sound.playCoin();
+        const nextDayIsFestival = id === 'sleep' && getFestivalSchedule(nextDay).isGrandFestivalDay;
         showToast(
           id === 'sleep'
-            ? sleepSalaryBonus > 0
-              ? `Good morning Day ${nextDay}! +$${coins} sleep & +$${sleepSalaryBonus} Umesh salary`
-              : `Good morning Day ${nextDay}! Fresh sunrise at 6:00 AM (+$${coins})`
+            ? nextDayIsFestival
+              ? `Happy Day ${nextDay}! Weekly Grand Festival Day is live (2x Rewards)!`
+              : sleepSalaryBonus > 0
+                ? `Good morning Day ${nextDay}! +$${coins} sleep & +$${sleepSalaryBonus} Umesh salary`
+                : `Good morning Day ${nextDay}! Fresh sunrise at 6:00 AM (+$${coins})`
             : `${taskDef.title} complete! +$${coins} · +${xpGain} XP`
         );
+
+        const nextGarden =
+          id === 'water_garden'
+            ? waterAllPlots(prev.garden ?? createInitialGardenState(), prev.day).garden
+            : prev.garden;
 
         return {
           ...prev,
@@ -1231,6 +1405,7 @@ export default function App() {
           dirtyDishesCount: dirtyDishes,
           umesh,
           pets,
+          garden: nextGarden,
           finances: {
             ...prev.finances,
             salaryEarned: prev.finances.salaryEarned + sleepSalaryBonus,
@@ -1249,6 +1424,269 @@ export default function App() {
     },
     [showToast]
   );
+
+  const handlePlantGardenCrop = useCallback(
+    (plotIndex: number, cropId: GardenCropId) => {
+      const crop = getGardenCrop(cropId);
+      if (!crop) return;
+      const cur = gameStateRef.current;
+      if (cur.money < crop.seedCost) {
+        showToast(`Need $${crop.seedCost} for ${crop.name} seeds.`);
+        return;
+      }
+      sound.playTap();
+      showToast(`Planted ${crop.name} in Bed #${plotIndex + 1}! Water daily to grow.`);
+      setGameState((prev) => {
+        if (prev.money < crop.seedCost) return prev;
+        const garden = prev.garden ?? createInitialGardenState();
+        const nextPlots = garden.plots.map((p) =>
+          p.plotIndex === plotIndex
+            ? {
+                plotIndex,
+                cropId,
+                plantedDay: prev.day,
+                growthDays: 0,
+                lastWateredDay: 0,
+              }
+            : p
+        );
+        const nextMoney = prev.money - crop.seedCost;
+        return {
+          ...prev,
+          money: nextMoney,
+          garden: { ...garden, plots: nextPlots },
+          finances: {
+            ...prev.finances,
+            groceryExpenses: prev.finances.groceryExpenses + crop.seedCost,
+            savings: nextMoney,
+          },
+        };
+      });
+    },
+    [showToast]
+  );
+
+  const handleWaterGardenPlot = useCallback(
+    (plotIndex: number) => {
+      sound.playWaterPour();
+      setGameState((prev) => {
+        const garden = prev.garden ?? createInitialGardenState();
+        const target = garden.plots[plotIndex];
+        if (!target) return prev;
+        const res = waterSinglePlot(target, prev.day);
+        if (!res.didWater) return prev;
+        const crop = getGardenCrop(res.plot.cropId);
+        const nextPlots = garden.plots.map((p) =>
+          p.plotIndex === plotIndex ? res.plot : p
+        );
+
+        let completedToday = prev.completedTasksToday;
+        let nextMoney = prev.money;
+        let nextXp = prev.xp + 4;
+        let nextHappy = Math.min(100, prev.happiness + 1);
+        let nextChallenges = prev.weeklyChallenges;
+        let nextAchievements = prev.achievements;
+        let choreBonusMsg = '';
+
+        const waterTask = DAILY_TASKS.find((t) => t.id === 'water_garden');
+        const nextUndone = visibleTasks.find((t) => !prev.completedTasksToday.includes(t.id));
+        if (waterTask && nextUndone?.id === 'water_garden') {
+          completedToday = [...prev.completedTasksToday, 'water_garden'];
+          nextMoney += waterTask.rewardCoins;
+          nextXp += waterTask.rewardXp;
+          nextHappy = Math.min(100, prev.happiness + waterTask.rewardHappiness);
+          nextChallenges = prev.weeklyChallenges.map((c) =>
+            c.id === 'wc_tasks_10' ? { ...c, progress: c.progress + 1 } : c
+          );
+          nextAchievements = prev.achievements.map((a) => {
+            if (a.id === 'ach_first_chore' && !a.unlocked) {
+              nextMoney += a.rewardCoins;
+              return { ...a, unlocked: true };
+            }
+            return a;
+          });
+          choreBonusMsg = ` · Water Garden Task Done (+$${waterTask.rewardCoins})!`;
+        }
+
+        const matureNow = isPlotMature(res.plot);
+        showToast(
+          matureNow
+            ? `${crop?.name ?? 'Crop'} is ripe and ready to harvest!${choreBonusMsg}`
+            : `Watered ${crop?.name ?? 'bed'} (${res.plot.growthDays}/${crop?.growDays ?? 1}d)${choreBonusMsg}`
+        );
+
+        return {
+          ...prev,
+          money: nextMoney,
+          xp: nextXp,
+          happiness: nextHappy,
+          completedTasksToday: completedToday,
+          garden: { ...garden, plots: nextPlots },
+          weeklyChallenges: nextChallenges,
+          achievements: nextAchievements,
+          finances: {
+            ...prev.finances,
+            totalEarned: prev.finances.totalEarned + (nextMoney - prev.money),
+            savings: nextMoney,
+          },
+        };
+      });
+    },
+    [visibleTasks, showToast]
+  );
+
+  const handleWaterAllGardenPlots = useCallback(() => {
+    sound.playWaterPour();
+    setGameState((prev) => {
+      const garden = prev.garden ?? createInitialGardenState();
+      const { garden: nextGarden, wateredCount } = waterAllPlots(garden, prev.day);
+      if (wateredCount === 0) return prev;
+
+      let completedToday = prev.completedTasksToday;
+      let nextMoney = prev.money;
+      let nextXp = prev.xp + wateredCount * 4;
+      let nextHappy = Math.min(100, prev.happiness + wateredCount);
+      let nextChallenges = prev.weeklyChallenges;
+      let nextAchievements = prev.achievements;
+      let choreBonusMsg = '';
+
+      const waterTask = DAILY_TASKS.find((t) => t.id === 'water_garden');
+      const nextUndone = visibleTasks.find((t) => !prev.completedTasksToday.includes(t.id));
+      if (waterTask && nextUndone?.id === 'water_garden') {
+        completedToday = [...prev.completedTasksToday, 'water_garden'];
+        nextMoney += waterTask.rewardCoins;
+        nextXp += waterTask.rewardXp;
+        nextHappy = Math.min(100, prev.happiness + waterTask.rewardHappiness);
+        nextChallenges = prev.weeklyChallenges.map((c) =>
+          c.id === 'wc_tasks_10' ? { ...c, progress: c.progress + 1 } : c
+        );
+        nextAchievements = prev.achievements.map((a) => {
+          if (a.id === 'ach_first_chore' && !a.unlocked) {
+            nextMoney += a.rewardCoins;
+            return { ...a, unlocked: true };
+          }
+          return a;
+        });
+        choreBonusMsg = ` + Daily Task (+$${waterTask.rewardCoins})`;
+      }
+
+      showToast(`Watered ${wateredCount} garden ${wateredCount === 1 ? 'bed' : 'beds'}!${choreBonusMsg}`);
+      return {
+        ...prev,
+        money: nextMoney,
+        xp: nextXp,
+        happiness: nextHappy,
+        completedTasksToday: completedToday,
+        garden: nextGarden,
+        weeklyChallenges: nextChallenges,
+        achievements: nextAchievements,
+        finances: {
+          ...prev.finances,
+          totalEarned: prev.finances.totalEarned + (nextMoney - prev.money),
+          savings: nextMoney,
+        },
+      };
+    });
+  }, [visibleTasks, showToast]);
+
+  const handleHarvestGardenPlots = useCallback(
+    (plotIndices: number[]) => {
+      setGameState((prev) => {
+        const garden = prev.garden ?? createInitialGardenState();
+        let veggiesGain = 0;
+        let fruitsGain = 0;
+        let coinsGain = 0;
+        let xpGain = 0;
+        let happyGain = 0;
+        let harvestedCount = 0;
+        let flowersCount = 0;
+
+        const nextPlots = garden.plots.map((plot) => {
+          if (!plotIndices.includes(plot.plotIndex)) return plot;
+          const crop = getGardenCrop(plot.cropId);
+          if (!crop || !isPlotMature(plot)) return plot;
+          harvestedCount += 1;
+          if (crop.yieldGroceryId === 'vegetables') veggiesGain += crop.yieldGroceryAmount;
+          if (crop.yieldGroceryId === 'fruits') fruitsGain += crop.yieldGroceryAmount;
+          if (crop.kind === 'flower') flowersCount += 1;
+          coinsGain += crop.harvestCoins;
+          xpGain += crop.harvestXp;
+          happyGain += crop.harvestHappiness;
+          return {
+            plotIndex: plot.plotIndex,
+            cropId: null,
+            plantedDay: 0,
+            growthDays: 0,
+            lastWateredDay: 0,
+          };
+        });
+
+        if (harvestedCount === 0) return prev;
+
+        const totalHarvested = garden.totalHarvested + harvestedCount;
+        let nextMoney = prev.money + coinsGain;
+        const nextAchievements = prev.achievements.map((a) => {
+          if (a.id === 'ach_green_thumb' && totalHarvested >= 3 && !a.unlocked) {
+            nextMoney += a.rewardCoins;
+            return { ...a, unlocked: true };
+          }
+          return a;
+        });
+        const nextChallenges = prev.weeklyChallenges.map((c) =>
+          c.id === 'wc_garden_harvest' ? { ...c, progress: c.progress + harvestedCount } : c
+        );
+
+        const parts: string[] = [];
+        if (veggiesGain > 0) parts.push(`+${veggiesGain} Vegetables`);
+        if (fruitsGain > 0) parts.push(`+${fruitsGain} Fruits`);
+        if (coinsGain > 0) parts.push(`+$${coinsGain}`);
+        sound.playCoin();
+        showToast(`Harvested ${parts.join(' · ')} into pantry & wallet!`);
+
+        return {
+          ...prev,
+          money: nextMoney,
+          xp: prev.xp + xpGain,
+          happiness: Math.min(100, prev.happiness + happyGain),
+          groceries: {
+            ...prev.groceries,
+            vegetables: (prev.groceries.vegetables ?? 0) + veggiesGain,
+            fruits: (prev.groceries.fruits ?? 0) + fruitsGain,
+          },
+          garden: {
+            plots: nextPlots,
+            totalHarvested,
+            flowersBloomed: garden.flowersBloomed + flowersCount,
+          },
+          finances: {
+            ...prev.finances,
+            totalEarned: prev.finances.totalEarned + (nextMoney - prev.money),
+            savings: nextMoney,
+          },
+          weeklyChallenges: nextChallenges,
+          achievements: nextAchievements,
+        };
+      });
+    },
+    [showToast]
+  );
+
+  const handleClearGardenPlot = useCallback((plotIndex: number) => {
+    setGameState((prev) => {
+      const garden = prev.garden ?? createInitialGardenState();
+      return {
+        ...prev,
+        garden: {
+          ...garden,
+          plots: garden.plots.map((p) =>
+            p.plotIndex === plotIndex
+              ? { plotIndex, cropId: null, plantedDay: 0, growthDays: 0, lastWateredDay: 0 }
+              : p
+          ),
+        },
+      };
+    });
+  }, []);
 
   const gameStateRef = useRef(gameState);
   gameStateRef.current = gameState;
@@ -1490,8 +1928,26 @@ export default function App() {
 
   const currentWeather = computeWeatherFromState(
     gameState.timeMinutes,
-    gameState.weatherMode
+    gameState.weatherMode,
+    gameState.day
   );
+
+  // Natural rainwater automatically hydrates growing outdoor garden beds each rainy day
+  useEffect(() => {
+    if (!gameState.started || currentWeather !== 'rainy') return;
+    const garden = gameState.garden ?? createInitialGardenState();
+    const needsRainHydration = garden.plots.some(
+      (p) => p.cropId !== null && p.lastWateredDay < gameState.day
+    );
+    if (!needsRainHydration) return;
+    setGameState((prev) => {
+      const prevGarden = prev.garden ?? createInitialGardenState();
+      const { garden: hydratedGarden, wateredCount } = waterAllPlots(prevGarden, prev.day);
+      if (wateredCount === 0) return prev;
+      return { ...prev, garden: hydratedGarden };
+    });
+  }, [gameState.started, gameState.day, gameState.garden, currentWeather]);
+
   const currentLevelDef = HOUSE_LEVELS[gameState.level - 1];
   const savedHudLayout = useMemo(
     () => buildHudLayoutFromSettings(gameState.settings),
@@ -1637,6 +2093,7 @@ export default function App() {
   const nearStationLocked = Boolean(
     nearStation?.taskId &&
       nearStation.id !== 'sofa_tv' &&
+      nearStation.id !== 'garden_bed' &&
       activeSequentialTask &&
       activeSequentialTask.stationId !== nearStation.id
   );
@@ -1717,7 +2174,7 @@ export default function App() {
       )}
 
       {/* TOP HUD BAR (Left: Level/Clock/Weather | Right: Money/Happiness/XP) */}
-      {!showTitleScreen && !loadingOverlay.visible && activeMiniGame !== 'umesh_office' && (
+      {!showTitleScreen && !loadingOverlay.visible && !photoCameraMode && activeMiniGame !== 'umesh_office' && (
       <div
         className={`pointer-events-none fixed top-0 inset-x-0 z-20 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:p-4 flex items-start justify-between gap-1.5 sm:gap-2 transition-opacity ${
           customizingHud ? 'opacity-35' : ''
@@ -1725,7 +2182,7 @@ export default function App() {
       >
         {/* Top-Left Status Card */}
         <div className={`flex flex-col gap-1.5 min-w-0 flex-1 max-w-[202px] sm:max-w-[300px] ${customizingHud ? 'pointer-events-none' : 'pointer-events-auto'}`}>
-          <div className="rounded-xl sm:rounded-2xl bg-slate-900/85 border border-white/15 px-1.5 py-1.5 sm:px-3 sm:py-2 text-white shadow-lg flex flex-col gap-1 sm:gap-1.5 overflow-hidden">
+          <div className="relative rounded-xl sm:rounded-2xl bg-slate-900/85 border border-white/15 px-1.5 py-1.5 sm:px-3 sm:py-2 text-white shadow-lg flex flex-col gap-1 sm:gap-1.5">
             <div className="flex items-center gap-1 sm:gap-2 min-w-0">
               <button
                 onClick={() => {
@@ -1749,14 +2206,20 @@ export default function App() {
                   <span className="truncate">{formatGameClock(gameState.timeMinutes)}</span>
                   <span className="shrink-0">·</span>
                   <button
-                    onClick={() =>
+                    onClick={() => {
+                      sound.playTap();
                       setGameState((p) => ({
                         ...p,
-                        weatherMode: p.weatherMode === 'rainy' ? 'auto' : 'rainy',
-                      }))
-                    }
+                        weatherMode:
+                          p.weatherMode === 'auto'
+                            ? 'sunny'
+                            : p.weatherMode === 'sunny'
+                              ? 'rainy'
+                              : 'auto',
+                      }));
+                    }}
                     className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 shrink-0"
-                    title="Toggle Weather"
+                    title="Cycle Weather Mode (Auto / Sunny / Rainy)"
                   >
                     {currentWeather === 'rainy' ? (
                       <CloudRain className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -1859,6 +2322,21 @@ export default function App() {
                 </button>
               </div>
             </div>
+            <WeatherForecastWidget
+              currentDay={gameState.day}
+              currentWeather={currentWeather}
+              weatherMode={gameState.weatherMode}
+              onWeatherModeChange={(mode) => {
+                setGameState((p) => ({ ...p, weatherMode: mode }));
+                showToast(
+                  mode === 'auto'
+                    ? 'Weather set to Auto forecast cycle'
+                    : mode === 'rainy'
+                      ? 'Weather locked to Rainy'
+                      : 'Weather locked to Sunny'
+                );
+              }}
+            />
           </div>
 
           {/* Left Collapsible Daily Task List */}
@@ -2011,7 +2489,7 @@ export default function App() {
                   <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
                 </button>
                 <button
-                  onClick={handleRequestCapture}
+                  onClick={() => handleRequestCapture(false)}
                   aria-label="Take Photo Memory"
                   title="Snap Photo to Album"
                   className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 text-amber-300 flex items-center justify-center active:scale-90 transition"
@@ -2054,7 +2532,7 @@ export default function App() {
       )}
 
       {/* Playable Tutorial Banner */}
-      {!showTitleScreen && !customizingHud && gameState.started && gameState.tutorialStep < TUTORIAL_STEPS.length && !activeModal && !activeMiniGame && (
+      {!showTitleScreen && !customizingHud && !photoCameraMode && gameState.started && gameState.tutorialStep < TUTORIAL_STEPS.length && !activeModal && !activeMiniGame && (
         <div className="pointer-events-auto fixed top-24 left-1/2 -translate-x-1/2 z-20 w-[92vw] max-w-md rounded-2xl bg-amber-50 border-2 border-amber-400 px-4 py-3 shadow-xl flex items-start justify-between gap-3">
           <div>
             <div className="text-[11px] font-bold text-orange-600">
@@ -2228,7 +2706,7 @@ export default function App() {
           </div>
 
           {/* 2. Shortcuts Bar (Desktop labeled bar + Mobile compact icons) */}
-          {(activeHudLayout.shortcuts.visible || customizingHud) && (
+          {(activeHudLayout.shortcuts.visible || customizingHud) && !photoCameraMode && (
             <div
               {...getHudDragHandlers('shortcuts')}
               className={`fixed z-30 pointer-events-auto ${getHudPosClasses(activeHudLayout.shortcuts)} ${getHudOpacityClass(activeHudLayout.shortcuts.opacity)} ${getEditHighlightCls('shortcuts', activeHudLayout.shortcuts)}`}
@@ -2302,6 +2780,30 @@ export default function App() {
                   >
                     <Images className="w-4 h-4 text-amber-300" />
                     <span>Album</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      setActiveMiniGame('festival');
+                    }}
+                    className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 min-h-[40px] transition ${
+                      getFestivalSchedule(gameState.day).isGrandFestivalDay
+                        ? 'bg-amber-500/25 hover:bg-amber-500/40 border-amber-300/60 text-amber-100'
+                        : 'bg-white/10 hover:bg-white/20 border-transparent text-white'
+                    }`}
+                  >
+                    <PartyPopper className="w-4 h-4 text-rose-300" />
+                    <span>Festival</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playTap();
+                      setActiveModal('garden');
+                    }}
+                    className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+                  >
+                    <Sprout className="w-4 h-4 text-emerald-300" />
+                    <span>Garden</span>
                   </button>
                   <button
                     onClick={() => {
@@ -2481,6 +2983,7 @@ export default function App() {
           )}
 
           {/* 5. Jump / Horn Button */}
+          {!photoCameraMode && (
           <div
             {...getHudDragHandlers('jump')}
             className={`fixed z-30 pointer-events-auto ${getHudPosClasses(activeHudLayout.jump)} ${getHudOpacityClass(activeHudLayout.jump.opacity)} ${getEditHighlightCls('jump', activeHudLayout.jump, true)}`}
@@ -2518,8 +3021,10 @@ export default function App() {
               </button>
             </div>
           </div>
+          )}
 
           {/* 6. Action / Drive / Exit Button */}
+          {!photoCameraMode && (
           <div
             {...getHudDragHandlers('interact')}
             className={`fixed z-30 pointer-events-auto ${getHudPosClasses(activeHudLayout.interact)} ${getHudOpacityClass(activeHudLayout.interact.opacity)} ${getEditHighlightCls('interact', activeHudLayout.interact)}`}
@@ -2612,9 +3117,11 @@ export default function App() {
               </button>
             </div>
           </div>
+          )}
 
           {/* 7. Free-Positioned Camera Zoom & Settings Bar (always visible in Customizer or after dragging) */}
-          {(activeHudLayout.camera.freePos || customizingHud) &&
+          {!photoCameraMode &&
+            (activeHudLayout.camera.freePos || customizingHud) &&
             (activeHudLayout.camera.visible || customizingHud) && (
               <div
                 {...getHudDragHandlers('camera')}
@@ -2662,7 +3169,7 @@ export default function App() {
                       <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />
                     </button>
                     <button
-                      onClick={handleRequestCapture}
+                      onClick={() => handleRequestCapture(false)}
                       aria-label="Take Photo Memory"
                       className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 text-amber-300 flex items-center justify-center active:scale-90 transition"
                     >
@@ -2682,6 +3189,46 @@ export default function App() {
                 </div>
               </div>
             )}
+
+          {/* 3D PHOTO CAMERA VIEWFINDER OVERLAY */}
+          {photoCameraMode && (
+            <>
+              <div className="pointer-events-none fixed inset-6 sm:inset-10 z-20">
+                <div className="absolute top-0 left-0 w-7 h-7 border-t-2 border-l-2 border-white/80 rounded-tl-lg" />
+                <div className="absolute top-0 right-0 w-7 h-7 border-t-2 border-r-2 border-white/80 rounded-tr-lg" />
+                <div className="absolute bottom-0 left-0 w-7 h-7 border-b-2 border-l-2 border-white/80 rounded-bl-lg" />
+                <div className="absolute bottom-0 right-0 w-7 h-7 border-b-2 border-r-2 border-white/80 rounded-br-lg" />
+              </div>
+
+              <div className="pointer-events-none fixed top-4 inset-x-0 z-30 flex justify-center px-4">
+                <div className="px-3.5 py-1.5 rounded-xl bg-slate-950/75 border border-white/15 text-xs font-medium text-white shadow-lg">
+                  Frame your shot · Drag screen to rotate 360°
+                </div>
+              </div>
+
+              <div className="pointer-events-auto fixed bottom-6 right-4 sm:right-8 z-30 flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    setPhotoCameraMode(false);
+                    setActiveModal('album');
+                  }}
+                  className="px-3.5 py-3 rounded-2xl bg-slate-950/85 hover:bg-slate-900 border border-white/20 text-white text-xs sm:text-sm font-semibold shadow-xl"
+                >
+                  Back to Album
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRequestCapture(true)}
+                  className="px-4 py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 border-2 border-white text-slate-950 font-display font-bold text-xs sm:text-sm flex items-center gap-2 shadow-2xl active:scale-95 transition"
+                >
+                  <Camera className="w-4 h-4 sm:w-5 sm:h-5" />
+                  <span>Click Photo</span>
+                </button>
+              </div>
+            </>
+          )}
 
           {/* LIVE ON-SCREEN HUD CUSTOMIZER FLOATING TOOLBAR */}
           {customizingHud && hudDraft && (
@@ -2865,6 +3412,30 @@ export default function App() {
         houseName={currentLevelDef.name}
       />
 
+      {/* Interactive Family Garden Modal (Plant, Water Daily & Harvest Vegetables / Flowers) */}
+      {activeModal === 'garden' && (
+        <GardenModal
+          gameState={gameState}
+          weather={currentWeather}
+          isWaterTaskNext={activeSequentialTask?.id === 'water_garden'}
+          onPlantCrop={handlePlantGardenCrop}
+          onWaterPlot={handleWaterGardenPlot}
+          onWaterAll={handleWaterAllGardenPlots}
+          onHarvestPlot={(plotIdx) => handleHarvestGardenPlots([plotIdx])}
+          onHarvestAll={() =>
+            handleHarvestGardenPlots(
+              (gameState.garden?.plots ?? []).map((p) => p.plotIndex)
+            )
+          }
+          onClearPlot={handleClearGardenPlot}
+          onStart3DWaterChore={() => {
+            setActiveModal(null);
+            setActiveMiniGame('water_garden');
+          }}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
       {/* Menus, Mall, Daraz Wardrobe, Upgrades, Finances, Pets, Missions, Settings */}
       <GameModals
         activeModal={activeModal}
@@ -2964,9 +3535,19 @@ export default function App() {
           setGameState((p) => ({ ...p, weatherMode: mode }))
         }
         onOpenHudCustomizer={handleOpenHudCustomizer}
+        onOpenFestival={() => {
+          setActiveModal(null);
+          setShowTitleScreen(false);
+          setActiveMiniGame('festival');
+        }}
         capturedPhotos={capturedPhotos}
         canCaptureFromWorld={worldMounted && !showTitleScreen}
-        onTakePhoto={handleRequestCapture}
+        pendingPhotoDraft={pendingPhotoDraft}
+        onStartCameraMode={handleStartCameraMode}
+        onSaveDraftPhoto={handleSaveDraftPhoto}
+        onClearPhotoDraft={() => setPendingPhotoDraft(null)}
+        onSetPendingPhotoDraft={setPendingPhotoDraft}
+        onMovePhotoCategory={handleMovePhotoCategory}
         onDeletePhoto={handleDeletePhoto}
         onUpdatePhotoCaption={handleUpdatePhotoCaption}
         isFullscreen={isFullscreen || wantsFullscreen}

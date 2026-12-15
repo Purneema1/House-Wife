@@ -21,6 +21,7 @@ import {
   createRealisticVacuumModel,
 } from './pets';
 import { OutdoorWorldRig, buildGardenAndStreetWorld } from './outdoor';
+import { InteractiveGardenBedRig, createInteractiveGardenBed } from './gardenBeds';
 
 export interface ObstacleBox {
   minX: number;
@@ -124,6 +125,7 @@ export interface HouseWorldRefs {
   clockSecondPivot: THREE.Group | null;
   updateDigitalClock: (now: Date) => void;
   outdoor: OutdoorWorldRig;
+  gardenBed: InteractiveGardenBedRig;
   neighborHouses: NeighborHouseRig[];
   nepalWorld: NepalSurroundingsRig;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
@@ -336,11 +338,11 @@ export function getInteractiveStations(
     },
     {
       id: 'garden_bed',
-      label: 'Garden Flower Bed',
-      actionLabel: 'Water Garden Flowers',
-      x: 3.2,
-      z: 7.45,
-      radius: 1.75,
+      label: 'Family Garden Beds',
+      actionLabel: 'Plant, Water & Harvest',
+      x: 1.65,
+      z: 6.25,
+      radius: 2.55,
       taskId: 'water_garden',
     },
     {
@@ -358,6 +360,14 @@ export function getInteractiveStations(
       x: 28.6,
       z: 19.35,
       radius: 2.2,
+    },
+    {
+      id: 'festival_stage',
+      label: 'Neighborhood Festival Pavilion',
+      actionLabel: 'Join Festival Event',
+      x: 10.0,
+      z: 31.4,
+      radius: 2.7,
     }
   );
 
@@ -624,14 +634,16 @@ export function buildHouseWorld(
 
   const roadWest = new THREE.Mesh(new THREE.PlaneGeometry(228, 5.6), mats.roadAsphalt);
   roadWest.rotation.x = -Math.PI / 2;
-  roadWest.position.set(-78.0, 0.012, 13.8);
+  roadWest.position.set(-78.0, 0.022, 13.8);
   roadWest.receiveShadow = true;
+  roadWest.renderOrder = 1;
   root.add(roadWest);
 
   const roadEast = new THREE.Mesh(new THREE.PlaneGeometry(225.5, 5.6), mats.roadAsphalt);
   roadEast.rotation.x = -Math.PI / 2;
-  roadEast.position.set(161.25, 0.012, 13.8);
+  roadEast.position.set(161.25, 0.022, 13.8);
   roadEast.receiveShadow = true;
+  roadEast.renderOrder = 1;
   root.add(roadEast);
 
   const walkwayMat = mats.walkwayStone;
@@ -646,7 +658,7 @@ export function buildHouseWorld(
     roughness: 0.84,
   });
   const drivewayStartZ = bounds.maxZ + 0.05;
-  const drivewayLen = Math.max(4.0, 11.1 - drivewayStartZ);
+  const drivewayLen = Math.max(4.0, 10.98 - drivewayStartZ);
   const driveway = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.026, drivewayLen), drivewayMat);
   driveway.position.set(7.4, 0.013, drivewayStartZ + drivewayLen / 2);
   driveway.receiveShadow = true;
@@ -3579,6 +3591,11 @@ export function buildHouseWorld(
     root.add(poolGroup);
   }
 
+  // Interactive 6-Plot Vegetable & Flower Beds (Vegetables, Fruits & Puja Blooms)
+  const gardenBed = createInteractiveGardenBed();
+  gardenBed.group.position.set(3.2, 0, 6.25);
+  root.add(gardenBed.group);
+
   // Detailed Realistic Roadside Postbox Beside the Front Garden Gate + Stepping Stones + Flower Planters
   const postboxGroup = new THREE.Group();
   postboxGroup.position.set(1.66, 0, 10.18);
@@ -3744,16 +3761,16 @@ export function buildHouseWorld(
       roughness: 0.88,
       metalness: 0.02,
     });
-    const seg = new THREE.Mesh(new THREE.BoxGeometry(len, 0.042, 1.35), segMat);
-    seg.position.set((x1 + x2) * 0.5, 0.021, 10.65);
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(len, 0.044, 1.35), segMat);
+    seg.position.set((x1 + x2) * 0.5, 0.022, 10.28);
     seg.receiveShadow = true;
     root.add(seg);
   };
 
   [
-    [-186.2, -172.0],
-    [-166.0, -70.5],
-    [-61.5, 36.0],
+    [-186.2, -172.4],
+    [-165.6, -71.2],
+    [-61.2, 36.0],
     [48.5, 102.2],
     [110.5, 117.5],
     [154.5, 270.8],
@@ -3978,9 +3995,9 @@ export function buildHouseWorld(
   officeGroup.position.set(18.5, 0, 4.2);
   root.add(officeGroup);
 
-  // Office Parking Bay connected straight to main road (world x: 18.5, z: 9.0)
-  const officeParking = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.026, 4.7), drivewayMat);
-  officeParking.position.set(0, 0.013, 4.8);
+  // Office Parking Bay connected flush to main road curb (world x: 18.5, z: 6.65..10.98)
+  const officeParking = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.026, 4.33), drivewayMat);
+  officeParking.position.set(0, 0.013, 4.615);
   officeParking.receiveShadow = true;
   officeGroup.add(officeParking);
 
@@ -5484,6 +5501,7 @@ export function buildHouseWorld(
     clockSecondPivot,
     updateDigitalClock,
     outdoor,
+    gardenBed,
     neighborHouses,
     nepalWorld,
     bounds,
@@ -5532,6 +5550,7 @@ export function buildHouseWorld(
       catFeeding.dispose();
       dogFeeding.dispose();
       petTower.dispose();
+      gardenBed.dispose();
       bathroomMirror.dispose();
       const disposedGeos = new Set<THREE.BufferGeometry>();
       const disposedMats = new Set<THREE.Material>();

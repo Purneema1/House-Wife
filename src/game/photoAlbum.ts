@@ -19,11 +19,21 @@ export interface AlbumPhoto {
   dateLabel: string;
   takenAt: number;
   featured?: boolean;
+  isCustom?: boolean;
   fallbackTone?: string;
 }
 
+export interface PendingPhotoDraft {
+  dataUrl: string;
+  defaultTitle: string;
+  defaultCaption: string;
+  locationLabel: string;
+  dateLabel: string;
+  source: '3d' | 'upload';
+}
+
 const PHOTO_ALBUM_STORAGE_KEY = 'purnima_umesh_photo_album_v1';
-const MAX_CAPTURED_MEMORIES = 24;
+const MAX_USER_ALBUM_PHOTOS = 30;
 
 export const FAMILY_PHOTOS: AlbumPhoto[] = [
   {
@@ -108,9 +118,14 @@ export function loadCapturedMemories(): AlbumPhoto[] {
           typeof item === 'object' &&
           typeof (item as AlbumPhoto).id === 'string' &&
           typeof (item as AlbumPhoto).src === 'string' &&
-          (item as AlbumPhoto).category === 'captured'
+          ((item as AlbumPhoto).category === 'captured' ||
+            (item as AlbumPhoto).category === 'family')
       )
-      .slice(0, MAX_CAPTURED_MEMORIES);
+      .map((item) => ({
+        ...item,
+        isCustom: true,
+      }))
+      .slice(0, MAX_USER_ALBUM_PHOTOS);
   } catch {
     return [];
   }
@@ -118,8 +133,9 @@ export function loadCapturedMemories(): AlbumPhoto[] {
 
 export function saveCapturedMemories(photos: AlbumPhoto[]): AlbumPhoto[] {
   let candidate = photos
-    .filter((p) => p.category === 'captured')
-    .slice(0, MAX_CAPTURED_MEMORIES);
+    .filter((p) => p.category === 'captured' || p.category === 'family')
+    .map((p) => ({ ...p, isCustom: true }))
+    .slice(0, MAX_USER_ALBUM_PHOTOS);
 
   while (candidate.length >= 0) {
     try {
@@ -133,6 +149,33 @@ export function saveCapturedMemories(photos: AlbumPhoto[]): AlbumPhoto[] {
     }
   }
   return candidate;
+}
+
+export async function compressImageFileToDataUrl(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not read image file'));
+      el.src = objectUrl;
+    });
+    const maxDim = 960;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const targetW = Math.max(160, Math.round((img.width || 640) * scale));
+    const targetH = Math.max(120, Math.round((img.height || 480) * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas context unavailable');
+    }
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+    return canvas.toDataURL('image/jpeg', 0.84);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 export function getWorldLocationLabel(room: RoomId, x: number, z: number): string {

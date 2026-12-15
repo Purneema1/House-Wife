@@ -17,8 +17,10 @@ import {
   generateOfficeQuestionsForLevel,
   getUmeshCareerInfo,
 } from '../game/catalog';
+import { FestivalResultPayload } from '../game/festival';
 import { sound } from '../game/sound';
 import { GameState, MiniGameId } from '../game/types';
+import { FestivalMiniGame } from './FestivalMiniGame';
 
 interface MiniGamesModalProps {
   miniGameId: MiniGameId;
@@ -30,7 +32,8 @@ interface MiniGamesModalProps {
     id: MiniGameId,
     bonusCoins?: number,
     bonusFollowers?: number,
-    bonusLikes?: number
+    bonusLikes?: number,
+    festivalResult?: FestivalResultPayload
   ) => void;
   onClose: () => void;
 }
@@ -147,6 +150,24 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [miniGameId]
   );
+
+  if (miniGameId === 'festival') {
+    return (
+      <FestivalMiniGame
+        gameState={gameState}
+        onFinish={(result) =>
+          onComplete(
+            'festival',
+            result.totalCoins,
+            result.followersGain,
+            result.likesGain,
+            result
+          )
+        }
+        onClose={onClose}
+      />
+    );
+  }
 
   const renderContent = () => {
     if (missingGroceries.length > 0) {
