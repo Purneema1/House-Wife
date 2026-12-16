@@ -16,6 +16,7 @@ import {
   HouseWorldRefs,
   ReusedExteriorContext,
   buildHouseWorld,
+  getHouseBounds,
   getInteractiveStations,
 } from '../game/three/house';
 import { sound } from '../game/sound';
@@ -57,7 +58,7 @@ import {
   StationId,
   WeatherType,
 } from '../game/types';
-import { computeWeatherFromState } from '../game/weather';
+import { computeWeatherFromState, getDayForecast } from '../game/weather';
 export { computeWeatherFromState };
 
 export interface JoystickInput {
@@ -70,6 +71,8 @@ const _cullProjMat = new THREE.Matrix4();
 const _cullFrustum = new THREE.Frustum();
 const _cullSphere = new THREE.Sphere();
 const _cullCenter = new THREE.Vector3();
+const _rainSplashDummy = new THREE.Object3D();
+const _rainSplashColor = new THREE.Color();
 
 const STRUCTURAL_SHOP_IDS = new Set<ShopItemId>([
   'refrigerator',
@@ -100,6 +103,30 @@ export interface MinimapSnapshot {
   currentRoom: RoomId;
   targetX?: number;
   targetZ?: number;
+}
+
+export interface MinimapChannel {
+  getSnapshot: () => MinimapSnapshot;
+  subscribe: (listener: (snap: MinimapSnapshot) => void) => () => void;
+  publish: (snap: MinimapSnapshot) => void;
+}
+
+export function createMinimapChannel(initial: MinimapSnapshot): MinimapChannel {
+  let current = initial;
+  const listeners = new Set<(snap: MinimapSnapshot) => void>();
+  return {
+    getSnapshot: () => current,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    publish: (snap) => {
+      current = snap;
+      listeners.forEach((fn) => fn(snap));
+    },
+  };
 }
 
 export interface RoomDoorsState {
@@ -171,7 +198,8 @@ interface GameSceneProps {
   onNearStationChange: (station: InteractiveStation | null) => void;
   onRoomChange: (room: RoomId, doors: RoomDoorsState) => void;
   onInteractKey: () => void;
-  onMinimapUpdate: (snap: MinimapSnapshot) => void;
+  minimapChannel?: MinimapChannel;
+  onMinimapUpdate?: (snap: MinimapSnapshot) => void;
   onDrivingChange?: (info: DrivingHudInfo) => void;
   onWorldToast?: (message: string) => void;
   onUmeshDeliverSalary?: () => void;
@@ -784,6 +812,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
   onNearStationChange,
   onRoomChange,
   onInteractKey,
+  minimapChannel,
   onMinimapUpdate,
   onDrivingChange,
   onWorldToast,
@@ -817,6 +846,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
   const interactCallbackRef = useRef(onInteractKey);
   interactCallbackRef.current = onInteractKey;
+
+  const minimapChannelRef = useRef(minimapChannel);
+  minimapChannelRef.current = minimapChannel;
 
   const minimapCallbackRef = useRef(onMinimapUpdate);
   minimapCallbackRef.current = onMinimapUpdate;
@@ -885,29 +917,32 @@ export const GameScene: React.FC<GameSceneProps> = ({
     const maxTargetDpr = isSoftwareGl
       ? 1
       : isTouchDevice
-        ? Math.min(1.85, Math.max(1.5, window.devicePixelRatio || 1.5))
-        : Math.min(2.0, window.devicePixelRatio || 1.5);
-    const getCrispDpr = (quality: 'high' | 'standard') => {
+        ? 1.2
+        : 1.5;
+    const getCrispDpr = (quality: 'high' | 'standard', adaptiveLow = false) => {
       if (isSoftwareGl) return 1;
-      const devDpr = window.devicePixelRatio || 1.5;
+      const devDpr = window.devicePixelRatio || 1.25;
+      if (isTouchDevice) {
+        return quality === 'high' && !adaptiveLow ? Math.min(devDpr, maxTargetDpr) : Math.min(devDpr, 1);
+      }
       return quality === 'high'
-        ? Math.min(devDpr, maxTargetDpr)
-        : Math.min(devDpr, isTouchDevice ? 1.45 : 1.5);
+        ? Math.min(devDpr, adaptiveLow ? 1.25 : maxTargetDpr)
+        : Math.min(devDpr, 1.25);
     };
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: !isSoftwareGl && !isTouchDevice,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = isTouchDevice ? 1.24 : 1.14;
+    renderer.toneMappingExposure = isTouchDevice ? 1.26 : 1.14;
     renderer.setPixelRatio(getCrispDpr(stateRef.current.settings.displayQuality));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.shadowMap.enabled =
       !isSoftwareGl && stateRef.current.settings.displayQuality === 'high';
-    renderer.shadowMap.autoUpdate = !(isSoftwareGl || isTouchDevice);
-    renderer.shadowMap.type = isSoftwareGl || isTouchDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.type = isTouchDevice ? THREE.BasicShadowMap : THREE.PCFShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -917,14 +952,18 @@ export const GameScene: React.FC<GameSceneProps> = ({
     scene.background = new THREE.Color(0x5bc0f8);
     scene.fog = new THREE.Fog(
       0x5bc0f8,
-      isTouchDevice ? 60 : 95,
-      isTouchDevice ? 145 : 245
+      isTouchDevice ? 52 : 95,
+      isTouchDevice ? 126 : 245
     );
 
-    if (!isSoftwareGl) {
+    let pmremEnvTexture: THREE.Texture | null = null;
+    if (!isSoftwareGl && !isTouchDevice) {
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
-      scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-      scene.environmentIntensity = isTouchDevice ? 0.58 : 0.44;
+      pmremEnvTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+      if (stateRef.current.settings.displayQuality === 'high') {
+        scene.environment = pmremEnvTexture;
+      }
+      scene.environmentIntensity = 0.42;
       pmremGenerator.dispose();
     }
 
@@ -938,23 +977,23 @@ export const GameScene: React.FC<GameSceneProps> = ({
       computeFovForAspect(initAspect, Boolean(stateRef.current.settings.wideFov)),
       initAspect,
       0.24,
-      isTouchDevice ? 430 : 1050
+      isTouchDevice ? 300 : 950
     );
 
-    const ambientFill = new THREE.AmbientLight(0xfff7ed, isTouchDevice ? 0.44 : 0.22);
+    const ambientFill = new THREE.AmbientLight(0xfff7ed, isTouchDevice ? 0.5 : 0.24);
     scene.add(ambientFill);
 
-    const hemiLight = new THREE.HemisphereLight(0xbbe8ff, 0x4f7736, 0.86);
+    const hemiLight = new THREE.HemisphereLight(0xbbe8ff, 0x4f7736, isTouchDevice ? 0.94 : 0.88);
     scene.add(hemiLight);
 
     const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.65);
     sunLight.position.set(18, 26, 16);
     sunLight.castShadow = !isSoftwareGl && stateRef.current.settings.displayQuality === 'high';
-    const shadowRes = isSoftwareGl ? 512 : isTouchDevice ? 1024 : 1536;
-    const shadowSpan = isTouchDevice ? 16 : 26;
+    const shadowRes = isSoftwareGl || isTouchDevice ? 512 : 1024;
+    const shadowSpan = isTouchDevice ? 12 : 22;
     sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = isTouchDevice ? 68 : 96;
+    sunLight.shadow.camera.far = isTouchDevice ? 56 : 88;
     sunLight.shadow.camera.left = -shadowSpan;
     sunLight.shadow.camera.right = shadowSpan;
     sunLight.shadow.camera.top = shadowSpan;
@@ -964,7 +1003,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     scene.add(sunLight);
     scene.add(sunLight.target);
 
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, isTouchDevice ? 0.56 : 0.42);
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, isTouchDevice ? 0.58 : 0.42);
     rimLight.position.set(-16, 12, -18);
     scene.add(rimLight);
 
@@ -973,7 +1012,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
     scene.add(skyAtmosphere.group);
 
     loadProgressCallbackRef.current?.(50, 'Building dream house & city...');
-    const mats = createMaterialLibrary(renderer.capabilities.getMaxAnisotropy(), isSoftwareGl);
+    const mats = createMaterialLibrary(
+      renderer.capabilities.getMaxAnisotropy(),
+      isSoftwareGl,
+      isTouchDevice
+    );
     let worldRefs: HouseWorldRefs = buildHouseWorld(
       stateRef.current.level,
       stateRef.current.ownedItems,
@@ -1034,24 +1077,89 @@ export const GameScene: React.FC<GameSceneProps> = ({
     swimRipple.visible = false;
     scene.add(swimRipple);
 
-    const rainCount = 450;
-    const rainPositions = new Float32Array(rainCount * 3);
+    // Realistic Wind-Slanted Rain Streaks (player-following 3D volume) + Expanding Puddle Splash Ripples
+    const rainCount = isSoftwareGl ? 220 : isTouchDevice ? 360 : 720;
+    const rainPositions = new Float32Array(rainCount * 6);
+    const rainColors = new Float32Array(rainCount * 6);
+    const rainX = new Float32Array(rainCount);
+    const rainY = new Float32Array(rainCount);
+    const rainZ = new Float32Array(rainCount);
+    const rainSpeed = new Float32Array(rainCount);
+    const rainLen = new Float32Array(rainCount);
     for (let i = 0; i < rainCount; i++) {
-      rainPositions[i * 3] = (Math.random() - 0.5) * 34;
-      rainPositions[i * 3 + 1] = Math.random() * 14;
-      rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 34;
+      rainX[i] = (Math.random() - 0.5) * 36;
+      rainY[i] = Math.random() * 17;
+      rainZ[i] = (Math.random() - 0.5) * 36;
+      rainSpeed[i] = 16.5 + Math.random() * 7.5;
+      rainLen[i] = 0.42 + Math.random() * 0.42;
+      // Head vertex (crisp silver-white) -> Tail vertex (soft slate mist)
+      const ci = i * 6;
+      rainColors[ci] = 0.88;
+      rainColors[ci + 1] = 0.94;
+      rainColors[ci + 2] = 1.0;
+      rainColors[ci + 3] = 0.4;
+      rainColors[ci + 4] = 0.52;
+      rainColors[ci + 5] = 0.68;
     }
     const rainGeo = new THREE.BufferGeometry();
     rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
-    const rainMat = new THREE.PointsMaterial({
-      color: 0xcbd5e1,
-      size: 0.14,
+    rainGeo.setAttribute('color', new THREE.BufferAttribute(rainColors, 3));
+    const rainMat = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+    });
+    const rainStreaks = new THREE.LineSegments(rainGeo, rainMat);
+    rainStreaks.visible = false;
+    rainStreaks.frustumCulled = false;
+    scene.add(rainStreaks);
+
+    const splashCount = isSoftwareGl ? 24 : isTouchDevice ? 40 : 72;
+    const splashGeo = new THREE.RingGeometry(0.055, 0.11, 12);
+    splashGeo.rotateX(-Math.PI / 2);
+    const splashMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
       transparent: true,
       opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
     });
-    const rainPoints = new THREE.Points(rainGeo, rainMat);
-    rainPoints.visible = false;
-    scene.add(rainPoints);
+    const rainSplashMesh = new THREE.InstancedMesh(splashGeo, splashMat, splashCount);
+    rainSplashMesh.visible = false;
+    rainSplashMesh.frustumCulled = false;
+    const splashX = new Float32Array(splashCount);
+    const splashY = new Float32Array(splashCount);
+    const splashZ = new Float32Array(splashCount);
+    const splashAge = new Float32Array(splashCount);
+    const splashDur = new Float32Array(splashCount);
+    const splashScale = new Float32Array(splashCount);
+    for (let i = 0; i < splashCount; i++) {
+      splashX[i] = (Math.random() - 0.5) * 24;
+      splashZ[i] = (Math.random() - 0.5) * 24;
+      splashY[i] = 0.032;
+      splashAge[i] = Math.random();
+      splashDur[i] = 0.28 + Math.random() * 0.2;
+      splashScale[i] = 1.2 + Math.random() * 1.15;
+      _rainSplashDummy.position.set(splashX[i], splashY[i], splashZ[i]);
+      _rainSplashDummy.scale.setScalar(0.5);
+      _rainSplashDummy.updateMatrix();
+      rainSplashMesh.setMatrixAt(i, _rainSplashDummy.matrix);
+      rainSplashMesh.setColorAt(i, _rainSplashColor.setRGB(0, 0, 0));
+    }
+    rainSplashMesh.instanceMatrix.needsUpdate = true;
+    if (rainSplashMesh.instanceColor) rainSplashMesh.instanceColor.needsUpdate = true;
+    scene.add(rainSplashMesh);
+
+    let wetFactor = 0;
+    let lightningFlash = 0;
+    let lightningEchoTimer = 0;
+    let lightningEchoMag = 0;
+    sound.setThunderCallback((intensity) => {
+      lightningFlash = Math.max(lightningFlash, Math.min(1, intensity * 0.95));
+      lightningEchoTimer = 0.095;
+      lightningEchoMag = Math.min(0.85, intensity * 0.72);
+    });
 
     loadProgressCallbackRef.current?.(88, 'Finishing 3D shaders...');
     if (!isSoftwareGl) {
@@ -1244,6 +1352,31 @@ export const GameScene: React.FC<GameSceneProps> = ({
     let wasFarFromHome = false;
     let wasLiveChore = false;
     let minimapTimer = 0;
+    let ambientAudioTimer = 0;
+    let proximityScanTimer = 0;
+    let lastWallClockSec = -1;
+    let cachedStationsSig = '';
+    let cachedBaseStations: InteractiveStation[] = [];
+    let cachedClosestStation: InteractiveStation | null = null;
+    let cachedGuideTarget: InteractiveStation | null = null;
+    let cachedNearbyVeh: {
+      id: number;
+      kind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter';
+      label: string;
+      x: number;
+      z: number;
+    } | null = null;
+    let lastMapPx = NaN;
+    let lastMapPz = NaN;
+    let lastMapYaw = NaN;
+    let lastMapUx = NaN;
+    let lastMapUz = NaN;
+    let lastMapUVis = true;
+    let lastMapRoom: RoomId = 'living';
+    let lastMapTx: number | undefined = undefined;
+    let lastMapTz: number | undefined = undefined;
+    let lastShadowFocusX = NaN;
+    let lastShadowFocusZ = NaN;
     let frameId = 0;
     let lastTime = performance.now();
     let elapsed = 0;
@@ -1274,6 +1407,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
       z: startMins >= 560 && startMins < 1096 ? 8.9 : 7.6,
       yaw: startMins >= 560 && startMins < 1096 ? Math.PI : 0,
     };
+
+    camera.position.set(pPos.x, pPos.y + 4.8, pPos.z + 6.2);
+    camera.lookAt(pPos.x, pPos.y + 1.0, pPos.z);
+    camera.updateMatrixWorld();
+    _cullProjMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    _cullFrustum.setFromProjectionMatrix(_cullProjMat);
 
     const clock = new THREE.Clock();
 
@@ -1420,6 +1559,14 @@ export const GameScene: React.FC<GameSceneProps> = ({
       for (let pass = 0; pass < 2; pass++) {
         for (let i = 0; i < obstacles.length; i++) {
           const ob = obstacles[i];
+          if (
+            cxPos < ob.minX - pr ||
+            cxPos > ob.maxX + pr ||
+            czPos < ob.minZ - pr ||
+            czPos > ob.maxZ + pr
+          ) {
+            continue;
+          }
           const closestX = THREE.MathUtils.clamp(cxPos, ob.minX, ob.maxX);
           const closestZ = THREE.MathUtils.clamp(czPos, ob.minZ, ob.maxZ);
           const dx = cxPos - closestX;
@@ -1629,25 +1776,46 @@ export const GameScene: React.FC<GameSceneProps> = ({
       minutes: number,
       weather: WeatherType,
       tElapsed: number,
-      tDelta: number
+      tDelta: number,
+      lowQualityTierNow: boolean
     ) {
       const hour = minutes / 60;
+      const isNight = hour >= 20.5 || hour < 5.5;
+      const isDawn = hour >= 5.5 && hour < 6.5;
+      const isDusk = hour >= 17.5 && hour < 20.5;
+      const indoorIntensity = isNight ? 2.95 : isDusk ? 2.35 : isDawn ? 1.4 : 0;
 
-      if (hour >= 20.5 || hour < 5.5) {
-        worldRefs.indoorLights.forEach((l) => (l.intensity = 2.95));
-        ambientFill.intensity = isTouchDevice ? 0.52 : 0.28;
-      } else if (hour >= 5.5 && hour < 6.5) {
-        worldRefs.indoorLights.forEach((l) => (l.intensity = 1.4));
-        ambientFill.intensity = isTouchDevice ? 0.45 : 0.24;
-      } else if (hour >= 17.5 && hour < 20.5) {
-        worldRefs.indoorLights.forEach((l) => (l.intensity = 2.35));
-        ambientFill.intensity = isTouchDevice ? 0.48 : 0.26;
-      } else {
-        worldRefs.indoorLights.forEach((l) => (l.intensity = 0));
-        ambientFill.intensity = isTouchDevice ? 0.42 : 0.22;
+      const indoorArr = worldRefs.indoorLights;
+      for (let i = 0; i < indoorArr.length; i++) {
+        const l = indoorArr[i];
+        if (!l.userData?.pooledExterior) {
+          l.intensity = indoorIntensity;
+        }
+        l.visible = l.intensity > 0.01;
       }
 
-      skyAtmosphere.update(minutes, weather, tElapsed, tDelta, sunLight, hemiLight);
+      if (isNight) {
+        ambientFill.intensity = isTouchDevice ? 0.56 : 0.34;
+      } else if (isDawn) {
+        ambientFill.intensity = isTouchDevice ? 0.5 : 0.28;
+      } else if (isDusk) {
+        ambientFill.intensity = isTouchDevice ? 0.52 : 0.3;
+      } else {
+        ambientFill.intensity = isTouchDevice ? 0.48 : lowQualityTierNow ? 0.34 : 0.24;
+      }
+      if (weather === 'rainy' && lightningFlash > 0.01) {
+        ambientFill.intensity += lightningFlash * 0.42;
+      }
+
+      skyAtmosphere.update(
+        minutes,
+        weather,
+        tElapsed,
+        tDelta,
+        sunLight,
+        hemiLight,
+        weather === 'rainy' ? lightningFlash : 0
+      );
 
       (scene.background as THREE.Color).lerp(skyAtmosphere.skyColorOut, 0.08);
       if (scene.fog instanceof THREE.Fog) {
@@ -1719,41 +1887,61 @@ export const GameScene: React.FC<GameSceneProps> = ({
         applyPurnimaAccessories(purnima, gs.equippedShoes, gs.equippedSunglasses);
       }
 
+      let qualitySettingsDirty = false;
       if (lastQuality !== gs.settings.displayQuality) {
         lastQuality = gs.settings.displayQuality;
         adaptiveLowQuality = false;
         slowFrameTime = 0;
         fastFrameTime = 0;
-        if (!isSoftwareGl) {
-          renderer.setPixelRatio(getCrispDpr(lastQuality));
-          renderer.shadowMap.enabled = lastQuality === 'high';
-          sunLight.castShadow = lastQuality === 'high';
-        }
+        qualitySettingsDirty = true;
       }
 
-      // Adaptive mobile FPS scaling: keep the visible frame razor-sharp and ONLY reduce far/off-focus background detail if FPS dips
-      if (isTouchDevice && !isSoftwareGl && elapsed > 2.2 && !pausedRef.current) {
+      // Adaptive FPS scaling: keep foreground sharp while dropping shadows/DPR/distant detail if FPS dips
+      if (!isSoftwareGl && elapsed > 1.8 && !pausedRef.current) {
         avgFrameDelta = avgFrameDelta * 0.9 + delta * 0.1;
-        if (avgFrameDelta > 0.032) {
+        const slowThresh = isTouchDevice ? 0.0235 : 0.032;
+        const slowHold = isTouchDevice ? 0.45 : 0.75;
+        const fastThresh = isTouchDevice ? 0.0185 : 0.021;
+        if (avgFrameDelta > slowThresh) {
           slowFrameTime += delta;
           fastFrameTime = 0;
-          if (!adaptiveLowQuality && slowFrameTime > 0.85) {
+          if (!adaptiveLowQuality && slowFrameTime > slowHold) {
             adaptiveLowQuality = true;
+            qualitySettingsDirty = true;
           }
-        } else if (adaptiveLowQuality && avgFrameDelta < 0.021) {
+        } else if (adaptiveLowQuality && avgFrameDelta < fastThresh) {
           fastFrameTime += delta;
           slowFrameTime = 0;
-          if (fastFrameTime > 2.6) {
+          if (fastFrameTime > 3.2) {
             adaptiveLowQuality = false;
+            qualitySettingsDirty = true;
           }
         } else {
           slowFrameTime = Math.max(0, slowFrameTime - delta * 0.4);
         }
       }
+      if (qualitySettingsDirty && !isSoftwareGl) {
+        const allowShadows = lastQuality === 'high' && !adaptiveLowQuality;
+        renderer.setPixelRatio(getCrispDpr(lastQuality, adaptiveLowQuality));
+        renderer.shadowMap.enabled = allowShadows;
+        sunLight.castShadow = allowShadows;
+        if (allowShadows) {
+          renderer.shadowMap.needsUpdate = true;
+        }
+      }
       const lowQualityTier = adaptiveLowQuality || gs.settings.displayQuality !== 'high';
+      if (pmremEnvTexture) {
+        const wantEnv = !lowQualityTier;
+        if (wantEnv && scene.environment !== pmremEnvTexture) {
+          scene.environment = pmremEnvTexture;
+        } else if (!wantEnv && scene.environment !== null) {
+          scene.environment = null;
+        }
+      }
 
       if (!renderer.shadowMap.autoUpdate && renderer.shadowMap.enabled) {
-        shadowFrameCounter = (shadowFrameCounter + 1) % 2;
+        const shadowStride = isTouchDevice ? 6 : adaptiveLowQuality ? 4 : 3;
+        shadowFrameCounter = (shadowFrameCounter + 1) % shadowStride;
         if (shadowFrameCounter === 0) {
           renderer.shadowMap.needsUpdate = true;
         }
@@ -1791,17 +1979,21 @@ export const GameScene: React.FC<GameSceneProps> = ({
           wf.headPivot.rotation.y = Math.sin(elapsed * 1.1 + fi * 1.4) * 0.44;
         }
 
-        // Update Real-Time Analog (if mounted) or Digital LED Wall Clock cleanly from live system time
-        const liveWallDate = new Date();
-        if (worldRefs.clockHourPivot && worldRefs.clockMinutePivot && worldRefs.clockSecondPivot) {
-          const secFloat = liveWallDate.getSeconds() + liveWallDate.getMilliseconds() / 1000;
-          const minFloat = liveWallDate.getMinutes() + secFloat / 60;
-          const hrFloat = (liveWallDate.getHours() % 12) + minFloat / 60;
-          worldRefs.clockHourPivot.rotation.z = -(hrFloat / 12) * Math.PI * 2;
-          worldRefs.clockMinutePivot.rotation.z = -(minFloat / 60) * Math.PI * 2;
-          worldRefs.clockSecondPivot.rotation.z = -(secFloat / 60) * Math.PI * 2;
+        // Throttle Date allocation & digital clock redraw to once per integer wall second
+        const wallSecNow = Math.floor(Date.now() / 1000);
+        if (wallSecNow !== lastWallClockSec) {
+          lastWallClockSec = wallSecNow;
+          const liveWallDate = new Date();
+          if (worldRefs.clockHourPivot && worldRefs.clockMinutePivot && worldRefs.clockSecondPivot) {
+            const secFloat = liveWallDate.getSeconds();
+            const minFloat = liveWallDate.getMinutes() + secFloat / 60;
+            const hrFloat = (liveWallDate.getHours() % 12) + minFloat / 60;
+            worldRefs.clockHourPivot.rotation.z = -(hrFloat / 12) * Math.PI * 2;
+            worldRefs.clockMinutePivot.rotation.z = -(minFloat / 60) * Math.PI * 2;
+            worldRefs.clockSecondPivot.rotation.z = -(secFloat / 60) * Math.PI * 2;
+          }
+          worldRefs.updateDigitalClock(liveWallDate);
         }
-        worldRefs.updateDigitalClock(liveWallDate);
       }
 
       // Maintain 60fps continuous clock interpolation so car motion & lighting glide smoothly
@@ -3739,50 +3931,56 @@ export const GameScene: React.FC<GameSceneProps> = ({
         drivenPlane || drivenHeli
           ? isTouchDevice
             ? lowQualityTier
-              ? 185
-              : 255
+              ? 160
+              : 220
             : 380
           : enclosedIndoor
             ? isTouchDevice
-              ? 18
+              ? 15
               : 26
             : currentRoom === 'living'
               ? isTouchDevice
-                ? 68
+                ? 56
                 : 115
               : isTouchDevice
                 ? lowQualityTier
-                  ? 108
-                  : 145
+                  ? 92
+                  : 122
                 : 235;
-      const detailViewDist = isTouchDevice ? (lowQualityTier ? 28 : 44) : 76;
+      const detailViewDist = isTouchDevice ? (lowQualityTier ? 22 : 34) : 76;
+      const weather = computeWeatherFromState(mins, gs.weatherMode, gs.day);
+      const isRainyNow = weather === 'rainy';
       if (scene.fog instanceof THREE.Fog) {
-        const targetFogNear = enclosedIndoor
-          ? 120
-          : drivenPlane || drivenHeli
-            ? isTouchDevice
-              ? 110
-              : 170
-            : currentRoom === 'living'
-              ? 90
-              : isTouchDevice
-                ? lowQualityTier
-                  ? 46
-                  : 60
-                : 95;
-        const targetFogFar = enclosedIndoor
-          ? 340
-          : drivenPlane || drivenHeli
-            ? isTouchDevice
-              ? 265
-              : 460
-            : currentRoom === 'living'
-              ? 220
-              : isTouchDevice
-                ? lowQualityTier
-                  ? 116
-                  : 148
-                : 245;
+        const rainFogNearMult = isRainyNow && !enclosedIndoor ? 0.62 : 1.0;
+        const rainFogFarMult = isRainyNow && !enclosedIndoor ? 0.68 : 1.0;
+        const targetFogNear =
+          (enclosedIndoor
+            ? 120
+            : drivenPlane || drivenHeli
+              ? isTouchDevice
+                ? 96
+                : 170
+              : currentRoom === 'living'
+                ? 90
+                : isTouchDevice
+                  ? lowQualityTier
+                    ? 38
+                    : 52
+                  : 95) * rainFogNearMult;
+        const targetFogFar =
+          (enclosedIndoor
+            ? 340
+            : drivenPlane || drivenHeli
+              ? isTouchDevice
+                ? 225
+                : 460
+              : currentRoom === 'living'
+                ? 220
+                : isTouchDevice
+                  ? lowQualityTier
+                    ? 98
+                    : 126
+                  : 245) * rainFogFarMult;
         scene.fog.near = THREE.MathUtils.damp(scene.fog.near, targetFogNear, 4.5, delta);
         scene.fog.far = THREE.MathUtils.damp(scene.fog.far, targetFogFar, 4.5, delta);
       }
@@ -3968,6 +4166,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
           : 0.14;
       }
       worldRefs.tvGlowLight.intensity = tvIsOn ? 1.55 + Math.sin(elapsed * 5) * 0.25 : 0;
+      worldRefs.tvGlowLight.visible = tvIsOn;
       worldRefs.tvGlowLight.color.setHex(
         tvChannel === 1 ? 0xe879f9 : tvChannel === 2 ? 0x38bdf8 : 0xf97316
       );
@@ -4183,9 +4382,6 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       // 3b. Animate Outdoor Road Traffic, Accidents, Pedestrian Falls, Khola River & Mandir Bell
       const isDuskOrNight = mins >= 1050 || mins < 390;
-      camera.updateMatrixWorld();
-      _cullProjMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      _cullFrustum.setFromProjectionMatrix(_cullProjMat);
       updateOutdoorWorld(worldRefs.outdoor, elapsed, delta, isDuskOrNight, {
         umeshCar: {
           active: isDrivingCar,
@@ -4366,11 +4562,37 @@ export const GameScene: React.FC<GameSceneProps> = ({
         camera.position.y
       );
 
-      // 4. Weather & Day/Night Lighting + Natural Sky/Clouds/Sun/Moon
-      const weather = computeWeatherFromState(mins, gs.weatherMode, gs.day);
-      updateLightingForTime(mins, weather, elapsed, delta);
+      // 4. Weather & Day/Night Lighting + Natural Sky/Clouds/Sun/Moon + Wet Glossy Surfaces + Lightning
+      if (isRainyNow) {
+        if (lightningEchoTimer > 0) {
+          lightningEchoTimer -= delta;
+          if (lightningEchoTimer <= 0) {
+            lightningFlash = Math.max(lightningFlash, lightningEchoMag);
+            lightningEchoMag = 0;
+          }
+        }
+        lightningFlash = THREE.MathUtils.damp(lightningFlash, 0, 14, delta);
+      } else {
+        lightningFlash = 0;
+        lightningEchoTimer = 0;
+      }
+
+      const prevWet = wetFactor;
+      wetFactor = THREE.MathUtils.damp(wetFactor, isRainyNow ? 1 : 0, isRainyNow ? 0.65 : 0.35, delta);
+      if (Math.abs(wetFactor - prevWet) > 0.0005 || (isRainyNow && wetFactor > 0.99 && prevWet <= 0.99)) {
+        mats.roadAsphalt.roughness = THREE.MathUtils.lerp(0.84, 0.2, wetFactor);
+        mats.roadAsphalt.metalness = THREE.MathUtils.lerp(0.04, 0.22, wetFactor);
+        const roadShade = THREE.MathUtils.lerp(1.0, 0.74, wetFactor);
+        mats.roadAsphalt.color.setRGB(roadShade, roadShade * 1.01, roadShade * 1.04);
+        mats.sidewalkPaver.roughness = THREE.MathUtils.lerp(0.88, 0.34, wetFactor);
+        mats.walkwayStone.roughness = THREE.MathUtils.lerp(0.86, 0.32, wetFactor);
+        mats.roofTile.roughness = THREE.MathUtils.lerp(0.62, 0.24, wetFactor);
+        mats.grassGround.roughness = THREE.MathUtils.lerp(0.9, 0.56, wetFactor);
+      }
+
+      updateLightingForTime(mins, weather, elapsed, delta, lowQualityTier);
       if (gs.garden?.plots) {
-        worldRefs.gardenBed.syncPlots(gs.garden.plots, gs.day, weather === 'rainy');
+        worldRefs.gardenBed.syncPlots(gs.garden.plots, gs.day, isRainyNow);
       }
       const focusShadowX = drivenPlane
         ? drivenPlane.x
@@ -4386,182 +4608,353 @@ export const GameScene: React.FC<GameSceneProps> = ({
           : drivenVehicle
             ? drivenVehicle.z
             : pPos.z;
-      sunLight.target.position.set(focusShadowX, 0, focusShadowZ);
-      sunLight.target.updateMatrixWorld();
+      if (
+        Math.abs(focusShadowX - lastShadowFocusX) > 0.45 ||
+        Math.abs(focusShadowZ - lastShadowFocusZ) > 0.45
+      ) {
+        lastShadowFocusX = focusShadowX;
+        lastShadowFocusZ = focusShadowZ;
+        sunLight.target.position.set(focusShadowX, 0, focusShadowZ);
+        sunLight.target.updateMatrixWorld();
+      }
       sunLight.position.x += focusShadowX;
       sunLight.position.z += focusShadowZ;
 
-      rainPoints.visible = weather === 'rainy' && !enclosedIndoor;
-      if (rainPoints.visible) {
+      const focusBaseY = drivenPlane
+        ? drivenPlane.y
+        : drivenHeli
+          ? drivenHeli.y
+          : drivenVehicle
+            ? drivenVehicle.group.position.y
+            : pPos.y;
+      const hBounds = getHouseBounds(gs.level);
+      const shelterMinX = hBounds.minX - 0.55;
+      const shelterMaxX = hBounds.maxX + 0.55;
+      const shelterMinZ = hBounds.minZ - 0.55;
+      const shelterMaxZ = hBounds.maxZ + 1.15;
+
+      rainStreaks.visible = isRainyNow && !enclosedIndoor;
+      if (rainStreaks.visible) {
         const posAttr = rainGeo.getAttribute('position') as THREE.BufferAttribute;
         const arr = posAttr.array as Float32Array;
+        const windVX = 2.6 + Math.sin(elapsed * 0.43) * 1.45 + Math.sin(elapsed * 1.15) * 0.65;
+        const windVZ = 0.75 + Math.cos(elapsed * 0.37) * 0.55;
+        const boxMinX = focusShadowX - 18;
+        const boxMinZ = focusShadowZ - 18;
+        const groundWrapY = Math.max(0.02, focusBaseY - 1.8);
+        const skyTopY = focusBaseY + 16.5;
+
         for (let i = 0; i < rainCount; i++) {
-          arr[i * 3 + 1] -= delta * 14;
-          if (arr[i * 3 + 1] < 0) arr[i * 3 + 1] = 13.5;
+          let rx = rainX[i] + windVX * delta;
+          let ry = rainY[i] - rainSpeed[i] * delta;
+          let rz = rainZ[i] + windVZ * delta;
+
+          rx = boxMinX + ((((rx - boxMinX) % 36) + 36) % 36);
+          rz = boxMinZ + ((((rz - boxMinZ) % 36) + 36) % 36);
+
+          const inHouseShelter =
+            rx >= shelterMinX && rx <= shelterMaxX && rz >= shelterMinZ && rz <= shelterMaxZ;
+          const stopY = inHouseShelter ? Math.max(3.65, groundWrapY) : groundWrapY;
+          if (ry < stopY) {
+            ry = skyTopY - Math.random() * 2.5;
+          }
+
+          rainX[i] = rx;
+          rainY[i] = ry;
+          rainZ[i] = rz;
+
+          const vi = i * 6;
+          if (inHouseShelter && !showFullHouseExterior) {
+            arr[vi] = 0;
+            arr[vi + 1] = -50;
+            arr[vi + 2] = 0;
+            arr[vi + 3] = 0;
+            arr[vi + 4] = -50;
+            arr[vi + 5] = 0;
+          } else {
+            const len = rainLen[i];
+            const dtStreak = (len / rainSpeed[i]) * 1.35;
+            arr[vi] = rx;
+            arr[vi + 1] = ry;
+            arr[vi + 2] = rz;
+            arr[vi + 3] = rx - windVX * dtStreak;
+            arr[vi + 4] = ry + len;
+            arr[vi + 5] = rz - windVZ * dtStreak;
+          }
         }
         posAttr.needsUpdate = true;
       }
 
-      // 4b. Realistic Rainfall + Spatial Vehicle Traffic Sounds (Car, Motorbike, Scooter, Jet, Heli & Police Siren)
-      let closestCarDist = Infinity;
-      let closestCarSpeed = 0;
-      let closestBikeDist = Infinity;
-      let closestBikeSpeed = 0;
-      for (let vi = 0; vi < worldRefs.outdoor.vehicles.length; vi++) {
-        const v = worldRefs.outdoor.vehicles[vi];
-        const d = Math.hypot(v.x - pPos.x, v.z - pPos.z);
-        if (v.kind === 'car') {
-          if (d < closestCarDist) {
-            closestCarDist = d;
-            closestCarSpeed = Math.abs(v.speed);
+      rainSplashMesh.visible = rainStreaks.visible && focusBaseY < 6.5;
+      if (rainSplashMesh.visible) {
+        for (let i = 0; i < splashCount; i++) {
+          let age = splashAge[i] + delta / splashDur[i];
+          const dx = splashX[i] - focusShadowX;
+          const dz = splashZ[i] - focusShadowZ;
+          if (age >= 1 || dx * dx + dz * dz > 340) {
+            age %= 1;
+            let sx = focusShadowX + (Math.random() - 0.5) * 28;
+            let sz = focusShadowZ + (Math.random() - 0.5) * 28;
+            if (sx >= shelterMinX && sx <= shelterMaxX && sz >= shelterMinZ && sz <= shelterMaxZ) {
+              sz = shelterMaxZ + 0.4 + Math.random() * 6;
+            }
+            splashX[i] = sx;
+            splashZ[i] = sz;
+            splashY[i] = getNepalSurfaceFloorY(sx, sz) + 0.032;
+            splashDur[i] = 0.28 + Math.random() * 0.2;
+            splashScale[i] = 1.15 + Math.random() * 1.25;
           }
-        } else if (d < closestBikeDist) {
-          closestBikeDist = d;
-          closestBikeSpeed = Math.abs(v.speed);
-        }
-      }
-      if (isDrivingCar) {
-        const dHomeCar = Math.hypot(smoothCarPos.x - pPos.x, smoothCarPos.z - pPos.z);
-        if (dHomeCar < closestCarDist) {
-          closestCarDist = dHomeCar;
-          closestCarSpeed = Math.max(4, carSpeed);
-        }
-      }
-      const carProximity =
-        closestCarDist < 22 ? THREE.MathUtils.clamp(1 - closestCarDist / 22, 0, 1) : 0;
-      const bikeProximity =
-        closestBikeDist < 20 ? THREE.MathUtils.clamp(1 - closestBikeDist / 20, 0, 1) : 0;
-      const riverDist = Math.abs(pPos.x - getNepalRiverCenterX(pPos.z));
-      const riverProximity =
-        riverDist < 22 ? THREE.MathUtils.clamp(1 - riverDist / 22, 0, 1) : 0;
-      const inAnyIndoors = currentRoom !== 'outdoor' || Boolean(activeNeighbor);
-      const activeDriveKind = drivenPlane
-        ? 'plane'
-        : drivenHeli
-          ? 'helicopter'
-          : drivenVehicle
-            ? drivenVehicle.kind
-            : null;
-      const polRig = worldRefs.outdoor.police;
-      const policeDist = Math.hypot(polRig.x - pPos.x, polRig.z - pPos.z);
-      const policeChasing = polRig.wantedTimer > 0;
-      sound.updateAmbient({
-        raining: weather === 'rainy',
-        outdoorFactor: inAnyIndoors ? 0.35 : 1.0,
-        carProximity,
-        carSpeed: closestCarSpeed,
-        bikeProximity,
-        bikeSpeed: closestBikeSpeed,
-        riverProximity,
-        birdFactor: inAnyIndoors ? 0.25 : isDuskOrNight ? 0.2 : 1.0,
-        isSwimming: inRiverNow,
-        swimSpeed: inRiverNow ? playerStepSpeed : 0,
-        playerDriveActive: Boolean(drivenVehicle || drivenPlane || drivenHeli),
-        playerDriveSpeed: drivenPlane
-          ? Math.abs(drivenPlane.speed)
-          : drivenHeli
-            ? Math.abs(drivenHeli.speed)
-            : drivenVehicle
-              ? Math.abs(drivenVehicle.speed)
-              : 0,
-        playerDriveKind: activeDriveKind,
-        playerTurbo: isPlayerTurbo,
-        policeChaseActive: policeChasing,
-        policeProximity: policeChasing ? THREE.MathUtils.clamp(1 - policeDist / 48, 0.2, 1) : 0,
-        isPaused: Boolean(pausedRef.current),
-      });
+          splashAge[i] = age;
 
-      // 5. Proximity Station Check & Nearby Hijackable Vehicle / Airplane / Helicopter Detection
-      const stations =
-        drivenVehicle || drivenPlane || drivenHeli
-          ? []
-          : getInteractiveStations(
-              gs.level,
-              gs.ownedItems,
-              !umeshVisible,
-              currentRoom,
-              doorsOpen
+          const easeOut = 1 - Math.pow(1 - age, 2.2);
+          const sc = 0.28 + easeOut * splashScale[i];
+          const fade = Math.pow(1 - age, 1.5) * 0.72;
+          _rainSplashDummy.position.set(splashX[i], splashY[i], splashZ[i]);
+          _rainSplashDummy.scale.setScalar(sc);
+          _rainSplashDummy.updateMatrix();
+          rainSplashMesh.setMatrixAt(i, _rainSplashDummy.matrix);
+          rainSplashMesh.setColorAt(
+            i,
+            _rainSplashColor.setRGB(0.75 * fade, 0.88 * fade, 1.0 * fade)
+          );
+        }
+        rainSplashMesh.instanceMatrix.needsUpdate = true;
+        if (rainSplashMesh.instanceColor) rainSplashMesh.instanceColor.needsUpdate = true;
+      }
+
+      // 4b. Throttled (10Hz) Spatial Vehicle Traffic & Ambient Audio Update
+      const polRig = worldRefs.outdoor.police;
+      const policeChasing = polRig.wantedTimer > 0;
+      ambientAudioTimer += delta;
+      if (ambientAudioTimer >= 0.1) {
+        ambientAudioTimer = 0;
+        let closestCarDist = Infinity;
+        let closestCarSpeed = 0;
+        let closestBikeDist = Infinity;
+        let closestBikeSpeed = 0;
+        for (let vi = 0; vi < worldRefs.outdoor.vehicles.length; vi++) {
+          const v = worldRefs.outdoor.vehicles[vi];
+          const d = Math.hypot(v.x - pPos.x, v.z - pPos.z);
+          if (v.kind === 'car') {
+            if (d < closestCarDist) {
+              closestCarDist = d;
+              closestCarSpeed = Math.abs(v.speed);
+            }
+          } else if (d < closestBikeDist) {
+            closestBikeDist = d;
+            closestBikeSpeed = Math.abs(v.speed);
+          }
+        }
+        if (isDrivingCar) {
+          const dHomeCar = Math.hypot(smoothCarPos.x - pPos.x, smoothCarPos.z - pPos.z);
+          if (dHomeCar < closestCarDist) {
+            closestCarDist = dHomeCar;
+            closestCarSpeed = Math.max(4, carSpeed);
+          }
+        }
+        const carProximity =
+          closestCarDist < 22 ? THREE.MathUtils.clamp(1 - closestCarDist / 22, 0, 1) : 0;
+        const bikeProximity =
+          closestBikeDist < 20 ? THREE.MathUtils.clamp(1 - closestBikeDist / 20, 0, 1) : 0;
+        const riverDist = Math.abs(pPos.x - getNepalRiverCenterX(pPos.z));
+        const riverProximity =
+          riverDist < 22 ? THREE.MathUtils.clamp(1 - riverDist / 22, 0, 1) : 0;
+        const inAnyIndoors = currentRoom !== 'outdoor' || Boolean(activeNeighbor);
+        const activeDriveKind = drivenPlane
+          ? 'plane'
+          : drivenHeli
+            ? 'helicopter'
+            : drivenVehicle
+              ? drivenVehicle.kind
+              : null;
+        const policeDist = Math.hypot(polRig.x - pPos.x, polRig.z - pPos.z);
+        const dayForecast = getDayForecast(gs.day);
+        const isRainyWeather = weather === 'rainy';
+        const forecastWindNorm = THREE.MathUtils.clamp((dayForecast.windKmh - 5) / 18, 0.08, 1.0);
+        const squallWave =
+          0.55 + 0.27 * Math.sin(elapsed * 0.18) + 0.18 * Math.sin(elapsed * 0.43 + 0.8);
+        const flightAlt = drivenPlane
+          ? Math.max(0, drivenPlane.y - 2)
+          : drivenHeli
+            ? Math.max(0, drivenHeli.y - 2)
+            : 0;
+        const flightWindBoost = THREE.MathUtils.clamp(flightAlt / 28, 0, 0.35);
+        const stormIntensity = isRainyWeather
+          ? THREE.MathUtils.clamp(forecastWindNorm * 0.45 + squallWave * 0.55, 0.38, 1.0)
+          : 0;
+        const windStrength = isRainyWeather
+          ? THREE.MathUtils.clamp(
+              forecastWindNorm * 0.5 + squallWave * 0.45 + flightWindBoost,
+              0.42,
+              1.0
+            )
+          : THREE.MathUtils.clamp(
+              forecastWindNorm * 0.25 + flightWindBoost,
+              0.04,
+              0.65
             );
-      if (!drivenVehicle && !drivenPlane && !drivenHeli && umeshVisible && !isDrivingCar) {
-        stations.push({
-          id: 'talk_umesh',
-          label: 'Umesh',
-          actionLabel: 'Talk (AI Voice)',
-          x: uPos.x,
-          z: uPos.z,
-          radius: 2.25,
+        sound.updateAmbient({
+          raining: isRainyWeather,
+          stormy: isRainyWeather,
+          stormIntensity,
+          windStrength,
+          outdoorFactor: inAnyIndoors ? 0.35 : 1.0,
+          carProximity,
+          carSpeed: closestCarSpeed,
+          bikeProximity,
+          bikeSpeed: closestBikeSpeed,
+          riverProximity,
+          birdFactor: inAnyIndoors ? 0.25 : isDuskOrNight ? 0.2 : 1.0,
+          isSwimming: inRiverNow,
+          swimSpeed: inRiverNow ? playerStepSpeed : 0,
+          playerDriveActive: Boolean(drivenVehicle || drivenPlane || drivenHeli),
+          playerDriveSpeed: drivenPlane
+            ? Math.abs(drivenPlane.speed)
+            : drivenHeli
+              ? Math.abs(drivenHeli.speed)
+              : drivenVehicle
+                ? Math.abs(drivenVehicle.speed)
+                : 0,
+          playerDriveKind: activeDriveKind,
+          playerTurbo: isPlayerTurbo,
+          policeChaseActive: policeChasing,
+          policeProximity: policeChasing ? THREE.MathUtils.clamp(1 - policeDist / 48, 0.2, 1) : 0,
+          isPaused: Boolean(pausedRef.current),
         });
       }
-      if (!drivenVehicle && !drivenPlane && !drivenHeli) {
-        for (let ni = 0; ni < worldRefs.neighborHouses.length; ni++) {
-          const nRig = worldRefs.neighborHouses[ni];
-          stations.push({
-            id: `talk_${nRig.spec.id}` as StationId,
-            label: `${nRig.spec.npcName} (${nRig.spec.houseTitle})`,
-            actionLabel: `Talk to ${nRig.spec.npcName}`,
-            x: nRig.npcWorldX,
-            z: nRig.npcWorldZ,
-            radius: 2.35,
-          });
-        }
-      }
-      let closest: InteractiveStation | null = null;
-      let bestDist = Infinity;
-      for (const st of stations) {
-        const d = Math.hypot(st.x - pPos.x, st.z - pPos.z);
-        if (d <= st.radius && d < bestDist) {
-          bestDist = d;
-          closest = st;
+
+      // 5. Throttled (10Hz) Proximity Station Check & Nearby Vehicle / Aircraft Detection (with cached station list)
+      const isVehicleDrivenNow = Boolean(drivenVehicle || drivenPlane || drivenHeli);
+      const nextStationsSig = isVehicleDrivenNow
+        ? 'DRV'
+        : `${gs.level}|${ownedItemsSig}|${umeshVisible ? 1 : 0}|${currentRoom}|${doorsOpen.bathroom ? 1 : 0}${doorsOpen.kitchen ? 1 : 0}${doorsOpen.bedroom ? 1 : 0}${doorsOpen.garden ? 1 : 0}|${isDrivingCar ? 1 : 0}`;
+      const stationsInvalidated = nextStationsSig !== cachedStationsSig;
+      if (stationsInvalidated) {
+        cachedStationsSig = nextStationsSig;
+        if (isVehicleDrivenNow) {
+          cachedBaseStations = [];
+        } else {
+          const list = getInteractiveStations(
+            gs.level,
+            gs.ownedItems,
+            !umeshVisible,
+            currentRoom,
+            doorsOpen
+          );
+          if (umeshVisible && !isDrivingCar) {
+            list.push({
+              id: 'talk_umesh',
+              label: 'Umesh',
+              actionLabel: 'Talk (AI Voice)',
+              x: uPos.x,
+              z: uPos.z,
+              radius: 2.25,
+            });
+          }
+          for (let ni = 0; ni < worldRefs.neighborHouses.length; ni++) {
+            const nRig = worldRefs.neighborHouses[ni];
+            list.push({
+              id: `talk_${nRig.spec.id}` as StationId,
+              label: `${nRig.spec.npcName} (${nRig.spec.houseTitle})`,
+              actionLabel: `Talk to ${nRig.spec.npcName}`,
+              x: nRig.npcWorldX,
+              z: nRig.npcWorldZ,
+              radius: 2.35,
+            });
+          }
+          cachedBaseStations = list;
         }
       }
 
-      const nearId = closest ? closest.id : null;
-      if (nearId !== lastNearId) {
-        lastNearId = nearId;
-        nearCallbackRef.current(closest);
-      }
-
-      // Report nearby hijackable street vehicle / flyable jet plane / rescue helicopter
-      let nearbyVeh: {
-        id: number;
-        kind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter';
-        label: string;
-        x: number;
-        z: number;
-      } | null = null;
-      if (!drivenVehicle && !drivenPlane && !drivenHeli && !isLiveChore && currentRoom === 'outdoor') {
-        let bestVDist = 3.5;
-        for (let vi = 0; vi < worldRefs.outdoor.vehicles.length; vi++) {
-          const veh = worldRefs.outdoor.vehicles[vi];
-          if (veh.hijacked) continue;
-          const vd = Math.hypot(veh.x - pPos.x, veh.z - pPos.z);
-          if (vd < bestVDist) {
-            bestVDist = vd;
-            nearbyVeh = { id: veh.id, kind: veh.kind, label: veh.label, x: veh.x, z: veh.z };
+      proximityScanTimer += delta;
+      if (stationsInvalidated || proximityScanTimer >= 0.1) {
+        proximityScanTimer = 0;
+        if (!isVehicleDrivenNow && umeshVisible && !isDrivingCar) {
+          const umeshStation = cachedBaseStations.find((s) => s.id === 'talk_umesh');
+          if (umeshStation) {
+            umeshStation.x = uPos.x;
+            umeshStation.z = uPos.z;
           }
         }
-        const heli = worldRefs.nepalWorld.airport.helicopter;
-        const hDist = Math.hypot(heli.x - pPos.x, heli.z - pPos.z);
-        const jet = worldRefs.nepalWorld.airport.plane;
-        const pDist = Math.hypot(jet.x - pPos.x, jet.z - pPos.z);
-        if (hDist < 5.6 && heli.y < 2.6 && (!nearbyVeh || hDist < bestVDist + 1.2) && (pDist >= 7.6 || hDist <= pDist)) {
-          nearbyVeh = {
-            id: -102,
-            kind: 'helicopter',
-            label: 'Rescue Helicopter',
-            x: heli.x,
-            z: heli.z,
-          };
-        } else if (pDist < 7.6 && jet.y < 2.2 && (!nearbyVeh || pDist < bestVDist + 1.2)) {
-          nearbyVeh = {
-            id: -101,
-            kind: 'plane',
-            label: 'Himalayan Jet',
-            x: jet.x,
-            z: jet.z,
-          };
+        let closest: InteractiveStation | null = null;
+        let bestDist = Infinity;
+        for (let si = 0; si < cachedBaseStations.length; si++) {
+          const st = cachedBaseStations[si];
+          const d = Math.hypot(st.x - pPos.x, st.z - pPos.z);
+          if (d <= st.radius && d < bestDist) {
+            bestDist = d;
+            closest = st;
+          }
         }
+        cachedClosestStation = closest;
+
+        const nearId = closest ? closest.id : null;
+        if (nearId !== lastNearId) {
+          lastNearId = nearId;
+          nearCallbackRef.current(closest);
+        }
+
+        let nearbyVeh: {
+          id: number;
+          kind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter';
+          label: string;
+          x: number;
+          z: number;
+        } | null = null;
+        if (!isVehicleDrivenNow && !isLiveChore && currentRoom === 'outdoor') {
+          let bestVDist = 3.5;
+          for (let vi = 0; vi < worldRefs.outdoor.vehicles.length; vi++) {
+            const veh = worldRefs.outdoor.vehicles[vi];
+            if (veh.hijacked) continue;
+            const vd = Math.hypot(veh.x - pPos.x, veh.z - pPos.z);
+            if (vd < bestVDist) {
+              bestVDist = vd;
+              nearbyVeh = { id: veh.id, kind: veh.kind, label: veh.label, x: veh.x, z: veh.z };
+            }
+          }
+          const heli = worldRefs.nepalWorld.airport.helicopter;
+          const hDist = Math.hypot(heli.x - pPos.x, heli.z - pPos.z);
+          const jet = worldRefs.nepalWorld.airport.plane;
+          const pDist = Math.hypot(jet.x - pPos.x, jet.z - pPos.z);
+          if (hDist < 5.6 && heli.y < 2.6 && (!nearbyVeh || hDist < bestVDist + 1.2) && (pDist >= 7.6 || hDist <= pDist)) {
+            nearbyVeh = {
+              id: -102,
+              kind: 'helicopter',
+              label: 'Rescue Helicopter',
+              x: heli.x,
+              z: heli.z,
+            };
+          } else if (pDist < 7.6 && jet.y < 2.2 && (!nearbyVeh || pDist < bestVDist + 1.2)) {
+            nearbyVeh = {
+              id: -101,
+              kind: 'plane',
+              label: 'Himalayan Jet',
+              x: jet.x,
+              z: jet.z,
+            };
+          }
+        }
+        cachedNearbyVeh = nearbyVeh;
+
+        cachedGuideTarget =
+          closest ??
+          (highlightRef.current
+            ? cachedBaseStations.find((s) => s.id === highlightRef.current) ?? null
+            : null);
+      } else if (
+        highlightRef.current &&
+        (!cachedGuideTarget || cachedGuideTarget.id !== highlightRef.current)
+      ) {
+        cachedGuideTarget =
+          cachedClosestStation ??
+          cachedBaseStations.find((s) => s.id === highlightRef.current) ??
+          null;
       }
+
+      const closest = cachedClosestStation;
+      const nearbyVeh = cachedNearbyVeh;
+      const guideTarget = cachedGuideTarget;
+
       driveHudTimer += delta;
       const spdKmh = drivenPlane
         ? Math.round(Math.abs(drivenPlane.speed) * 9.5)
@@ -4585,7 +4978,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
             : `N:${nearbyVeh ? nearbyVeh.id : 0}:${wantedSecs}`;
       if (
         drivingCallbackRef.current &&
-        (sig !== lastDrivingSig || ((drivenVehicle || drivenPlane || drivenHeli || policeChasing) && driveHudTimer >= 0.14))
+        (sig !== lastDrivingSig || ((isVehicleDrivenNow || policeChasing) && driveHudTimer >= 0.14))
       ) {
         lastDrivingSig = sig;
         driveHudTimer = 0;
@@ -4614,10 +5007,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         });
       }
 
-      const guideTarget =
-        closest ??
-        (highlightRef.current ? stations.find((s) => s.id === highlightRef.current) : null);
-      if (nearbyVeh && !closest && !drivenVehicle && !drivenPlane && !drivenHeli && !isLiveChore) {
+      if (nearbyVeh && !closest && !isVehicleDrivenNow && !isLiveChore) {
         beaconRing.visible = true;
         beaconRing.position.set(nearbyVeh.x, getNepalSurfaceFloorY(nearbyVeh.x, nearbyVeh.z) + 0.19, nearbyVeh.z);
         const pulse =
@@ -4627,7 +5017,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
               ? 1.9 + Math.sin(elapsed * 5) * 0.16
               : 1.35 + Math.sin(elapsed * 5) * 0.14;
         beaconRing.scale.set(pulse, 1, pulse);
-      } else if (guideTarget && !isLiveChore && !drivenVehicle && !drivenPlane && !drivenHeli) {
+      } else if (guideTarget && !isLiveChore && !isVehicleDrivenNow) {
         beaconRing.visible = true;
         beaconRing.position.set(guideTarget.x, 0.19, guideTarget.z);
         const pulse = 1 + Math.sin(elapsed * 4.5) * 0.12;
@@ -5026,21 +5416,46 @@ export const GameScene: React.FC<GameSceneProps> = ({
         nRig.eastWall.visible = !(camLoc.lx > 5.05);
       }
 
-      // 7. Throttled Minimap update
+      // 7. Throttled Minimap update (publishes directly via channel so root <App /> never re-renders at 10Hz!)
       minimapTimer += delta;
-      if (minimapTimer >= 0.1) {
+      if (minimapTimer >= 0.15) {
         minimapTimer = 0;
-        minimapCallbackRef.current({
-          purnimaX: pPos.x,
-          purnimaZ: pPos.z,
-          purnimaYaw: pPos.yaw,
-          umeshX: uPos.x,
-          umeshZ: uPos.z,
-          umeshVisible,
-          currentRoom,
-          targetX: guideTarget?.x,
-          targetZ: guideTarget?.z,
-        });
+        const tx = guideTarget?.x;
+        const tz = guideTarget?.z;
+        const changed =
+          Math.abs(pPos.x - lastMapPx) > 0.08 ||
+          Math.abs(pPos.z - lastMapPz) > 0.08 ||
+          Math.abs(pPos.yaw - lastMapYaw) > 0.05 ||
+          currentRoom !== lastMapRoom ||
+          Math.abs(uPos.x - lastMapUx) > 0.12 ||
+          Math.abs(uPos.z - lastMapUz) > 0.12 ||
+          umeshVisible !== lastMapUVis ||
+          tx !== lastMapTx ||
+          tz !== lastMapTz;
+        if (changed) {
+          lastMapPx = pPos.x;
+          lastMapPz = pPos.z;
+          lastMapYaw = pPos.yaw;
+          lastMapUx = uPos.x;
+          lastMapUz = uPos.z;
+          lastMapUVis = umeshVisible;
+          lastMapRoom = currentRoom;
+          lastMapTx = tx;
+          lastMapTz = tz;
+          const snap: MinimapSnapshot = {
+            purnimaX: pPos.x,
+            purnimaZ: pPos.z,
+            purnimaYaw: pPos.yaw,
+            umeshX: uPos.x,
+            umeshZ: uPos.z,
+            umeshVisible,
+            currentRoom,
+            targetX: tx,
+            targetZ: tz,
+          };
+          minimapChannelRef.current?.publish(snap);
+          minimapCallbackRef.current?.(snap);
+        }
       }
 
       renderer.render(scene, camera);
@@ -5094,6 +5509,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
       clearTimeout(frameId);
       sound.updateAmbient({
         raining: false,
+        stormy: false,
+        stormIntensity: 0,
+        windStrength: 0,
         outdoorFactor: 0,
         carProximity: 0,
         carSpeed: 0,
@@ -5133,10 +5551,13 @@ export const GameScene: React.FC<GameSceneProps> = ({
       shadowDiscMat.dispose();
       beaconGeo.dispose();
       beaconMat.dispose();
+      sound.setThunderCallback(null);
       swimRippleGeo.dispose();
       swimRippleMat.dispose();
       rainGeo.dispose();
       rainMat.dispose();
+      splashGeo.dispose();
+      splashMat.dispose();
       renderer.dispose();
       if (canvasEl.parentNode === container) {
         container.removeChild(canvasEl);

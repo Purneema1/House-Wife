@@ -313,8 +313,10 @@ export type GardenCropId =
   | 'tomato'
   | 'spinach'
   | 'chili'
+  | 'cauliflower'
   | 'strawberry'
   | 'marigold'
+  | 'sunflower'
   | 'rose';
 
 export interface GardenPlotState {
@@ -323,6 +325,7 @@ export interface GardenPlotState {
   plantedDay: number;
   growthDays: number;
   lastWateredDay: number;
+  fertilized?: boolean;
 }
 
 export interface GardenState {

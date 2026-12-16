@@ -52,7 +52,12 @@ import {
   ShopItemDef,
   SunglassesId,
 } from '../game/types';
-import { AlbumPhoto, PendingPhotoDraft, PhotoCategory } from '../game/photoAlbum';
+import {
+  AlbumPhoto,
+  PendingPhotoDraft,
+  PhotoCategory,
+  PhotoFilterTone,
+} from '../game/photoAlbum';
 import { PhotoAlbumModal } from './PhotoAlbumModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import { OutfitPhoto, ShoePhoto, ShopItemPhoto, SunglassesPhoto } from './ShopItemPhoto';
@@ -86,7 +91,9 @@ interface GameModalsProps {
     draft: PendingPhotoDraft,
     title: string,
     caption: string,
-    category: PhotoCategory
+    category: PhotoCategory,
+    filterTone?: PhotoFilterTone,
+    locationLabel?: string
   ) => void;
   onClearPhotoDraft: () => void;
   onSetPendingPhotoDraft: (draft: PendingPhotoDraft) => void;
@@ -399,7 +406,7 @@ const JoystickPreviewPad: React.FC<JoystickPreviewPadProps> = ({
   );
 };
 
-export const GameModals: React.FC<GameModalsProps> = ({
+export const GameModals: React.FC<GameModalsProps> = React.memo(({
   activeModal,
   gameState,
   hasSave,
@@ -2469,4 +2476,4 @@ export const GameModals: React.FC<GameModalsProps> = ({
   }
 
   return null;
-};
+});

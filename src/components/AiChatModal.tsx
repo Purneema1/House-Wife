@@ -301,9 +301,13 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
             resolvedAudio = ttsRetry.data.audioBase64;
             resolvedMime = ttsRetry.data.mimeType || 'audio/wav';
             resolvedTtsErr = null;
+          } else if (ttsRetry.data.error) {
+            resolvedTtsErr = ttsRetry.data.error;
           }
-        } catch {
-          // Keep original ttsError and continue to fallback
+        } catch (retryErr) {
+          if (retryErr instanceof Error && retryErr.message) {
+            resolvedTtsErr = retryErr.message;
+          }
         }
       }
 
@@ -321,6 +325,7 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
       }));
 
       if (soundEnabled) {
+        sound.unlockAudio(true);
         if (resolvedAudio) {
           await playAndTrackVoice(modelMsg.id, resolvedAudio, resolvedMime, true);
         } else {
@@ -530,7 +535,10 @@ export const AiChatModal: React.FC<AiChatModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/90 p-2 sm:p-4">
+    <div
+      onPointerDown={() => sound.unlockAudio(true)}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/90 p-2 sm:p-4"
+    >
       <div className="w-full max-w-lg rounded-3xl bg-slate-900 border border-white/15 text-white shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
         {/* Header */}
         <div className="px-4 py-3 bg-gradient-to-r from-indigo-600/90 via-sky-600/90 to-emerald-600/80 border-b border-white/15 flex items-center justify-between gap-2">

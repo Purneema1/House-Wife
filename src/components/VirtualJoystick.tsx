@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import { JoystickColorTheme } from '../game/types';
 import { JoystickInput } from './GameScene';
 
@@ -141,93 +141,116 @@ const COLOR_STYLES: Record<JoystickColorTheme, { ring: string; knob: string }> =
   },
 };
 
-export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
-  joystickRef,
-  side = 'left',
-  scale = 1,
-  offsetY = 56,
-  offsetX = 12,
-  opacity = 0.9,
-  color = 'amber',
-  freePositioned = false,
-  disabled = false,
-}) => {
-  const baseRef = useRef<HTMLDivElement | null>(null);
-  const pointerIdRef = useRef<number | null>(null);
-  const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
-  const sizeCls = getBaseSizeClasses(scale);
-  const offsetYCls = freePositioned ? '' : getBottomOffsetClass(offsetY);
-  const offsetXCls = freePositioned ? '' : getHorizontalOffsetClass(offsetX, side);
-  const opacityCls = freePositioned ? '' : getOpacityClass(opacity);
-  const theme = COLOR_STYLES[color] ?? COLOR_STYLES.amber;
+export const VirtualJoystick: React.FC<VirtualJoystickProps> = React.memo(
+  ({
+    joystickRef,
+    side = 'left',
+    scale = 1,
+    offsetY = 56,
+    offsetX = 12,
+    opacity = 0.9,
+    color = 'amber',
+    freePositioned = false,
+    disabled = false,
+  }) => {
+    const baseRef = useRef<HTMLDivElement | null>(null);
+    const knobRef = useRef<HTMLDivElement | null>(null);
+    const pointerIdRef = useRef<number | null>(null);
+    const cachedBoundsRef = useRef<{ cx: number; cy: number; maxRadius: number } | null>(null);
+    const sizeCls = getBaseSizeClasses(scale);
+    const offsetYCls = freePositioned ? '' : getBottomOffsetClass(offsetY);
+    const offsetXCls = freePositioned ? '' : getHorizontalOffsetClass(offsetX, side);
+    const opacityCls = freePositioned ? '' : getOpacityClass(opacity);
+    const theme = COLOR_STYLES[color] ?? COLOR_STYLES.amber;
 
-  const updateStick = (clientX: number, clientY: number) => {
-    const el = baseRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const maxRadius = Math.max(24, rect.width * 0.34);
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    let dx = clientX - cx;
-    let dy = clientY - cy;
-    const dist = Math.hypot(dx, dy);
-    if (dist > maxRadius) {
-      dx = (dx / dist) * maxRadius;
-      dy = (dy / dist) * maxRadius;
-    }
-    setKnobOffset({ x: dx, y: dy });
-    joystickRef.current = {
-      dx: dx / maxRadius,
-      dy: dy / maxRadius,
-      active: true,
+    const measureBounds = () => {
+      const el = baseRef.current;
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      const bounds = {
+        cx: rect.left + rect.width / 2,
+        cy: rect.top + rect.height / 2,
+        maxRadius: Math.max(24, rect.width * 0.34),
+      };
+      cachedBoundsRef.current = bounds;
+      return bounds;
     };
-  };
 
-  const resetStick = () => {
-    pointerIdRef.current = null;
-    setKnobOffset({ x: 0, y: 0 });
-    joystickRef.current = { dx: 0, dy: 0, active: false };
-  };
+    const updateStick = (clientX: number, clientY: number) => {
+      const bounds = cachedBoundsRef.current ?? measureBounds();
+      if (!bounds) return;
+      const { cx, cy, maxRadius } = bounds;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxRadius) {
+        dx = (dx / dist) * maxRadius;
+        dy = (dy / dist) * maxRadius;
+      }
+      if (knobRef.current) {
+        knobRef.current.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+      }
+      const nextInput = joystickRef.current;
+      nextInput.dx = dx / maxRadius;
+      nextInput.dy = dy / maxRadius;
+      nextInput.active = true;
+    };
 
-  return (
-    <div
-      ref={baseRef}
-      role="application"
-      aria-label="Movement Joystick"
-      onPointerDown={(e) => {
-        if (disabled) return;
-        e.stopPropagation();
-        if (pointerIdRef.current !== null) return;
-        pointerIdRef.current = e.pointerId;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        updateStick(e.clientX, e.clientY);
-      }}
-      onPointerMove={(e) => {
-        if (disabled || e.pointerId !== pointerIdRef.current) return;
-        e.stopPropagation();
-        updateStick(e.clientX, e.clientY);
-      }}
-      onPointerUp={(e) => {
-        if (disabled || e.pointerId !== pointerIdRef.current) return;
-        e.stopPropagation();
-        resetStick();
-      }}
-      onPointerCancel={(e) => {
-        if (disabled || e.pointerId !== pointerIdRef.current) return;
-        resetStick();
-      }}
-      className={`relative ${sizeCls.outer} ${offsetYCls} ${offsetXCls} ${opacityCls} ${theme.ring} rounded-full border-2 flex items-center justify-center touch-none select-none shadow-xl transition-[width,height,margin,opacity] duration-150`}
-    >
-      {/* Crosshair guide */}
-      <div className="absolute inset-2.5 sm:inset-3 rounded-full border border-white/15 pointer-events-none" />
+    const resetStick = () => {
+      pointerIdRef.current = null;
+      cachedBoundsRef.current = null;
+      if (knobRef.current) {
+        knobRef.current.style.transform = 'translate3d(0px, 0px, 0)';
+      }
+      const nextInput = joystickRef.current;
+      nextInput.dx = 0;
+      nextInput.dy = 0;
+      nextInput.active = false;
+    };
+
+    return (
       <div
-        className={`${sizeCls.knob} ${theme.knob} rounded-full border-2 shadow-lg flex items-center justify-center pointer-events-none transition-transform duration-75`}
-        style={{
-          transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
+        ref={baseRef}
+        role="application"
+        aria-label="Movement Joystick"
+        onPointerDown={(e) => {
+          if (disabled) return;
+          e.stopPropagation();
+          if (pointerIdRef.current !== null) return;
+          pointerIdRef.current = e.pointerId;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          measureBounds();
+          updateStick(e.clientX, e.clientY);
         }}
+        onPointerMove={(e) => {
+          if (disabled || e.pointerId !== pointerIdRef.current) return;
+          e.stopPropagation();
+          updateStick(e.clientX, e.clientY);
+        }}
+        onPointerUp={(e) => {
+          if (disabled || e.pointerId !== pointerIdRef.current) return;
+          e.stopPropagation();
+          resetStick();
+        }}
+        onPointerCancel={(e) => {
+          if (disabled || e.pointerId !== pointerIdRef.current) return;
+          resetStick();
+        }}
+        className={`relative ${sizeCls.outer} ${offsetYCls} ${offsetXCls} ${opacityCls} ${theme.ring} rounded-full border-2 flex items-center justify-center touch-none select-none shadow-xl transition-[width,height,margin,opacity] duration-150`}
       >
-        <div className={`${sizeCls.dot} rounded-full bg-white/75`} />
+        {/* Crosshair guide */}
+        <div className="absolute inset-2.5 sm:inset-3 rounded-full border border-white/15 pointer-events-none" />
+        <div
+          ref={knobRef}
+          className={`${sizeCls.knob} ${theme.knob} rounded-full border-2 shadow-lg flex items-center justify-center pointer-events-none will-change-transform`}
+          style={{
+            transform: 'translate3d(0px, 0px, 0)',
+          }}
+        >
+          <div className={`${sizeCls.dot} rounded-full bg-white/75`} />
+        </div>
       </div>
-    </div>
-  );
-};
+    );
+  }
+);
+

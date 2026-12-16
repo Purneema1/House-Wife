@@ -13,7 +13,8 @@ export interface SkyAtmosphereRig {
     elapsed: number,
     delta: number,
     sunLight: THREE.DirectionalLight,
-    hemiLight: THREE.HemisphereLight
+    hemiLight: THREE.HemisphereLight,
+    lightningFlash?: number
   ) => void;
   dispose: () => void;
 }
@@ -355,15 +356,19 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
   const _cloudTopTarget = new THREE.Color();
   const _cloudBaseTarget = new THREE.Color();
 
+  const _lightningTint = new THREE.Color(0xc7d2fe);
+
   const update = (
     minutes: number,
     weather: WeatherType,
     elapsed: number,
     delta: number,
     sunLight: THREE.DirectionalLight,
-    hemiLight: THREE.HemisphereLight
+    hemiLight: THREE.HemisphereLight,
+    lightningFlash = 0
   ) => {
     const isRain = weather === 'rainy';
+    const flashAmt = isRain ? Math.max(0, Math.min(1, lightningFlash)) : 0;
     const hour = ((minutes / 60) % 24 + 24) % 24;
 
     // Solar arc: rises at 5:30 (+X), zenith at 12:30 (+Y), sets at 19:30 (-X)
@@ -395,19 +400,19 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
     let sunGlowStrength = 0.42;
 
     if (isRain) {
-      _topTarget.setHex(0x475569);
-      _midTarget.setHex(0x64748b);
-      _horTarget.setHex(0x94a3b8);
-      skyColorOut.setHex(0x64748b);
-      sunLightColorOut.setHex(0xcbd5e1);
-      hemiSkyOut.setHex(0x94a3b8);
-      hemiGroundOut.setHex(0x475569);
+      _topTarget.setHex(0x3b4859).lerp(_lightningTint, flashAmt * 0.52);
+      _midTarget.setHex(0x526275).lerp(_lightningTint, flashAmt * 0.45);
+      _horTarget.setHex(0x7c8ca1).lerp(_lightningTint, flashAmt * 0.35);
+      skyColorOut.setHex(0x5b6b80).lerp(_lightningTint, flashAmt * 0.42);
+      sunLightColorOut.setHex(0xcbd5e1).lerp(_lightningTint, flashAmt * 0.65);
+      hemiSkyOut.setHex(0x8a9bb0).lerp(_lightningTint, flashAmt * 0.5);
+      hemiGroundOut.setHex(0x3f4c5e);
       _sunGlowTarget.setHex(0x94a3b8);
-      _cloudTopTarget.setHex(0x94a3b8);
-      _cloudBaseTarget.setHex(0x64748b);
-      sunIntensity = 0.85;
-      hemiIntensity = 0.72;
-      sunGlowStrength = 0.08;
+      _cloudTopTarget.setHex(0x7c8ca3).lerp(_lightningTint, flashAmt * 0.75);
+      _cloudBaseTarget.setHex(0x475569).lerp(_lightningTint, flashAmt * 0.45);
+      sunIntensity = 0.82 + flashAmt * 2.25;
+      hemiIntensity = 0.68 + flashAmt * 0.95;
+      sunGlowStrength = 0.08 + flashAmt * 0.35;
     } else if (hour >= 20.5 || hour < 5.3) {
       // Clear starry night
       _topTarget.setHex(0x060d1f);
@@ -497,10 +502,10 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
     const sunScale = 27 + Math.sin(elapsed * 1.4) * 1.6;
     sunGlowSprite.scale.set(sunScale, sunScale, 1);
 
-    // Move clouds smoothly across the sky
+    // Move clouds smoothly across the sky (faster during storms)
     for (let i = 0; i < clouds.length; i++) {
       const c = clouds[i];
-      c.x += c.speed * (isRain ? 1.8 : 1.0) * delta;
+      c.x += c.speed * (isRain ? 2.4 : 1.0) * delta;
       if (c.x > 220) c.x = -95;
       c.group.position.set(c.x, c.baseY + Math.sin(elapsed * 0.35 + c.phase) * 0.38, c.z);
     }

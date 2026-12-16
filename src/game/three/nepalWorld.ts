@@ -1361,8 +1361,6 @@ export function createNepalSurroundings(
     if (rCanopies.instanceColor) rCanopies.instanceColor.needsUpdate = true;
     if (rSubLeaves.instanceColor) rSubLeaves.instanceColor.needsUpdate = true;
     if (rBlossoms.instanceColor) rBlossoms.instanceColor.needsUpdate = true;
-    rTrunks.castShadow = true;
-    rCanopies.castShadow = true;
     himalGroup.add(rTrunks, rLimbs, rCanopies, rSubLeaves);
     himalDetailGroup.add(rBlossoms, rStamens, rFallen);
   }
@@ -2218,6 +2216,8 @@ export function createNepalSurroundings(
   });
 
   const mandalLight = new THREE.PointLight(0xfbbf24, 0, 12, 1.6);
+  mandalLight.userData.pooledExterior = true;
+  mandalLight.visible = false;
   mandalLight.position.set(0, 1.9, 0.7);
   indoorLights.push(mandalLight);
   mandirRoot.add(mandalLight);
@@ -2627,6 +2627,20 @@ export function createNepalSurroundings(
   ];
   const poleGeo = track(new THREE.CylinderGeometry(0.06, 0.075, 2.7, 7));
   const lanternGeo = track(new THREE.SphereGeometry(0.14, 8, 8));
+  const diyoBaseGeo = track(new THREE.CylinderGeometry(0.11, 0.07, 0.05, 8));
+  const diyoFlameGeo = track(new THREE.ConeGeometry(0.045, 0.11, 6));
+  const diyoBrassMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.55, roughness: 0.35 })
+  );
+  const diyoFlameMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.9,
+      roughness: 0.3,
+    })
+  );
+
   poleCoords.forEach(([px, pz]) => {
     const pole = new THREE.Mesh(poleGeo, newariWoodMat);
     pole.position.set(px, 1.35, pz);
@@ -2636,9 +2650,19 @@ export function createNepalSurroundings(
     const lantern = new THREE.Mesh(lanternGeo, marigoldMat);
     lantern.position.set(px, 2.55, pz);
     festGroup.add(lantern);
+
+    // Glowing corner Diyo lamp on stage deck
+    const diyoX = px * 0.86;
+    const diyoZ = pz * 0.86;
+    const diyoBase = new THREE.Mesh(diyoBaseGeo, diyoBrassMat);
+    diyoBase.position.set(diyoX, 0.105, diyoZ);
+    festGroup.add(diyoBase);
+    const flame = new THREE.Mesh(diyoFlameGeo, diyoFlameMat);
+    flame.position.set(diyoX, 0.18, diyoZ);
+    festGroup.add(flame);
   });
 
-  // Overhead festival banner beam & bunting flags
+  // Overhead festival beams, "NEPALI MELA" wooden sign & marigold toran swags
   const frontBeam = new THREE.Mesh(
     track(new THREE.BoxGeometry(4.1, 0.08, 0.08)),
     newariWoodMat
@@ -2646,8 +2670,68 @@ export function createNepalSurroundings(
   frontBeam.position.set(0, 2.65, -1.35);
   festGroup.add(frontBeam);
 
+  const backBeam = new THREE.Mesh(
+    track(new THREE.BoxGeometry(4.1, 0.08, 0.08)),
+    newariWoodMat
+  );
+  backBeam.position.set(0, 2.65, 1.35);
+  festGroup.add(backBeam);
+
+  // NEPALI MELA carved wooden signboard
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = 512;
+  signCanvas.height = 128;
+  const sctx = signCanvas.getContext('2d');
+  if (sctx) {
+    sctx.fillStyle = '#5c260a';
+    sctx.fillRect(0, 0, 512, 128);
+    sctx.strokeStyle = '#f59e0b';
+    sctx.lineWidth = 8;
+    sctx.strokeRect(8, 8, 496, 112);
+    sctx.fillStyle = '#fde68a';
+    sctx.font = 'bold 52px Georgia, serif';
+    sctx.textAlign = 'center';
+    sctx.textBaseline = 'middle';
+    sctx.fillText('NEPALI MELA', 256, 52);
+    sctx.fillStyle = '#fca5a5';
+    sctx.font = 'bold 22px sans-serif';
+    sctx.fillText('FOLK DANCE & STREET STALLS', 256, 94);
+  }
+  const melaSignTex = track(new THREE.CanvasTexture(signCanvas));
+  melaSignTex.colorSpace = THREE.SRGBColorSpace;
+  const melaSignMat = track(
+    new THREE.MeshStandardMaterial({ map: melaSignTex, roughness: 0.65 })
+  );
+  const melaSignBoard = new THREE.Mesh(
+    track(new THREE.BoxGeometry(2.35, 0.56, 0.09)),
+    melaSignMat
+  );
+  melaSignBoard.position.set(0, 2.98, -1.35);
+  melaSignBoard.castShadow = true;
+  festGroup.add(melaSignBoard);
+
+  // Marigold Toran Garlands & Bunting Flags
+  const marigoldBeadGeo = track(new THREE.SphereGeometry(0.075, 7, 7));
+  const marigoldAltMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 })
+  );
   const pennantColors = [0xf59e0b, 0xef4444, 0x10b981, 0xec4899, 0x38bdf8];
-  const flagGeo = track(new THREE.ConeGeometry(0.12, 0.24, 3));
+  const flagGeo = track(new THREE.ConeGeometry(0.11, 0.22, 3));
+
+  [-1.35, 1.35].forEach((beamZ) => {
+    for (let mi = 0; mi < 15; mi++) {
+      const t = mi / 14;
+      const mx = -1.75 + t * 3.5;
+      const sag = Math.sin(t * Math.PI) * 0.26;
+      const bead = new THREE.Mesh(
+        marigoldBeadGeo,
+        mi % 2 === 0 ? marigoldMat : marigoldAltMat
+      );
+      bead.position.set(mx, 2.58 - sag, beamZ);
+      festGroup.add(bead);
+    }
+  });
+
   for (let pi = 0; pi < 9; pi++) {
     const flag = new THREE.Mesh(
       flagGeo,
@@ -2658,12 +2742,43 @@ export function createNepalSurroundings(
         })
       )
     );
-    flag.position.set(-1.6 + pi * 0.4, 2.5, -1.35);
+    flag.position.set(-1.6 + pi * 0.4, 2.46, -1.35);
     flag.rotation.x = Math.PI;
     festGroup.add(flag);
   }
 
-  // Adjacent Momo & Sel Roti Food Stall Counter
+  // 3D Nepali Madal Drum on Wooden Stand at stage corner
+  const madalGroup = new THREE.Group();
+  madalGroup.position.set(-1.35, 0.09, -0.82);
+  const madalStandLegGeo = track(new THREE.BoxGeometry(0.05, 0.36, 0.05));
+  [-0.12, 0.12].forEach((lx) => {
+    const leg = new THREE.Mesh(madalStandLegGeo, newariWoodMat);
+    leg.position.set(lx, 0.18, 0);
+    leg.rotation.z = lx < 0 ? -0.25 : 0.25;
+    madalGroup.add(leg);
+  });
+  const madalBody = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.14, 0.12, 0.46, 10)),
+    track(new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.65 }))
+  );
+  madalBody.position.set(0, 0.38, 0);
+  madalBody.rotation.z = Math.PI / 2 - 0.14;
+  madalGroup.add(madalBody);
+  const madalHeadGeo = track(new THREE.CylinderGeometry(0.142, 0.142, 0.03, 10));
+  const madalHeadMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.75 })
+  );
+  const headL = new THREE.Mesh(madalHeadGeo, madalHeadMat);
+  headL.position.set(-0.22, 0.41, 0);
+  headL.rotation.z = Math.PI / 2 - 0.14;
+  madalGroup.add(headL);
+  const headR = new THREE.Mesh(madalHeadGeo, madalHeadMat);
+  headR.position.set(0.22, 0.35, 0);
+  headR.rotation.z = Math.PI / 2 - 0.14;
+  madalGroup.add(headR);
+  festGroup.add(madalGroup);
+
+  // Adjacent Momo, Sel Roti & Chiya Food Stall Counter
   const foodStall = new THREE.Group();
   foodStall.position.set(0, 0, 2.7);
   const counterBase = new THREE.Mesh(
@@ -2692,19 +2807,65 @@ export function createNepalSurroundings(
     sPost.position.set(sx, 1.12, 0.42);
     foodStall.add(sPost);
   });
-  // Steamer pot & sel roti tray props on counter
-  const momoPot = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.22, 0.22, 0.34, 10)),
-    track(new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.65, roughness: 0.3 }))
+
+  // Multi-tier Bamboo Momo Steamer Stack
+  const steamerMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.72 })
   );
-  momoPot.position.set(-0.65, 1.23, 0);
-  foodStall.add(momoPot);
+  const steamerSteelMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.6, roughness: 0.35 })
+  );
+  const momoBasePot = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.22, 0.22, 0.18, 10)),
+    steamerSteelMat
+  );
+  momoBasePot.position.set(-0.82, 1.15, 0);
+  foodStall.add(momoBasePot);
+  const momoBambooTier = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.23, 0.23, 0.16, 10)),
+    steamerMat
+  );
+  momoBambooTier.position.set(-0.82, 1.31, 0);
+  foodStall.add(momoBambooTier);
+  const momoLid = new THREE.Mesh(
+    track(new THREE.SphereGeometry(0.23, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2)),
+    steamerMat
+  );
+  momoLid.position.set(-0.82, 1.39, 0);
+  foodStall.add(momoLid);
+
+  // Brass Masala Chiya Tea Kettle
+  const chiyaKettle = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.14, 0.18, 0.26, 10)),
+    diyoBrassMat
+  );
+  chiyaKettle.position.set(-0.08, 1.19, 0.05);
+  foodStall.add(chiyaKettle);
+  const kettleSpout = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.025, 0.04, 0.18, 6)),
+    diyoBrassMat
+  );
+  kettleSpout.position.set(0.08, 1.24, 0.05);
+  kettleSpout.rotation.z = -0.65;
+  foodStall.add(kettleSpout);
+
+  // Golden Sel Roti Ring Bread Tray & Stacked Rings
   const selRotiTray = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.28, 0.24, 0.06, 12)),
-    marigoldMat
+    track(new THREE.CylinderGeometry(0.32, 0.26, 0.05, 12)),
+    track(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.7 }))
   );
-  selRotiTray.position.set(0.55, 1.09, 0);
+  selRotiTray.position.set(0.75, 1.08, 0);
   foodStall.add(selRotiTray);
+  const selRingGeo = track(new THREE.TorusGeometry(0.12, 0.032, 6, 12));
+  const selRingMat = track(
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.55 })
+  );
+  for (let ri = 0; ri < 3; ri++) {
+    const ring = new THREE.Mesh(selRingGeo, selRingMat);
+    ring.position.set(0.72 + (ri % 2) * 0.05, 1.13 + ri * 0.05, (ri - 1) * 0.02);
+    ring.rotation.x = Math.PI / 2;
+    foodStall.add(ring);
+  }
 
   festGroup.add(foodStall);
   southParkGroup.add(festGroup);
@@ -2810,8 +2971,10 @@ export function createNepalSurroundings(
       }
 
       ghatLight.intensity = isNightOrDusk ? 2.35 + Math.sin(elapsed * 7) * 0.18 : 0;
+      ghatLight.visible = ghatLight.intensity > 0.01;
     } else {
       ghatLight.intensity = 0;
+      ghatLight.visible = false;
     }
 
     // 3. Fluttering Nepali Prayer Flags ("Lungta") when outdoors/horizon visible & highDetail
@@ -2834,10 +2997,13 @@ export function createNepalSurroundings(
     }
     if (mandirZoneGroup.visible && isNightOrDusk) {
       mandalLight.intensity = 2.95 + Math.sin(elapsed * 9) * 0.22;
+      mandalLight.visible = true;
     } else {
       mandalLight.intensity = 0;
+      mandalLight.visible = false;
     }
     stupaLight.intensity = stupaGroup.visible && isNightOrDusk ? 2.4 : 0;
+    stupaLight.visible = stupaLight.intensity > 0.01;
 
     // 5. Temple Bell damped swing
     if (bellAmp > 0.002) {

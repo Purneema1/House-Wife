@@ -11,6 +11,10 @@ export interface DayForecast {
   summary: string;
   tempC: number;
   rainChancePct: number;
+  windKmh: number;
+  gardenAdvisory: string;
+  activityTip: string;
+  festivalDay: boolean;
 }
 
 const VALLEY_WEEK_PATTERNS: readonly (readonly boolean[])[] = [
@@ -67,10 +71,12 @@ export function getDayForecast(day: number, offsetFromToday = 0): DayForecast {
   const safeDay = Math.max(1, Math.floor(day));
   const rainy = isAutoRainyDay(safeDay);
   const h = dayHash(safeDay);
+  const festivalDay = ((safeDay - 1) % 7) === 6;
 
   const condition: ForecastCondition = rainy ? 'rainy' : 'sunny';
   const tempC = rainy ? 17 + (h % 4) : 23 + (h % 5);
   const rainChancePct = rainy ? 75 + (h % 18) : 5 + (h % 16);
+  const windKmh = rainy ? 14 + (h % 9) : 6 + (h % 7);
 
   const shortLabel = offsetFromToday === 1 ? 'Tom' : `D${safeDay}`;
   const dayLabel =
@@ -79,6 +85,16 @@ export function getDayForecast(day: number, offsetFromToday = 0): DayForecast {
       : offsetFromToday === 1
         ? `Tomorrow (Day ${safeDay})`
         : `Day ${safeDay}`;
+
+  const gardenAdvisory = rainy
+    ? 'Rain auto-waters all 6 garden beds'
+    : 'Sunny skies — water garden beds for growth';
+
+  const activityTip = festivalDay
+    ? 'Grand Neighborhood Festival Day (2x Rewards)'
+    : rainy
+      ? 'Great day for cozy cooking & porch tea'
+      : 'Ideal for Phewa Lake, flying & garden walks';
 
   return {
     day: safeDay,
@@ -91,6 +107,10 @@ export function getDayForecast(day: number, offsetFromToday = 0): DayForecast {
       : SUNNY_SUMMARIES[h % SUNNY_SUMMARIES.length],
     tempC,
     rainChancePct,
+    windKmh,
+    gardenAdvisory,
+    activityTip,
+    festivalDay,
   };
 }
 

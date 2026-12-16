@@ -7,7 +7,8 @@ import titleGardenHomeImg from '../assets/images/title_scene_landscape.webp';
 import { RoomId } from './types';
 
 export type PhotoCategory = 'captured' | 'family';
-export type AlbumFilter = 'all' | PhotoCategory;
+export type AlbumFilter = 'all' | PhotoCategory | 'favorites';
+export type PhotoFilterTone = 'natural' | 'golden' | 'vintage' | 'festival';
 
 export interface AlbumPhoto {
   id: string;
@@ -20,6 +21,8 @@ export interface AlbumPhoto {
   takenAt: number;
   featured?: boolean;
   isCustom?: boolean;
+  favorite?: boolean;
+  filterTone?: PhotoFilterTone;
   fallbackTone?: string;
 }
 
@@ -32,7 +35,45 @@ export interface PendingPhotoDraft {
   source: '3d' | 'upload';
 }
 
+export const PHOTO_TONE_PRESETS: readonly {
+  id: PhotoFilterTone;
+  label: string;
+  filterClass: string;
+  swatchClass: string;
+}[] = [
+  {
+    id: 'natural',
+    label: 'Natural',
+    filterClass: '',
+    swatchClass: 'bg-zinc-300',
+  },
+  {
+    id: 'golden',
+    label: 'Golden Hour',
+    filterClass: 'sepia-[.24] saturate-[1.3] brightness-105 contrast-[1.04]',
+    swatchClass: 'bg-amber-400',
+  },
+  {
+    id: 'vintage',
+    label: 'Vintage Film',
+    filterClass: 'sepia-[.48] contrast-[1.08] brightness-95',
+    swatchClass: 'bg-orange-700',
+  },
+  {
+    id: 'festival',
+    label: 'Festival Glow',
+    filterClass: 'saturate-[1.45] contrast-[1.08] hue-rotate-[-6deg]',
+    swatchClass: 'bg-rose-500',
+  },
+] as const;
+
+export function getPhotoToneClass(tone?: PhotoFilterTone): string {
+  const found = PHOTO_TONE_PRESETS.find((t) => t.id === tone);
+  return found?.filterClass ?? '';
+}
+
 const PHOTO_ALBUM_STORAGE_KEY = 'purnima_umesh_photo_album_v1';
+const PHOTO_FAVORITES_STORAGE_KEY = 'purnima_umesh_photo_favs_v1';
 const MAX_USER_ALBUM_PHOTOS = 30;
 
 export const FAMILY_PHOTOS: AlbumPhoto[] = [
@@ -46,6 +87,7 @@ export const FAMILY_PHOTOS: AlbumPhoto[] = [
     dateLabel: 'Anniversary Trip',
     takenAt: 1700000600000,
     featured: true,
+    favorite: true,
     fallbackTone: 'from-amber-700 to-sky-900',
   },
   {
@@ -105,6 +147,28 @@ export const FAMILY_PHOTOS: AlbumPhoto[] = [
   },
 ];
 
+export function loadFavoritePhotoIds(): string[] {
+  try {
+    const raw = localStorage.getItem(PHOTO_FAVORITES_STORAGE_KEY);
+    if (!raw) return ['family_pokhara_lake'];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === 'string')
+      : ['family_pokhara_lake'];
+  } catch {
+    return ['family_pokhara_lake'];
+  }
+}
+
+export function saveFavoritePhotoIds(ids: string[]): string[] {
+  try {
+    localStorage.setItem(PHOTO_FAVORITES_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // ignore quota errors for favorites list
+  }
+  return ids;
+}
+
 export function loadCapturedMemories(): AlbumPhoto[] {
   try {
     const raw = localStorage.getItem(PHOTO_ALBUM_STORAGE_KEY);
@@ -124,6 +188,8 @@ export function loadCapturedMemories(): AlbumPhoto[] {
       .map((item) => ({
         ...item,
         isCustom: true,
+        favorite: Boolean(item.favorite),
+        filterTone: item.filterTone ?? 'natural',
       }))
       .slice(0, MAX_USER_ALBUM_PHOTOS);
   } catch {

@@ -53,10 +53,11 @@ function makeCanvasTexture(
 
 export function createMaterialLibrary(
   maxAnisotropy: number,
-  isSoftwareGl: boolean
+  isSoftwareGl: boolean,
+  isTouchDevice = false
 ): ProceduralMaterialLibrary {
-  const aniso = isSoftwareGl ? 1 : Math.min(maxAnisotropy || 4, 8);
-  const texRes = isSoftwareGl ? 256 : 512;
+  const aniso = isSoftwareGl ? 1 : isTouchDevice ? Math.min(maxAnisotropy || 2, 2) : Math.min(maxAnisotropy || 4, 8);
+  const texRes = isSoftwareGl || isTouchDevice ? 256 : 512;
   const textures: THREE.Texture[] = [];
   const materials: THREE.Material[] = [];
 

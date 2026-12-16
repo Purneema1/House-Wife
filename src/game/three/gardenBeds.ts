@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import { createInitialGardenState, GARDEN_PLOT_COUNT, getGardenCrop } from '../garden';
+import {
+  createInitialGardenState,
+  GARDEN_PLOT_COUNT,
+  getGardenCrop,
+  getGardenVisualStage,
+  isPlotMature,
+} from '../garden';
 import { GardenPlotState } from '../types';
 
 export interface InteractiveGardenBedRig {
@@ -60,7 +66,6 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
       trimWoodMat
     );
     hRail.position.set(0, 0.23, rz);
-    hRail.castShadow = true;
     group.add(hRail);
   });
 
@@ -70,14 +75,12 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
       trimWoodMat
     );
     vRail.position.set(cx, 0.23, 0);
-    vRail.castShadow = true;
     group.add(vRail);
   });
 
   // Cute wooden "GARDEN" corner signpost on the west end facing the house walkway
   const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.52, 8), frameWoodMat);
   signPost.position.set(-1.12, 0.26, 0.56);
-  signPost.castShadow = true;
   group.add(signPost);
 
   const signCanvas = document.createElement('canvas');
@@ -138,7 +141,15 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
   const soilMeshes: THREE.Mesh[] = [];
   const plantAnchors: THREE.Group[] = [];
   const readyRings: THREE.Mesh[] = [];
+  const compostMarkers: THREE.Mesh[] = [];
+  const butterflies: { group: THREE.Group; wingL: THREE.Mesh; wingR: THREE.Mesh; plotIdx: number }[] = [];
   const stakeMat = new THREE.MeshStandardMaterial({ color: 0xd6b88c, roughness: 0.85 });
+  const compostGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0.68,
+    side: THREE.DoubleSide,
+  });
   const ringMat = new THREE.MeshBasicMaterial({
     color: 0xfde047,
     transparent: true,
@@ -146,7 +157,7 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
     side: THREE.DoubleSide,
   });
 
-  plotCoords.forEach(([px, pz]) => {
+  plotCoords.forEach(([px, pz], plotIdx) => {
     const slotGroup = new THREE.Group();
     slotGroup.position.set(px, 0.21, pz);
 
@@ -154,6 +165,14 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
     soilMesh.receiveShadow = true;
     slotGroup.add(soilMesh);
     soilMeshes.push(soilMesh);
+
+    const compostRingGeo = new THREE.RingGeometry(0.18, 0.225, 16);
+    compostRingGeo.rotateX(-Math.PI / 2);
+    const compostRing = new THREE.Mesh(compostRingGeo, compostGlowMat);
+    compostRing.position.set(0, 0.025, 0);
+    compostRing.visible = false;
+    slotGroup.add(compostRing);
+    compostMarkers.push(compostRing);
 
     // Small plot wooden marker stake
     const stake = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.12, 0.045), stakeMat);
@@ -174,6 +193,23 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
     slotGroup.add(readyRing);
     readyRings.push(readyRing);
 
+    // Cute tiny garden butterfly hovering over mature flower & berry beds
+    const bfGroup = new THREE.Group();
+    const wingMat = new THREE.MeshBasicMaterial({
+      color: plotIdx % 2 === 0 ? 0xfbbf24 : 0xf472b6,
+      side: THREE.DoubleSide,
+    });
+    const wingGeo = new THREE.PlaneGeometry(0.045, 0.032);
+    const wingL = new THREE.Mesh(wingGeo, wingMat);
+    wingL.position.x = -0.022;
+    const wingR = new THREE.Mesh(wingGeo, wingMat);
+    wingR.position.x = 0.022;
+    bfGroup.add(wingL, wingR);
+    bfGroup.position.set(0, 0.36, 0);
+    bfGroup.visible = false;
+    slotGroup.add(bfGroup);
+    butterflies.push({ group: bfGroup, wingL, wingR, plotIdx });
+
     group.add(slotGroup);
   });
 
@@ -192,8 +228,8 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
       return;
     }
 
-    const mature = plot.growthDays >= crop.growDays;
-    const progress = crop.growDays > 0 ? Math.min(1, plot.growthDays / crop.growDays) : 1;
+    const mature = isPlotMature(plot);
+    const stage = getGardenVisualStage(plot);
 
     const leafMat = new THREE.MeshStandardMaterial({ color: crop.leafHex, roughness: 0.72 });
     const brightLeafMat = new THREE.MeshStandardMaterial({
@@ -207,8 +243,36 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
       emissiveIntensity: crop.kind === 'flower' ? 0.08 : 0,
     });
 
-    // Stage 0: Freshly planted tiny twin sprouts
-    if (plot.growthDays <= 0) {
+    // Stage 0: Sown seeds tucked in soil mounds (germinating, no shoots yet!)
+    if (stage <= 0) {
+      const moundMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.95 });
+      const seedMat = new THREE.MeshStandardMaterial({
+        color: crop.kind === 'flower' ? 0xd6b88c : 0xe7d3a8,
+        roughness: 0.8,
+      });
+      const seedSpots: [number, number][] = [
+        [-0.17, -0.09],
+        [0.01, -0.08],
+        [0.18, -0.07],
+        [-0.12, 0.09],
+        [0.09, 0.08],
+      ];
+      seedSpots.forEach(([sx, sz]) => {
+        const mound = new THREE.Mesh(new THREE.SphereGeometry(0.036, 7, 5), moundMat);
+        mound.scale.set(1.25, 0.36, 1.1);
+        mound.position.set(sx, 0.008, sz);
+        anchor.add(mound);
+
+        const seed = new THREE.Mesh(new THREE.SphereGeometry(0.011, 5, 5), seedMat);
+        seed.scale.set(1.2, 0.75, 0.9);
+        seed.position.set(sx, 0.019, sz);
+        anchor.add(seed);
+      });
+      return;
+    }
+
+    // Stage 1: Freshly sprouted tiny cotyledon shoots
+    if (stage === 1) {
       const sproutSpots: [number, number][] = [
         [-0.16, -0.09],
         [0.02, -0.08],
@@ -217,13 +281,13 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
         [0.08, 0.08],
       ];
       sproutSpots.forEach(([sx, sz], idx) => {
-        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.011, 0.06, 5), leafMat);
-        stem.position.set(sx, 0.03, sz);
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.01, 0.052, 5), leafMat);
+        stem.position.set(sx, 0.026, sz);
         anchor.add(stem);
         [-1, 1].forEach((side) => {
-          const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.008, 0.02), brightLeafMat);
-          leaf.position.set(sx + side * 0.018, 0.058, sz);
-          leaf.rotation.z = side * 0.35;
+          const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.007, 0.018), brightLeafMat);
+          leaf.position.set(sx + side * 0.016, 0.052, sz);
+          leaf.rotation.z = side * 0.36;
           leaf.rotation.y = idx * 0.4;
           anchor.add(leaf);
         });
@@ -231,9 +295,10 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
       return;
     }
 
-    // Mid-growth stage (not yet mature)
+    // Stages 2..4: Progressive young leafy -> medium bushy -> budding plant growth
     if (!mature) {
-      const scaleH = 0.68 + progress * 0.45;
+      const stageNorm = (stage - 1) / 3; // stage 2 -> 0.33, stage 3 -> 0.67, stage 4 -> 1.0
+      const scaleH = 0.62 + stageNorm * 0.56;
       const bushPositions: [number, number][] = [
         [-0.17, -0.08],
         [0.02, 0.05],
@@ -247,19 +312,19 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
         stem.position.set(bx, 0.08 * scaleH, bz);
         anchor.add(stem);
 
-        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.072 * scaleH, 1), brightLeafMat);
+        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.068 * scaleH, 1), brightLeafMat);
         crown.scale.set(1.15, 0.85, 1.05);
         crown.position.set(bx, 0.14 * scaleH, bz);
-        crown.castShadow = true;
         anchor.add(crown);
 
-        // Small green/tinted bud
-        const bud = new THREE.Mesh(
-          new THREE.SphereGeometry(0.022, 6, 6),
-          crop.kind === 'flower' ? fruitOrPetalMat : brightLeafMat
-        );
-        bud.position.set(bx + (i % 2 === 0 ? 0.03 : -0.03), 0.2 * scaleH, bz);
-        anchor.add(bud);
+        if (stage >= 3) {
+          const bud = new THREE.Mesh(
+            new THREE.SphereGeometry(stage === 4 ? 0.025 : 0.016, 6, 6),
+            stage === 4 || crop.kind === 'flower' ? fruitOrPetalMat : brightLeafMat
+          );
+          bud.position.set(bx + (i % 2 === 0 ? 0.03 : -0.03), 0.2 * scaleH, bz);
+          anchor.add(bud);
+        }
       });
       return;
     }
@@ -354,6 +419,55 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
           }
         });
       });
+    } else if (crop.id === 'cauliflower') {
+      const spots: [number, number][] = [
+        [-0.16, -0.04],
+        [0.08, 0.06],
+      ];
+      spots.forEach(([cx, cz]) => {
+        const curd = new THREE.Mesh(new THREE.DodecahedronGeometry(0.085, 1), fruitOrPetalMat);
+        curd.scale.set(1.1, 0.78, 1.1);
+        curd.position.set(cx, 0.095, cz);
+        curd.castShadow = true;
+        anchor.add(curd);
+        for (let l = 0; l < 6; l++) {
+          const ang = (l / 6) * Math.PI * 2;
+          const wrapLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.015, 0.115), leafMat);
+          wrapLeaf.position.set(cx + Math.cos(ang) * 0.09, 0.08, cz + Math.sin(ang) * 0.09);
+          wrapLeaf.rotation.y = -ang;
+          wrapLeaf.rotation.x = 0.62;
+          anchor.add(wrapLeaf);
+        }
+      });
+    } else if (crop.id === 'sunflower') {
+      const diskCenterMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+      const spots: [number, number][] = [
+        [-0.16, -0.05],
+        [0.02, 0.06],
+        [0.18, -0.04],
+      ];
+      spots.forEach(([sx, sz], idx) => {
+        const stemH = 0.34 + (idx % 2) * 0.04;
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, stemH, 6), leafMat);
+        stem.position.set(sx, stemH * 0.5, sz);
+        anchor.add(stem);
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.012, 0.05), brightLeafMat);
+        leaf.position.set(sx + 0.03, stemH * 0.45, sz);
+        leaf.rotation.y = idx * 0.8;
+        anchor.add(leaf);
+        const petals = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.075, 0.075, 0.018, 12),
+          fruitOrPetalMat
+        );
+        petals.position.set(sx, stemH + 0.01, sz);
+        petals.rotation.x = Math.PI * 0.36;
+        petals.castShadow = true;
+        anchor.add(petals);
+        const core = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.024, 10), diskCenterMat);
+        core.position.set(sx, stemH + 0.016, sz + 0.008);
+        core.rotation.x = Math.PI * 0.36;
+        anchor.add(core);
+      });
     } else {
       // Lush Marigold (Sayapatri) & Crimson Rose Flower Beds
       const centerMat = new THREE.MeshStandardMaterial({
@@ -408,7 +522,10 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
     const sig =
       `${day}|${isRainy ? 1 : 0}|` +
       safePlots
-        .map((p) => `${p.cropId ?? 'empty'}:${p.growthDays}:${p.lastWateredDay >= day ? 1 : 0}`)
+        .map(
+          (p) =>
+            `${p.cropId ?? 'empty'}:${getGardenVisualStage(p)}:${p.lastWateredDay >= day ? 1 : 0}:${p.fertilized ? 1 : 0}`
+        )
         .join(',');
     if (sig === lastSig) return;
     lastSig = sig;
@@ -417,11 +534,16 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
       const plot = safePlots[i];
       const watered = Boolean(plot.cropId) && (plot.lastWateredDay >= day || isRainy);
       soilMeshes[i].material = watered ? wetSoilMat : drySoilMat;
+      compostMarkers[i].visible = Boolean(plot.cropId && plot.fertilized);
 
       const crop = getGardenCrop(plot.cropId);
-      const mature = Boolean(crop && plot.growthDays >= crop.growDays);
+      const mature = isPlotMature(plot);
       readyRings[i].visible = mature;
-      readyRings[i].position.y = crop?.id === 'tomato' || crop?.id === 'chili' ? 0.42 : 0.32;
+      readyRings[i].position.y =
+        crop?.id === 'tomato' || crop?.id === 'chili' || crop?.id === 'sunflower' ? 0.44 : 0.34;
+      butterflies[i].group.visible = Boolean(
+        mature && crop && (crop.kind === 'flower' || crop.id === 'strawberry')
+      );
 
       buildPlantForPlot(plantAnchors[i], plot);
     }
@@ -439,6 +561,17 @@ export function createInteractiveGardenBed(): InteractiveGardenBedRig {
         ring.rotation.z = elapsed * 0.9 + i;
         const pulse = 1 + Math.sin(elapsed * 3.4 + i) * 0.1;
         ring.scale.set(pulse, pulse, 1);
+      }
+      const bf = butterflies[i];
+      if (bf.group.visible) {
+        const ang = elapsed * 2.1 + bf.plotIdx * 1.7;
+        bf.group.position.x = Math.cos(ang) * 0.16;
+        bf.group.position.z = Math.sin(ang * 1.3) * 0.12;
+        bf.group.position.y = 0.36 + Math.sin(elapsed * 4.5 + i) * 0.04;
+        bf.group.rotation.y = -ang;
+        const flap = Math.sin(elapsed * 18 + i) * 0.65;
+        bf.wingL.rotation.z = flap;
+        bf.wingR.rotation.z = -flap;
       }
     }
   };

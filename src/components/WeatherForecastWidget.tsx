@@ -1,5 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, CloudRain, Moon, Sun, Sunrise, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  CloudRain,
+  Moon,
+  PartyPopper,
+  Sprout,
+  Sun,
+  Sunrise,
+  Wind,
+  X,
+} from 'lucide-react';
 import { GameState, WeatherType } from '../game/types';
 import { getDayForecast, getUpcomingWeatherForecast } from '../game/weather';
 import { sound } from '../game/sound';
@@ -11,7 +22,7 @@ interface WeatherForecastWidgetProps {
   onWeatherModeChange: (mode: GameState['weatherMode']) => void;
 }
 
-export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = ({
+export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = React.memo(({
   currentDay,
   currentWeather,
   weatherMode,
@@ -51,6 +62,11 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = ({
           ? 'Golden Sunset'
           : 'Sunshine';
 
+  const todayGardenHint =
+    currentWeather === 'rainy'
+      ? 'Rain auto-waters all 6 garden beds today'
+      : todayForecast.gardenAdvisory;
+
   return (
     <div ref={containerRef} className="relative pt-1 border-t border-white/10">
       <button
@@ -78,7 +94,9 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = ({
                 </span>
               )}
               <span className="inline-flex items-center gap-0.5 sm:gap-1 whitespace-nowrap shrink-0">
-                <span className="text-slate-300">{dayItem.shortLabel}</span>
+                <span className={dayItem.festivalDay ? 'text-amber-300 font-bold' : 'text-slate-300'}>
+                  {dayItem.shortLabel}
+                </span>
                 {dayItem.condition === 'rainy' ? (
                   <CloudRain
                     className="w-3 h-3 text-sky-300 shrink-0"
@@ -113,15 +131,15 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = ({
         <div
           role="region"
           aria-label="Upcoming multi-day weather forecast"
-          className="absolute left-0 top-full mt-2.5 z-40 w-[256px] sm:w-[300px] rounded-xl sm:rounded-2xl bg-slate-900/95 backdrop-blur-md border border-white/15 p-3 text-white shadow-2xl"
+          className="absolute left-0 top-full mt-2.5 z-40 w-[268px] sm:w-[324px] rounded-xl sm:rounded-2xl bg-slate-900/98 border border-white/15 p-3 text-white shadow-2xl"
         >
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
             <div>
               <div className="font-display font-bold text-xs sm:text-sm text-white">
-                Valley Weather Forecast
+                Valley Weather &amp; Garden Advisory
               </div>
               <div className="text-[11px] text-slate-400">
-                Day {currentDay} · {weatherMode === 'auto' ? 'Auto cycle' : `Locked ${weatherMode}`}
+                Day {currentDay} · {weatherMode === 'auto' ? 'Auto valley cycle' : `Locked ${weatherMode}`}
               </div>
             </div>
             <button
@@ -137,27 +155,40 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = ({
             </button>
           </div>
 
-          <div className="py-2 flex items-center justify-between gap-2 border-b border-white/10">
-            <div className="flex items-center gap-2 min-w-0">
-              {currentWeather === 'rainy' ? (
-                <CloudRain className="w-4 h-4 text-sky-300 shrink-0" />
-              ) : currentWeather === 'night' ? (
-                <Moon className="w-4 h-4 text-indigo-300 shrink-0" />
-              ) : currentWeather === 'sunset' ? (
-                <Sunrise className="w-4 h-4 text-orange-300 shrink-0" />
-              ) : (
-                <Sun className="w-4 h-4 text-amber-300 shrink-0" />
-              )}
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-white truncate">
-                  Now: {currentConditionLabel}
-                </div>
-                <div className="text-[11px] text-slate-400 truncate">
-                  {weatherMode === 'auto'
-                    ? `${todayForecast.summary} · ${todayForecast.tempC}°C`
-                    : 'Manual override active'}
+          <div className="py-2.5 space-y-1.5 border-b border-white/10">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {currentWeather === 'rainy' ? (
+                  <CloudRain className="w-4 h-4 text-sky-300 shrink-0" />
+                ) : currentWeather === 'night' ? (
+                  <Moon className="w-4 h-4 text-indigo-300 shrink-0" />
+                ) : currentWeather === 'sunset' ? (
+                  <Sunrise className="w-4 h-4 text-orange-300 shrink-0" />
+                ) : (
+                  <Sun className="w-4 h-4 text-amber-300 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white truncate">
+                    Now: {currentConditionLabel} · {todayForecast.tempC}°C
+                  </div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    {weatherMode === 'auto' ? todayForecast.summary : 'Manual sky override active'}
+                  </div>
                 </div>
               </div>
+              <span className="text-[10px] text-slate-400 font-mono tabular-nums inline-flex items-center gap-1 shrink-0">
+                <Wind className="w-3 h-3 text-slate-400" />
+                {todayForecast.windKmh} km/h
+              </span>
+            </div>
+
+            <div className="text-[11px] text-emerald-300 flex items-center gap-1.5">
+              <Sprout className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{todayGardenHint}</span>
+            </div>
+            <div className="text-[11px] text-amber-200 flex items-center gap-1.5">
+              <PartyPopper className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{todayForecast.activityTip}</span>
             </div>
           </div>
 
@@ -185,14 +216,19 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = ({
             {upcoming.map((item) => (
               <div
                 key={item.day}
-                className="py-1.5 flex items-center justify-between gap-2 text-xs"
+                className="py-2 flex items-center justify-between gap-2 text-xs"
               >
                 <div className="min-w-0">
-                  <div className="font-medium text-slate-100 truncate">
-                    {item.dayLabel}
+                  <div className="font-medium text-slate-100 truncate flex items-center gap-1.5">
+                    <span>{item.dayLabel}</span>
+                    {item.festivalDay && (
+                      <span className="text-[10px] font-semibold text-amber-300">
+                        · Grand Festival
+                      </span>
+                    )}
                   </div>
                   <div className="text-[10px] text-slate-400 truncate">
-                    {item.summary}
+                    {item.gardenAdvisory}
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
@@ -222,4 +258,4 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = ({
       )}
     </div>
   );
-};
+});

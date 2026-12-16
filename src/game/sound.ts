@@ -2,6 +2,9 @@
 
 export interface AmbientAudioState {
   raining: boolean;
+  stormy?: boolean; // Heavy storm mode with gusts & thunder
+  stormIntensity?: number; // 0..1 storm severity
+  windStrength?: number; // 0..1 valley wind strength
   outdoorFactor: number; // 1.0 outside, ~0.35 indoors
   carProximity: number; // 0..1
   carSpeed: number;
@@ -52,7 +55,14 @@ class SoundEngine {
   private ambientReady = false;
   private rainLowGain: GainNode | null = null;
   private rainLowFilter: BiquadFilterNode | null = null;
+  private rainMidFilter: BiquadFilterNode | null = null;
+  private rainMidGain: GainNode | null = null;
+  private rainHighFilter: BiquadFilterNode | null = null;
   private rainHighGain: GainNode | null = null;
+  private windLowFilter: BiquadFilterNode | null = null;
+  private windLowGain: GainNode | null = null;
+  private windHighFilter: BiquadFilterNode | null = null;
+  private windHighGain: GainNode | null = null;
   private carOsc1: OscillatorNode | null = null;
   private carOsc2: OscillatorNode | null = null;
   private carFilter: BiquadFilterNode | null = null;
@@ -78,9 +88,16 @@ class SoundEngine {
   private riverBabbleGain: GainNode | null = null;
   private nextRainDropAt = 0;
   private nextThunderAt = 0;
+  private nextWindGustAt = 0;
+  private wasStorming = false;
+  private onThunderCallback: ((intensity: number) => void) | null = null;
   private nextRiverGurgleAt = 0;
   private nextSwimSplashAt = 0;
   private nextBirdCallAt = 0;
+
+  public setThunderCallback(cb: ((intensity: number) => void) | null) {
+    this.onThunderCallback = cb;
+  }
 
   public enabled = true;
   public musicEnabled = true;
@@ -98,11 +115,25 @@ class SoundEngine {
       this.unlockAudio(false);
     };
     window.addEventListener('pointerdown', onGesture, { passive: true });
+    window.addEventListener('touchstart', onGesture, { passive: true });
     window.addEventListener('touchend', onGesture, { passive: true });
+    window.addEventListener('click', onGesture, { passive: true });
     window.addEventListener('keydown', onGesture, { passive: true });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.ctx && this.musicMasterGain) {
-        this.musicMasterGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+      if (document.hidden) {
+        if (this.ctx && this.musicMasterGain) {
+          this.musicMasterGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+        }
+      } else if (this.ctx) {
+        this.ctx
+          .resume()
+          .then(() => {
+            if (this.musicEnabled && this.musicVolume > 0.001) {
+              this.startBackgroundMusic();
+            }
+            this.updateMusicGain();
+          })
+          .catch(() => {});
       }
     });
   }
@@ -119,8 +150,16 @@ class SoundEngine {
         this.ctx = new AudioCtx();
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+    if (this.ctx && (this.ctx.state as string) !== 'running') {
+      this.ctx
+        .resume()
+        .then(() => {
+          if (this.musicEnabled && this.musicVolume > 0.001) {
+            this.startBackgroundMusic();
+          }
+          this.updateMusicGain();
+        })
+        .catch(() => {});
     }
     return this.ctx;
   }
@@ -181,7 +220,7 @@ class SoundEngine {
 
     const pinkBuf = this.getPinkNoiseBuffer(ctx);
 
-    // 1. Rainfall Steady Low-Patter Layer + Crisp Drizzle Layer
+    // 1. Multi-Band Rainfall Texture (Ground Roar + Rooftop/Leaf Patter + Open-Air Drizzle Spray)
     const rainLowSrc = ctx.createBufferSource();
     rainLowSrc.buffer = pinkBuf;
     rainLowSrc.loop = true;
@@ -193,25 +232,76 @@ class SoundEngine {
     rainLowSrc.connect(rainLowFilter);
     rainLowFilter.connect(rainLowGain);
     rainLowGain.connect(ctx.destination);
-    rainLowSrc.start();
+    rainLowSrc.start(0, 0);
+
+    const rainMidSrc = ctx.createBufferSource();
+    rainMidSrc.buffer = pinkBuf;
+    rainMidSrc.loop = true;
+    const rainMidFilter = ctx.createBiquadFilter();
+    rainMidFilter.type = 'bandpass';
+    rainMidFilter.frequency.value = 1450;
+    rainMidFilter.Q.value = 0.65;
+    const rainMidGain = ctx.createGain();
+    rainMidGain.gain.value = 0;
+    rainMidSrc.connect(rainMidFilter);
+    rainMidFilter.connect(rainMidGain);
+    rainMidGain.connect(ctx.destination);
+    rainMidSrc.start(0, 0.75);
 
     const rainHighSrc = ctx.createBufferSource();
     rainHighSrc.buffer = pinkBuf;
     rainHighSrc.loop = true;
     const rainHighFilter = ctx.createBiquadFilter();
     rainHighFilter.type = 'bandpass';
-    rainHighFilter.frequency.value = 3200;
-    rainHighFilter.Q.value = 0.85;
+    rainHighFilter.frequency.value = 3400;
+    rainHighFilter.Q.value = 0.8;
     const rainHighGain = ctx.createGain();
     rainHighGain.gain.value = 0;
     rainHighSrc.connect(rainHighFilter);
     rainHighFilter.connect(rainHighGain);
     rainHighGain.connect(ctx.destination);
-    rainHighSrc.start();
+    rainHighSrc.start(0, 1.55);
 
     this.rainLowFilter = rainLowFilter;
     this.rainLowGain = rainLowGain;
+    this.rainMidFilter = rainMidFilter;
+    this.rainMidGain = rainMidGain;
+    this.rainHighFilter = rainHighFilter;
     this.rainHighGain = rainHighGain;
+
+    // 1b. Dynamic Valley & Storm Wind Graph (Deep Resonant Howl + High Foliage/Air Rush)
+    const windLowSrc = ctx.createBufferSource();
+    windLowSrc.buffer = pinkBuf;
+    windLowSrc.loop = true;
+    const windLowFilter = ctx.createBiquadFilter();
+    windLowFilter.type = 'bandpass';
+    windLowFilter.frequency.value = 230;
+    windLowFilter.Q.value = 1.6;
+    const windLowGain = ctx.createGain();
+    windLowGain.gain.value = 0;
+    windLowSrc.connect(windLowFilter);
+    windLowFilter.connect(windLowGain);
+    windLowGain.connect(ctx.destination);
+    windLowSrc.start(0, 2.15);
+
+    const windHighSrc = ctx.createBufferSource();
+    windHighSrc.buffer = pinkBuf;
+    windHighSrc.loop = true;
+    const windHighFilter = ctx.createBiquadFilter();
+    windHighFilter.type = 'bandpass';
+    windHighFilter.frequency.value = 840;
+    windHighFilter.Q.value = 1.8;
+    const windHighGain = ctx.createGain();
+    windHighGain.gain.value = 0;
+    windHighSrc.connect(windHighFilter);
+    windHighFilter.connect(windHighGain);
+    windHighGain.connect(ctx.destination);
+    windHighSrc.start(0, 2.7);
+
+    this.windLowFilter = windLowFilter;
+    this.windLowGain = windLowGain;
+    this.windHighFilter = windHighFilter;
+    this.windHighGain = windHighGain;
 
     // 2. Natural Muffled Car Engine Purr + Road Tire Rolling Noise
     const carOsc1 = ctx.createOscillator();
@@ -420,8 +510,9 @@ class SoundEngine {
     this.riverGain = riverGain;
     this.riverBabbleGain = riverGain;
 
-    this.nextRainDropAt = ctx.currentTime + 0.5;
-    this.nextThunderAt = ctx.currentTime + 8;
+    this.nextRainDropAt = ctx.currentTime + 0.4;
+    this.nextThunderAt = ctx.currentTime + 3.2;
+    this.nextWindGustAt = ctx.currentTime + 2.0;
     this.nextRiverGurgleAt = ctx.currentTime + 0.6;
     this.nextSwimSplashAt = ctx.currentTime + 0.35;
     this.nextBirdCallAt = ctx.currentTime + 1.4;
@@ -555,13 +646,21 @@ class SoundEngine {
     if (this.musicMasterGain && this.musicFilter) return;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 2550;
-    filter.Q.value = 0.55;
+    filter.frequency.value = 3400;
+    filter.Q.value = 0.5;
+
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16;
+    comp.knee.value = 14;
+    comp.ratio.value = 3.2;
+    comp.attack.value = 0.01;
+    comp.release.value = 0.22;
 
     const master = ctx.createGain();
     master.gain.value = 0;
 
-    filter.connect(master);
+    filter.connect(comp);
+    comp.connect(master);
     master.connect(ctx.destination);
     this.musicFilter = filter;
     this.musicMasterGain = master;
@@ -570,9 +669,9 @@ class SoundEngine {
   private getTargetMusicGain(): number {
     if (!this.musicEnabled || this.musicVolume <= 0.001) return 0;
     if (typeof document !== 'undefined' && document.hidden) return 0;
-    const base = 0.34 * this.musicVolume;
-    if (this.voiceDucking) return base * 0.16;
-    if (this.isGamePaused || this.isMenuDucked) return base * 0.72;
+    const base = 0.62 * this.musicVolume;
+    if (this.voiceDucking) return base * 0.14;
+    if (this.isGamePaused || this.isMenuDucked) return base * 0.82;
     return base;
   }
 
@@ -586,43 +685,67 @@ class SoundEngine {
     if (!this.musicFilter || !this.musicEnabled || this.musicVolume <= 0.001) return;
     if (typeof document !== 'undefined' && document.hidden) return;
 
-    // Cozy Raga Bhupali / C Major Pentatonic (C4, D4, E4, G4, A4, C5, D5, E5, G5)
-    // 32-step gentle cycling phrase (~0.52s per step -> peaceful ~115 eighth-note groove)
-    const chords = [
-      { root: 130.81, fifth: 196.0, third: 164.81 }, // Cmaj
-      { root: 196.0, fifth: 293.66, third: 246.94 }, // Gmaj
-      { root: 220.0, fifth: 329.63, third: 261.63 }, // Amin
-      { root: 174.61, fifth: 261.63, third: 220.0 }, // Fmaj
+    // Warm 64-step Nepali Cozy Life-Sim Suite (Raga Bhupali / C Major Pentatonic)
+    // Section A (0-31): Sunny Courtyard Morning | Section B (32-63): Himalayan Evening Breeze
+    const chordProg = [
+      { bass: 130.81, root: 261.63, third: 329.63, fifth: 392.0 }, // Cmaj
+      { bass: 196.0, root: 196.0, third: 246.94, fifth: 293.66 }, // Gmaj
+      { bass: 220.0, root: 220.0, third: 261.63, fifth: 329.63 }, // Amin
+      { bass: 174.61, root: 174.61, third: 220.0, fifth: 261.63 }, // Fmaj
+      { bass: 130.81, root: 261.63, third: 329.63, fifth: 392.0 }, // Cmaj
+      { bass: 146.83, root: 293.66, third: 349.23, fifth: 440.0 }, // Dmin7 color
+      { bass: 196.0, root: 196.0, third: 246.94, fifth: 293.66 }, // Gmaj
+      { bass: 130.81, root: 261.63, third: 329.63, fifth: 392.0 }, // Cmaj
     ];
-    const bar = Math.floor(step / 8) % chords.length;
+    const bar = Math.floor(step / 8) % chordProg.length;
     const sub = step % 8;
-    const chord = chords[bar];
+    const chord = chordProg[bar];
 
-    // 1. Warm acoustic drone/pad chord & gentle bass pulse on beat 0 of each 8-step bar
+    // 1. Warm acoustic pad chord + soft plucked bass root (beats 0 & 4)
     if (sub === 0) {
-      [chord.root, chord.fifth, chord.third * 2].forEach((freq, idx) => {
+      [chord.root, chord.third, chord.fifth].forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         osc.type = idx === 0 ? 'sine' : 'triangle';
         osc.frequency.setValueAtTime(freq, atTime);
         const env = ctx.createGain();
-        const peak = idx === 0 ? 0.18 : 0.095;
+        const peak = idx === 0 ? 0.16 : 0.085;
         env.gain.setValueAtTime(0.0008, atTime);
-        env.gain.linearRampToValueAtTime(peak, atTime + 0.35);
-        env.gain.setValueAtTime(peak * 0.85, atTime + 2.8);
-        env.gain.exponentialRampToValueAtTime(0.0008, atTime + 4.15);
+        env.gain.linearRampToValueAtTime(peak, atTime + 0.18);
+        env.gain.setValueAtTime(peak * 0.85, atTime + 1.85);
+        env.gain.exponentialRampToValueAtTime(0.0008, atTime + 2.55);
         osc.connect(env);
         env.connect(this.musicFilter!);
         osc.start(atTime);
-        osc.stop(atTime + 4.2);
+        osc.stop(atTime + 2.6);
       });
     }
 
-    // 2. Gentle plucked Santoor / Acoustic Guitar arpeggio pattern
+    if (sub === 0 || sub === 4) {
+      const bass = ctx.createOscillator();
+      bass.type = 'sine';
+      bass.frequency.setValueAtTime(sub === 0 ? chord.bass : chord.bass * 1.5, atTime);
+      const bEnv = ctx.createGain();
+      bEnv.gain.setValueAtTime(0.001, atTime);
+      bEnv.gain.linearRampToValueAtTime(0.22, atTime + 0.025);
+      bEnv.gain.exponentialRampToValueAtTime(0.001, atTime + 0.85);
+      bass.connect(bEnv);
+      bEnv.connect(this.musicFilter!);
+      bass.start(atTime);
+      bass.stop(atTime + 0.9);
+    }
+
+    // 2. Flowing Santoor / Acoustic Guitar arpeggio
     const melodyPattern: (number | null)[] = [
-      523.25, null, 659.25, 587.33, 523.25, null, 392.0, 440.0,
-      587.33, null, 783.99, 659.25, 587.33, null, 493.88, 392.0,
-      523.25, null, 659.25, 880.0, 783.99, null, 659.25, 523.25,
-      440.0, 523.25, 659.25, null, 587.33, 523.25, 440.0, null,
+      // Section A
+      523.25, 659.25, 783.99, 659.25, 587.33, 523.25, 392.0, 440.0,
+      587.33, 783.99, 880.0, 783.99, 659.25, 587.33, 493.88, 392.0,
+      523.25, 659.25, 880.0, 783.99, 659.25, 523.25, 440.0, 523.25,
+      587.33, 659.25, 783.99, null, 659.25, 587.33, 523.25, 392.0,
+      // Section B
+      659.25, 783.99, 1046.5, 880.0, 783.99, 659.25, 587.33, 523.25,
+      587.33, 659.25, 880.0, 783.99, 659.25, 587.33, 440.0, 523.25,
+      587.33, 783.99, 987.77, 880.0, 783.99, 659.25, 587.33, 493.88,
+      523.25, 659.25, 783.99, 659.25, 523.25, null, 392.0, null,
     ];
     const note = melodyPattern[step % melodyPattern.length];
     if (note) {
@@ -634,12 +757,13 @@ class SoundEngine {
       overtone.type = 'sine';
       overtone.frequency.setValueAtTime(note * 2, atTime);
       const overGain = ctx.createGain();
-      overGain.gain.value = 0.24;
+      overGain.gain.value = 0.25;
 
       const env = ctx.createGain();
+      const accent = sub % 2 === 0 ? 0.165 : 0.115;
       env.gain.setValueAtTime(0.0008, atTime);
-      env.gain.linearRampToValueAtTime(0.15, atTime + 0.018);
-      env.gain.exponentialRampToValueAtTime(0.0008, atTime + 0.95);
+      env.gain.linearRampToValueAtTime(accent, atTime + 0.015);
+      env.gain.exponentialRampToValueAtTime(0.0008, atTime + 0.72);
 
       pluck.connect(env);
       overtone.connect(overGain);
@@ -647,58 +771,81 @@ class SoundEngine {
       env.connect(this.musicFilter!);
       pluck.start(atTime);
       overtone.start(atTime);
-      pluck.stop(atTime + 1.0);
-      overtone.stop(atTime + 1.0);
+      pluck.stop(atTime + 0.76);
+      overtone.stop(atTime + 0.76);
     }
 
-    // 3. Soft brushed percussion pulse for gentle life-sim rhythm
-    if (sub % 4 === 2) {
+    // 3. Soft Madal / Brushed Rhythm Pulse
+    if (sub === 0 || sub === 3 || sub === 6) {
+      const madal = ctx.createOscillator();
+      madal.type = 'sine';
+      madal.frequency.setValueAtTime(sub === 0 ? 115 : 155, atTime);
+      madal.frequency.exponentialRampToValueAtTime(62, atTime + 0.09);
+      const mEnv = ctx.createGain();
+      mEnv.gain.setValueAtTime(0.001, atTime);
+      mEnv.gain.linearRampToValueAtTime(sub === 0 ? 0.11 : 0.065, atTime + 0.008);
+      mEnv.gain.exponentialRampToValueAtTime(0.001, atTime + 0.11);
+      madal.connect(mEnv);
+      mEnv.connect(this.musicFilter!);
+      madal.start(atTime);
+      madal.stop(atTime + 0.13);
+    }
+    if (sub === 2 || sub === 6) {
       const shaker = ctx.createBufferSource();
       shaker.buffer = this.getPinkNoiseBuffer(ctx);
       const hp = ctx.createBiquadFilter();
       hp.type = 'bandpass';
-      hp.frequency.setValueAtTime(2200, atTime);
-      hp.Q.value = 1.4;
+      hp.frequency.setValueAtTime(2400, atTime);
+      hp.Q.value = 1.5;
       const sEnv = ctx.createGain();
       sEnv.gain.setValueAtTime(0.0005, atTime);
-      sEnv.gain.linearRampToValueAtTime(0.032, atTime + 0.012);
-      sEnv.gain.exponentialRampToValueAtTime(0.0005, atTime + 0.09);
+      sEnv.gain.linearRampToValueAtTime(0.036, atTime + 0.01);
+      sEnv.gain.exponentialRampToValueAtTime(0.0005, atTime + 0.075);
       shaker.connect(hp);
       hp.connect(sEnv);
       sEnv.connect(this.musicFilter!);
       shaker.start(atTime);
-      shaker.stop(atTime + 0.11);
+      shaker.stop(atTime + 0.095);
     }
 
-    // 4. Soft Bamboo Bansuri Flute sustained phrase every 16 steps
-    if (step % 16 === 4 || step % 16 === 12) {
-      const fluteNotes = [659.25, 783.99, 880.0, 587.33];
-      const fFreq = fluteNotes[Math.floor(step / 8) % fluteNotes.length];
+    // 4. Expressive Bamboo Bansuri Flute lead phrase every 4 steps
+    const fluteLead: (number | null)[] = [
+      659.25, null, null, null, 783.99, null, null, null,
+      880.0, null, null, null, 783.99, null, null, null,
+      659.25, null, null, null, 587.33, null, null, null,
+      523.25, null, null, null, null, null, null, null,
+      783.99, null, null, null, 1046.5, null, null, null,
+      880.0, null, null, null, 783.99, null, null, null,
+      659.25, null, null, null, 587.33, null, null, null,
+      523.25, null, null, null, null, null, null, null,
+    ];
+    const fFreq = fluteLead[step % fluteLead.length];
+    if (fFreq) {
       const flute = ctx.createOscillator();
       flute.type = 'sine';
       flute.frequency.setValueAtTime(fFreq * 0.985, atTime);
-      flute.frequency.linearRampToValueAtTime(fFreq, atTime + 0.14);
+      flute.frequency.linearRampToValueAtTime(fFreq, atTime + 0.11);
 
       const vib = ctx.createOscillator();
       vib.type = 'sine';
-      vib.frequency.value = 5.1;
+      vib.frequency.value = 5.2;
       const vibDepth = ctx.createGain();
-      vibDepth.gain.value = 3.2;
+      vibDepth.gain.value = 3.4;
       vib.connect(vibDepth);
       vibDepth.connect(flute.frequency);
 
       const fEnv = ctx.createGain();
       fEnv.gain.setValueAtTime(0.0006, atTime);
-      fEnv.gain.linearRampToValueAtTime(0.105, atTime + 0.22);
-      fEnv.gain.setValueAtTime(0.088, atTime + 1.05);
-      fEnv.gain.exponentialRampToValueAtTime(0.0006, atTime + 1.65);
+      fEnv.gain.linearRampToValueAtTime(0.11, atTime + 0.18);
+      fEnv.gain.setValueAtTime(0.095, atTime + 0.72);
+      fEnv.gain.exponentialRampToValueAtTime(0.0006, atTime + 1.15);
 
       flute.connect(fEnv);
       fEnv.connect(this.musicFilter!);
       flute.start(atTime);
       vib.start(atTime);
-      flute.stop(atTime + 1.7);
-      vib.stop(atTime + 1.7);
+      flute.stop(atTime + 1.2);
+      vib.stop(atTime + 1.2);
     }
   }
 
@@ -713,22 +860,22 @@ class SoundEngine {
     this.updateMusicGain();
     if (this.musicTimerId !== null) return;
 
-    this.musicNextNoteAt = Math.max(ctx.currentTime + 0.08, this.musicNextNoteAt);
+    this.musicNextNoteAt = ctx.currentTime + 0.03;
     this.musicTimerId = window.setInterval(() => {
       if (!this.ctx || this.ctx.state !== 'running') return;
       this.updateMusicGain();
       if (!this.musicEnabled || this.musicVolume <= 0.001) return;
-      const stepSec = 0.52;
-      const lookahead = this.ctx.currentTime + 0.45;
+      const stepSec = 0.32;
+      const lookahead = this.ctx.currentTime + 0.42;
       if (this.musicNextNoteAt < this.ctx.currentTime - 0.5) {
-        this.musicNextNoteAt = this.ctx.currentTime + 0.05;
+        this.musicNextNoteAt = this.ctx.currentTime + 0.03;
       }
       while (this.musicNextNoteAt < lookahead) {
         this.scheduleMusicBeat(this.ctx, this.musicNextNoteAt, this.musicStepIndex);
-        this.musicStepIndex = (this.musicStepIndex + 1) % 32;
+        this.musicStepIndex = (this.musicStepIndex + 1) % 64;
         this.musicNextNoteAt += stepSec;
       }
-    }, 180);
+    }, 120);
   }
 
   public syncMusicSettings(
@@ -759,7 +906,10 @@ class SoundEngine {
       if (this.ctx && this.ambientReady) {
         const now = this.ctx.currentTime;
         this.rainLowGain?.gain.setTargetAtTime(0, now, 0.05);
+        this.rainMidGain?.gain.setTargetAtTime(0, now, 0.05);
         this.rainHighGain?.gain.setTargetAtTime(0, now, 0.05);
+        this.windLowGain?.gain.setTargetAtTime(0, now, 0.05);
+        this.windHighGain?.gain.setTargetAtTime(0, now, 0.05);
         this.carEngineGain?.gain.setTargetAtTime(0, now, 0.05);
         this.carTurboGain?.gain.setTargetAtTime(0, now, 0.05);
         this.carTireGain?.gain.setTargetAtTime(0, now, 0.05);
@@ -782,38 +932,162 @@ class SoundEngine {
     const now = ctx.currentTime;
     const duckMult = this.voiceDucking ? 0.14 : 1.0;
     const master = state.isPaused ? 0 : this.volume * duckMult;
+    const outdoor = Math.max(0, Math.min(1, state.outdoorFactor));
+    const outdoors = outdoor > 0.65;
 
-    // Rain levels
-    const rainFactor = state.raining ? state.outdoorFactor : 0;
+    // Storm & dynamic gust modulation waves (organic multi-sine swells)
+    const stormActive = Boolean(state.raining || state.stormy);
+    const stormWave =
+      0.56 + 0.24 * Math.sin(now * 0.17) + 0.2 * Math.sin(now * 0.43 + 1.15);
+    const stormIntensity = stormActive
+      ? Math.max(0.25, Math.min(1.0, state.stormIntensity ?? stormWave))
+      : 0;
+    const gustWave =
+      0.5 + 0.3 * Math.sin(now * 0.53 + 0.4) + 0.2 * Math.sin(now * 1.19 + 2.1);
+    const baseWind =
+      state.windStrength !== undefined
+        ? Math.max(0, Math.min(1, state.windStrength))
+        : stormActive
+          ? 0.5 + stormIntensity * 0.48
+          : Math.max(0.05, (outdoor - 0.35) * 0.24);
+    const gustLevel = Math.max(0, Math.min(1.15, baseWind * (0.56 + gustWave * 0.72)));
+
+    // 3-Band Rainfall Levels (muffled roof/window patter indoors vs full open-air downpour outdoors + gust-driven rain sweeps)
+    const rainActiveAmt = state.raining ? 1.0 : 0;
+    const rainOutdoorScale = outdoors ? outdoor : Math.max(0.28, outdoor * 0.72);
+    const rainGustSwell = 1.0 + gustLevel * 0.22;
     this.rainLowFilter?.frequency.setTargetAtTime(
-      state.outdoorFactor > 0.7 ? 740 : 320,
+      outdoors ? 620 + stormIntensity * 340 : 250 + stormIntensity * 95,
       now,
-      0.18
+      0.22
     );
-    this.rainLowGain?.gain.setTargetAtTime(rainFactor * 0.22 * master, now, 0.14);
-    this.rainHighGain?.gain.setTargetAtTime(
-      (state.outdoorFactor > 0.7 ? rainFactor * 0.14 : rainFactor * 0.03) * master,
+    this.rainLowGain?.gain.setTargetAtTime(
+      rainActiveAmt * (0.15 + stormIntensity * 0.13) * rainOutdoorScale * master,
       now,
-      0.14
+      0.16
+    );
+    this.rainMidFilter?.frequency.setTargetAtTime(
+      outdoors ? 1380 + stormIntensity * 420 + gustLevel * 180 : 480 + stormIntensity * 130,
+      now,
+      0.22
+    );
+    this.rainMidGain?.gain.setTargetAtTime(
+      rainActiveAmt *
+        (outdoors
+          ? (0.11 + stormIntensity * 0.1) * outdoor * rainGustSwell
+          : (0.078 + stormIntensity * 0.042) * Math.max(0.45, outdoor)) *
+        master,
+      now,
+      0.16
+    );
+    this.rainHighFilter?.frequency.setTargetAtTime(
+      outdoors ? 3100 + stormIntensity * 900 + gustLevel * 320 : 1350,
+      now,
+      0.2
+    );
+    this.rainHighGain?.gain.setTargetAtTime(
+      rainActiveAmt *
+        (outdoors ? (0.088 + stormIntensity * 0.082) * outdoor * rainGustSwell : 0.015 * outdoor) *
+        master,
+      now,
+      0.16
     );
 
-    if (state.raining && !state.isPaused && master > 0.05) {
-      if (now >= this.nextRainDropAt) {
-        this.nextRainDropAt = now + 0.14 + Math.random() * 0.26;
-        if (state.outdoorFactor > 0.5) {
-          const dropFreq = 1150 + Math.random() * 1400;
-          this.playTone(dropFreq, dropFreq * 1.25, 0.045, 'sine', 0.025 * state.outdoorFactor);
+    // Dynamic Wind Howl & Foliage Rustle (howls outside windows indoors, sweeps across valley outdoors)
+    const windIndoorMuffle = outdoors ? outdoor : 0.22;
+    this.windLowFilter?.frequency.setTargetAtTime(
+      outdoors ? 155 + gustLevel * 290 : 120 + gustLevel * 115,
+      now,
+      0.24
+    );
+    this.windLowFilter?.Q.setTargetAtTime(
+      stormActive ? 1.45 + gustLevel * 1.1 : 1.0,
+      now,
+      0.24
+    );
+    this.windLowGain?.gain.setTargetAtTime(
+      (stormActive ? 0.038 + gustLevel * 0.135 : gustLevel * 0.04) * windIndoorMuffle * master,
+      now,
+      0.2
+    );
+
+    this.windHighFilter?.frequency.setTargetAtTime(
+      outdoors ? 560 + gustLevel * 1040 : 350 + gustLevel * 240,
+      now,
+      0.24
+    );
+    this.windHighFilter?.Q.setTargetAtTime(
+      outdoors ? 1.55 + gustLevel * 0.85 : 1.1,
+      now,
+      0.24
+    );
+    this.windHighGain?.gain.setTargetAtTime(
+      (stormActive ? 0.022 + gustLevel * 0.092 : gustLevel * 0.024) *
+        (outdoors ? outdoor : 0.16) *
+        master,
+      now,
+      0.2
+    );
+
+    // Schedule storm events cleanly (droplet splatters, wind squall whooshes, & rolling thunder)
+    if (stormActive && !this.wasStorming) {
+      // Give players an immediate atmospheric distant thunder roll & squall soon after a storm begins
+      this.nextThunderAt = now + 2.0 + Math.random() * 2.6;
+      this.nextWindGustAt = now + 0.9 + Math.random() * 1.6;
+      this.nextRainDropAt = now + 0.15;
+    }
+    this.wasStorming = stormActive;
+
+    if (stormActive && !state.isPaused && master > 0.03) {
+      if (this.nextRainDropAt < now - 2.0) this.nextRainDropAt = now + 0.05;
+      if (this.nextWindGustAt < now - 3.0) this.nextWindGustAt = now + 0.8;
+      if (this.nextThunderAt < now - 4.0) this.nextThunderAt = now + 2.5;
+
+      if (state.raining && now >= this.nextRainDropAt) {
+        const dropGap = Math.max(0.075, 0.24 - stormIntensity * 0.12);
+        this.nextRainDropAt = now + dropGap + Math.random() * 0.18;
+        if (outdoor > 0.45) {
+          const dropVol = (0.018 + Math.random() * 0.022) * outdoor * duckMult;
+          if (Math.random() < 0.62) {
+            // Crisp micro-splatter of droplets on puddles, tin roofs & foliage
+            this.playPinkNoise({
+              filterType: 'bandpass',
+              startFreq: 2100 + Math.random() * 1800,
+              endFreq: 1300 + Math.random() * 700,
+              q: 2.3,
+              duration: 0.038 + Math.random() * 0.024,
+              volume: dropVol * 1.35,
+            });
+          } else {
+            // Resonant water droplet plink near eaves/puddles
+            const dropFreq = 920 + Math.random() * 1350;
+            this.playTone(
+              dropFreq,
+              dropFreq * (1.18 + Math.random() * 0.14),
+              0.038,
+              'sine',
+              dropVol
+            );
+          }
         }
       }
+
+      if (now >= this.nextWindGustAt) {
+        const gustGap = Math.max(3.6, 8.2 - stormIntensity * 3.4);
+        this.nextWindGustAt = now + gustGap + Math.random() * 4.5;
+        if (gustLevel > 0.36) {
+          this.playWindGust(Math.min(1.0, gustLevel * 0.9), outdoor);
+        }
+      }
+
       if (now >= this.nextThunderAt) {
-        this.nextThunderAt = now + 11 + Math.random() * 14;
-        this.playNoise({
-          filterType: 'lowpass',
-          startFreq: 135,
-          endFreq: 55,
-          duration: 1.5,
-          volume: 0.18 * state.outdoorFactor,
-        });
+        const thunderGap = Math.max(5.5, 11.5 - stormIntensity * 4.2);
+        this.nextThunderAt = now + thunderGap + Math.random() * 9.5;
+        const strikeIntensity = Math.min(1.0, 0.42 + stormIntensity * 0.38 + Math.random() * 0.3);
+        // Lightning flashes first; thunder follows after speed-of-sound gap based on strike proximity
+        this.onThunderCallback?.(strikeIntensity);
+        const soundDelay = Math.max(0.06, (1.0 - strikeIntensity) * 0.42);
+        this.playThunder(strikeIntensity, outdoor, soundDelay);
       }
     }
 
@@ -1167,10 +1441,10 @@ class SoundEngine {
     const ctx = this.getCtx(true, forcePlay);
     if (ctx) {
       try {
-        if (ctx.state === 'suspended') {
+        if ((ctx.state as string) !== 'running') {
           await Promise.race([
             ctx.resume(),
-            new Promise<void>((resolve) => window.setTimeout(resolve, 400)),
+            new Promise<void>((resolve) => window.setTimeout(resolve, 750)),
           ]);
         }
         const audioBuf = await ctx.decodeAudioData(wavArrayBuffer.slice(0));
@@ -1179,7 +1453,7 @@ class SoundEngine {
           const src = ctx.createBufferSource();
           src.buffer = audioBuf;
 
-          // Voice Clarity Chain: Rumble cut -> Presence boost (2.4kHz) -> Soft-knee Compressor -> 3.0x Gain Boost
+          // Voice Clarity Chain: Rumble cut -> Presence boost (2.4kHz) -> Soft-knee Compressor -> Gain Boost
           const hp = ctx.createBiquadFilter();
           hp.type = 'highpass';
           hp.frequency.value = 90;
@@ -1233,53 +1507,66 @@ class SoundEngine {
       }
     }
 
+    const playViaAudioElement = async (srcUrl: string, revokeAfter: string | null) => {
+      const audio = this.ensurePrimedVoiceEl() ?? new Audio();
+      audio.muted = false;
+      audio.volume = 1.0;
+      audio.src = srcUrl;
+      this.activeVoiceAudio = audio;
+
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const cleanup = () => {
+          this.setVoiceDucking(false);
+          if (revokeAfter && this.activeVoiceUrl === revokeAfter) {
+            try {
+              URL.revokeObjectURL(revokeAfter);
+            } catch {
+              // ignore
+            }
+            this.activeVoiceUrl = null;
+          }
+          if (this.activeVoiceAudio === audio) {
+            this.activeVoiceAudio = null;
+          }
+        };
+        const doneOk = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve();
+        };
+        const doneErr = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(err);
+        };
+        audio.onended = doneOk;
+        audio.onerror = () => doneErr(new Error('Audio playback failed on this device.'));
+        audio.play().catch((err) => {
+          doneErr(
+            err instanceof Error
+              ? err
+              : new Error('Tap "Play AI Voice" to listen.')
+          );
+        });
+      });
+    };
+
     const blob = new Blob([wavArrayBuffer], { type: 'audio/wav' });
     const blobUrl = URL.createObjectURL(blob);
     this.activeVoiceUrl = blobUrl;
-    const audio = this.ensurePrimedVoiceEl() ?? new Audio();
-    audio.muted = false;
-    audio.volume = 1.0;
-    audio.src = blobUrl;
-    this.activeVoiceAudio = audio;
-
-    await new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const cleanup = () => {
-        this.setVoiceDucking(false);
-        if (this.activeVoiceUrl === blobUrl) {
-          try {
-            URL.revokeObjectURL(blobUrl);
-          } catch {
-            // ignore
-          }
-          this.activeVoiceUrl = null;
-        }
-        if (this.activeVoiceAudio === audio) {
-          this.activeVoiceAudio = null;
-        }
-      };
-      const doneOk = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        resolve();
-      };
-      const doneErr = (err: Error) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        reject(err);
-      };
-      audio.onended = doneOk;
-      audio.onerror = () => doneErr(new Error('Audio playback failed on this device.'));
-      audio.play().catch((err) => {
-        doneErr(
-          err instanceof Error
-            ? err
-            : new Error('Tap "Play AI Voice" to listen.')
-        );
-      });
-    });
+    try {
+      await playViaAudioElement(blobUrl, blobUrl);
+    } catch (blobErr) {
+      // Fallback to data URI in case strict iframe/CSP blocks blob: media playback
+      try {
+        await playViaAudioElement(`data:audio/wav;base64,${base64Wav}`, null);
+      } catch {
+        throw blobErr;
+      }
+    }
   }
 
   public async speakTextFallback(text: string, lang = 'ne-NP'): Promise<void> {
@@ -1295,8 +1582,12 @@ class SoundEngine {
         this.setVoiceDucking(false);
         resolve();
       };
-      const guardTimer = window.setTimeout(finish, Math.max(4500, Math.min(18000, text.length * 110)));
+      const guardTimer = window.setTimeout(
+        finish,
+        Math.max(3200, Math.min(10000, text.length * 95))
+      );
       try {
+        window.speechSynthesis.resume?.();
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = lang;
         utter.volume = 1.0;
@@ -1386,6 +1677,166 @@ class SoundEngine {
     gain.connect(ctx.destination);
     src.start(now);
     src.stop(now + opts.duration + 0.03);
+  }
+
+  private playPinkNoise(opts: {
+    filterType: BiquadFilterType;
+    startFreq: number;
+    midFreq?: number;
+    endFreq?: number;
+    q?: number;
+    attack?: number;
+    duration: number;
+    volume: number;
+    delay?: number;
+  }) {
+    if (!this.enabled || this.volume <= 0.001) return;
+    const ctx = this.getCtx();
+    if (!ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime + (opts.delay ?? 0);
+    const src = ctx.createBufferSource();
+    src.buffer = this.getPinkNoiseBuffer(ctx);
+    src.loop = true;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = opts.filterType;
+    filter.frequency.setValueAtTime(Math.max(30, opts.startFreq), now);
+    if (opts.midFreq && opts.midFreq !== opts.startFreq) {
+      filter.frequency.exponentialRampToValueAtTime(
+        Math.max(30, opts.midFreq),
+        now + opts.duration * 0.38
+      );
+    }
+    if (opts.endFreq && opts.endFreq !== (opts.midFreq ?? opts.startFreq)) {
+      filter.frequency.exponentialRampToValueAtTime(
+        Math.max(30, opts.endFreq),
+        now + opts.duration
+      );
+    }
+    if (opts.q !== undefined) {
+      filter.Q.setValueAtTime(opts.q, now);
+    }
+
+    const gain = ctx.createGain();
+    const finalVol = Math.max(0.001, opts.volume * this.volume);
+    const attack = Math.min(opts.duration * 0.45, opts.attack ?? Math.min(0.04, opts.duration * 0.22));
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(finalVol, now + attack);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + opts.duration);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now, Math.random() * 2.5);
+    src.stop(now + opts.duration + 0.04);
+  }
+
+  public playWindGust(intensity = 0.7, outdoorFactor = 1.0) {
+    if (!this.enabled || this.volume <= 0.001) return;
+    const duck = this.voiceDucking ? 0.18 : 1.0;
+    const outScale = outdoorFactor > 0.65 ? outdoorFactor : 0.26 * outdoorFactor + 0.1;
+    const level = Math.max(0.15, Math.min(1.0, intensity)) * outScale * duck;
+    const dur = 1.7 + Math.random() * 1.1;
+
+    // Sweeping air squall rising & receding across valley trees
+    this.playPinkNoise({
+      filterType: 'bandpass',
+      startFreq: 210 + Math.random() * 90,
+      midFreq: outdoorFactor > 0.65 ? 580 + intensity * 380 : 280 + intensity * 120,
+      endFreq: 190,
+      q: outdoorFactor > 0.65 ? 1.85 : 1.25,
+      attack: dur * 0.34,
+      duration: dur,
+      volume: 0.115 * level,
+    });
+
+    // Subtle high-eave whistle on strong gusts outdoors
+    if (intensity > 0.52 && outdoorFactor > 0.6) {
+      this.playPinkNoise({
+        filterType: 'bandpass',
+        startFreq: 720,
+        midFreq: 1280 + Math.random() * 320,
+        endFreq: 640,
+        q: 3.1,
+        attack: dur * 0.3,
+        duration: dur * 0.85,
+        volume: 0.042 * level,
+        delay: 0.12,
+      });
+    }
+  }
+
+  public playThunder(intensity = 0.8, outdoorFactor = 1.0, delayOffset = 0) {
+    if (!this.enabled || this.volume <= 0.001) return;
+    const ctx = this.getCtx();
+    if (!ctx || ctx.state !== 'running') return;
+
+    const duck = this.voiceDucking ? 0.18 : 1.0;
+    const scale = Math.max(0.25, Math.min(1.0, intensity));
+    const outdoors = outdoorFactor > 0.65;
+    const rumbleOutdoor = outdoors ? outdoorFactor : 0.45 + outdoorFactor * 0.35;
+    const crackOutdoor = outdoors ? outdoorFactor : 0.18 * outdoorFactor;
+
+    // 1. Sharp Electrostatic Crack / Air Tear (close strikes outdoors)
+    if (scale > 0.56 && crackOutdoor > 0.08) {
+      this.playPinkNoise({
+        filterType: 'bandpass',
+        startFreq: 1450 + Math.random() * 450,
+        midFreq: 620,
+        endFreq: 180,
+        q: 0.95,
+        attack: 0.012,
+        duration: 0.24 + Math.random() * 0.1,
+        volume: 0.18 * scale * crackOutdoor * duck,
+        delay: delayOffset,
+      });
+    }
+
+    // 2. Deep Sub-Bass Pressure Shockwave + Heavy Rolling Body
+    const boomDur = 1.65 + scale * 0.85;
+    this.playTone(
+      52 + Math.random() * 10,
+      24,
+      boomDur,
+      'sine',
+      0.22 * scale * rumbleOutdoor * duck,
+      delayOffset + 0.02
+    );
+    this.playPinkNoise({
+      filterType: 'lowpass',
+      startFreq: outdoors ? 360 + scale * 180 : 150 + scale * 60,
+      midFreq: outdoors ? 185 : 95,
+      endFreq: 42,
+      attack: 0.07,
+      duration: 2.2 + scale * 0.9,
+      volume: 0.3 * scale * rumbleOutdoor * duck,
+      delay: delayOffset + 0.04,
+    });
+
+    // 3. Delayed Himalayan Valley Rolling Echo Tails
+    const echo1Delay = delayOffset + 0.42 + Math.random() * 0.28;
+    this.playPinkNoise({
+      filterType: 'lowpass',
+      startFreq: outdoors ? 280 : 130,
+      endFreq: 48,
+      attack: 0.16,
+      duration: 1.9 + Math.random() * 0.6,
+      volume: 0.19 * scale * rumbleOutdoor * duck,
+      delay: echo1Delay,
+    });
+
+    if (scale > 0.5) {
+      const echo2Delay = echo1Delay + 0.65 + Math.random() * 0.45;
+      this.playPinkNoise({
+        filterType: 'lowpass',
+        startFreq: outdoors ? 175 : 95,
+        endFreq: 38,
+        attack: 0.24,
+        duration: 2.1 + Math.random() * 0.7,
+        volume: 0.12 * scale * rumbleOutdoor * duck,
+        delay: echo2Delay,
+      });
+    }
   }
 
   playTap() {

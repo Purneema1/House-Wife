@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Compass, MapPin, Maximize2, Minimize2, X } from 'lucide-react';
 import * as THREE from 'three';
 import {
@@ -9,11 +9,12 @@ import {
 } from '../game/three/cityWorld';
 import { HOUSE_ROOMS, getHouseBounds } from '../game/three/house';
 import { HouseLevel, RoomId } from '../game/types';
-import { MinimapSnapshot } from './GameScene';
+import { MinimapChannel, MinimapSnapshot } from './GameScene';
 
 interface MinimapProps {
   level: HouseLevel;
-  snapshot: MinimapSnapshot;
+  channel?: MinimapChannel;
+  snapshot?: MinimapSnapshot;
   expanded?: boolean;
   onToggleExpanded?: () => void;
   onSelectMapPoint?: (worldX: number, worldZ: number, targetRoom?: RoomId) => void;
@@ -62,140 +63,58 @@ const NEIGHBORHOOD_LANDMARKS: Array<{
   { label: 'Helipad (H)', x: 148.0, z: 19.4, room: 'outdoor', color: 'bg-rose-600' },
 ];
 
-export const Minimap: React.FC<MinimapProps> = ({
-  level,
-  snapshot,
-  expanded = false,
-  onToggleExpanded,
-  onSelectMapPoint,
-}) => {
-  const [indoorZoom, setIndoorZoom] = useState(false);
+const DEFAULT_SNAPSHOT: MinimapSnapshot = {
+  purnimaX: 0,
+  purnimaZ: 1.4,
+  purnimaYaw: Math.PI,
+  umeshX: 2.2,
+  umeshZ: 0.7,
+  umeshVisible: true,
+  currentRoom: 'living',
+};
+
+function getMapProjection(level: HouseLevel, large: boolean, indoorZoom: boolean) {
   const bounds = getHouseBounds(level);
+  const W = large ? 320 : 112;
+  const H = large ? 200 : 82;
+  const worldMinX = indoorZoom ? bounds.minX - 0.9 : Math.min(-222, bounds.minX - 2.0);
+  const worldMaxX = indoorZoom ? bounds.maxX + 0.9 : Math.max(310, bounds.maxX + 4.0);
+  const worldMinZ = indoorZoom ? bounds.minZ - 0.8 : Math.min(-126, bounds.minZ - 1.2);
+  const worldMaxZ = indoorZoom ? bounds.maxZ + 1.0 : Math.max(122, bounds.maxZ + 12.0);
+  const spanX = worldMaxX - worldMinX;
+  const spanZ = worldMaxZ - worldMinZ;
+  const scale = Math.min((W - 8) / spanX, (H - 8) / spanZ);
+  const offsetX = (W - spanX * scale) / 2;
+  const offsetY = (H - spanZ * scale) / 2;
+  const toMapX = (wx: number) => offsetX + (wx - worldMinX) * scale;
+  const toMapY = (wz: number) => offsetY + (wz - worldMinZ) * scale;
+  return { bounds, W, H, worldMinX, worldMinZ, scale, offsetX, offsetY, toMapX, toMapY };
+}
 
-  const renderMapSvg = (large: boolean) => {
-    const W = large ? 320 : 112;
-    const H = large ? 200 : 82;
+const MapStaticBackdrop = React.memo<{
+  level: HouseLevel;
+  large: boolean;
+  indoorZoom: boolean;
+}>(({ level, large, indoorZoom }) => {
+  const { bounds, W, H, scale, toMapX, toMapY } = getMapProjection(level, large, indoorZoom);
+  const fs = large ? 7.5 : 3.2;
 
-    const worldMinX = indoorZoom ? bounds.minX - 0.9 : Math.min(-222, bounds.minX - 2.0);
-    const worldMaxX = indoorZoom ? bounds.maxX + 0.9 : Math.max(310, bounds.maxX + 4.0);
-    const worldMinZ = indoorZoom ? bounds.minZ - 0.8 : Math.min(-126, bounds.minZ - 1.2);
-    const worldMaxZ = indoorZoom ? bounds.maxZ + 1.0 : Math.max(122, bounds.maxZ + 12.0);
+  const shopX = toMapX(-18.35);
+  const shopY = toMapY(2.05);
+  const shopW = toMapX(-12.85) - shopX;
+  const shopH = toMapY(7.15) - shopY;
 
-    const spanX = worldMaxX - worldMinX;
-    const spanZ = worldMaxZ - worldMinZ;
-    const scale = Math.min((W - 8) / spanX, (H - 8) / spanZ);
-    const offsetX = (W - spanX * scale) / 2;
-    const offsetY = (H - spanZ * scale) / 2;
+  const offX = toMapX(15.3);
+  const offY = toMapY(1.6);
+  const offW = toMapX(21.7) - offX;
+  const offH = toMapY(6.8) - offY;
 
-    const toMapX = (wx: number) => offsetX + (wx - worldMinX) * scale;
-    const toMapY = (wz: number) => offsetY + (wz - worldMinZ) * scale;
+  if (indoorZoom) return null;
 
-    const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
-      if (!large || !onSelectMapPoint) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      const svgX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * W;
-      const svgY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * H;
-      const wx = worldMinX + (svgX - offsetX) * 1 / scale;
-      const wz = worldMinZ + (svgY - offsetY) * 1 / scale;
-      const clampedX = Math.max(-220, Math.min(308, wx));
-      const clampedZ = Math.max(-125, Math.min(120, wz));
-
-      let targetRoom: RoomId = 'outdoor';
-      if (
-        clampedX >= bounds.minX &&
-        clampedX <= bounds.maxX &&
-        clampedZ >= bounds.minZ &&
-        clampedZ <= bounds.maxZ
-      ) {
-        const { bathroom, bedroom, kitchen } = HOUSE_ROOMS;
-        if (
-          clampedX >= bathroom.minX &&
-          clampedX <= bathroom.maxX &&
-          clampedZ >= bathroom.minZ &&
-          clampedZ <= bathroom.maxZ
-        ) {
-          targetRoom = 'bathroom';
-        } else if (
-          clampedX >= bedroom.minX &&
-          clampedX <= bedroom.maxX &&
-          clampedZ >= bedroom.minZ &&
-          clampedZ < bedroom.maxZ
-        ) {
-          targetRoom = 'bedroom';
-        } else if (
-          clampedX >= kitchen.minX &&
-          clampedX <= kitchen.maxX &&
-          clampedZ >= kitchen.minZ &&
-          clampedZ <= kitchen.maxZ
-        ) {
-          targetRoom = 'kitchen';
-        } else {
-          targetRoom = 'living';
-        }
-      }
-      onSelectMapPoint(clampedX, clampedZ, targetRoom);
-    };
-
-    const hx = toMapX(bounds.minX);
-    const hy = toMapY(bounds.minZ);
-    const hw = toMapX(bounds.maxX) - hx;
-    const hh = toMapY(bounds.maxZ) - hy;
-
-    const shopX = toMapX(-18.35);
-    const shopY = toMapY(2.05);
-    const shopW = toMapX(-12.85) - shopX;
-    const shopH = toMapY(7.15) - shopY;
-
-    const offX = toMapX(15.3);
-    const offY = toMapY(1.6);
-    const offW = toMapX(21.7) - offX;
-    const offH = toMapY(6.8) - offY;
-
-    const { bathroom, bedroom, kitchen } = HOUSE_ROOMS;
-    const bathX = toMapX(bathroom.minX);
-    const bathY = toMapY(bathroom.minZ);
-    const bathW = toMapX(bathroom.maxX) - bathX;
-    const bathH = toMapY(bathroom.maxZ) - bathY;
-
-    const bedX = toMapX(bedroom.minX);
-    const bedY = toMapY(bedroom.minZ);
-    const bedW = toMapX(bedroom.maxX) - bedX;
-    const bedH = toMapY(bedroom.maxZ) - bedY;
-
-    const kitX = toMapX(kitchen.minX);
-    const kitY = toMapY(kitchen.minZ);
-    const kitW = toMapX(kitchen.maxX) - kitX;
-    const kitH = toMapY(kitchen.maxZ) - kitY;
-
-    const px = Math.max(4, Math.min(W - 4, toMapX(snapshot.purnimaX)));
-    const py = Math.max(4, Math.min(H - 4, toMapY(snapshot.purnimaZ)));
-    const ux = Math.max(4, Math.min(W - 4, toMapX(snapshot.umeshX)));
-    const uy = Math.max(4, Math.min(H - 4, toMapY(snapshot.umeshZ)));
-
-    const dirX = Math.sin(snapshot.purnimaYaw);
-    const dirY = Math.cos(snapshot.purnimaYaw);
-    const fovAngle = Math.atan2(dirY, dirX);
-    const coneLen = large ? 18 : 10;
-    const coneSpread = 0.55;
-    const cx1 = px + Math.cos(fovAngle - coneSpread) * coneLen;
-    const cy1 = py + Math.sin(fovAngle - coneSpread) * coneLen;
-    const cx2 = px + Math.cos(fovAngle + coneSpread) * coneLen;
-    const cy2 = py + Math.sin(fovAngle + coneSpread) * coneLen;
-
-    const fs = large ? 7.5 : 3.2;
-
-    return (
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        onClick={handleSvgClick}
-        className={`block rounded-xl bg-emerald-950/95 ${
-          large
-            ? 'w-full h-auto max-h-[52dvh] cursor-crosshair border border-white/15 shadow-inner'
-            : 'w-[76px] h-[56px] sm:w-[108px] sm:h-[80px] rounded-lg sm:rounded-xl'
-        }`}
-      >
-        {!indoorZoom && (
-          <>
+  return (
+    <g>
+      {!indoorZoom && (
+        <>
             {/* Himalayan mountain ridge silhouette & Walkable Dhadha / Jungle zones */}
             <polygon
               points={`0,${toMapY(-48)} ${toMapX(-72)},${toMapY(-58)} ${toMapX(-14)},${toMapY(-50)} ${toMapX(24)},${toMapY(-58)} ${toMapX(74)},${toMapY(-52)} ${W},${toMapY(-56)} ${W},0 0,0`}
@@ -752,8 +671,130 @@ export const Minimap: React.FC<MinimapProps> = ({
                 </text>
               </>
             )}
-          </>
-        )}
+        </>
+      )}
+    </g>
+  );
+});
+
+const MinimapComponent: React.FC<MinimapProps> = ({
+  level,
+  channel,
+  snapshot: propSnapshot,
+  expanded = false,
+  onToggleExpanded,
+  onSelectMapPoint,
+}) => {
+  const [indoorZoom, setIndoorZoom] = useState(false);
+  const [channelSnap, setChannelSnap] = useState<MinimapSnapshot>(
+    () => propSnapshot ?? channel?.getSnapshot() ?? DEFAULT_SNAPSHOT
+  );
+
+  useEffect(() => {
+    if (!channel) return;
+    setChannelSnap(channel.getSnapshot());
+    return channel.subscribe(setChannelSnap);
+  }, [channel]);
+
+  const snapshot = propSnapshot ?? channelSnap;
+
+  const renderMapSvg = (large: boolean) => {
+    const { bounds, W, H, worldMinX, worldMinZ, scale, offsetX, offsetY, toMapX, toMapY } =
+      getMapProjection(level, large, indoorZoom);
+
+    const handleSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
+      if (!large || !onSelectMapPoint) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const svgX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * W;
+      const svgY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * H;
+      const wx = worldMinX + (svgX - offsetX) / scale;
+      const wz = worldMinZ + (svgY - offsetY) / scale;
+      const clampedX = Math.max(-220, Math.min(308, wx));
+      const clampedZ = Math.max(-125, Math.min(120, wz));
+
+      let targetRoom: RoomId = 'outdoor';
+      if (
+        clampedX >= bounds.minX &&
+        clampedX <= bounds.maxX &&
+        clampedZ >= bounds.minZ &&
+        clampedZ <= bounds.maxZ
+      ) {
+        const { bathroom, bedroom, kitchen } = HOUSE_ROOMS;
+        if (
+          clampedX >= bathroom.minX &&
+          clampedX <= bathroom.maxX &&
+          clampedZ >= bathroom.minZ &&
+          clampedZ <= bathroom.maxZ
+        ) {
+          targetRoom = 'bathroom';
+        } else if (
+          clampedX >= bedroom.minX &&
+          clampedX <= bedroom.maxX &&
+          clampedZ >= bedroom.minZ &&
+          clampedZ < bedroom.maxZ
+        ) {
+          targetRoom = 'bedroom';
+        } else if (
+          clampedX >= kitchen.minX &&
+          clampedX <= kitchen.maxX &&
+          clampedZ >= kitchen.minZ &&
+          clampedZ <= kitchen.maxZ
+        ) {
+          targetRoom = 'kitchen';
+        } else {
+          targetRoom = 'living';
+        }
+      }
+      onSelectMapPoint(clampedX, clampedZ, targetRoom);
+    };
+
+    const hx = toMapX(bounds.minX);
+    const hy = toMapY(bounds.minZ);
+    const hw = toMapX(bounds.maxX) - hx;
+    const hh = toMapY(bounds.maxZ) - hy;
+
+    const { bathroom, bedroom, kitchen } = HOUSE_ROOMS;
+    const bathX = toMapX(bathroom.minX);
+    const bathY = toMapY(bathroom.minZ);
+    const bathW = toMapX(bathroom.maxX) - bathX;
+    const bathH = toMapY(bathroom.maxZ) - bathY;
+
+    const bedX = toMapX(bedroom.minX);
+    const bedY = toMapY(bedroom.minZ);
+    const bedW = toMapX(bedroom.maxX) - bedX;
+    const bedH = toMapY(bedroom.maxZ) - bedY;
+
+    const kitX = toMapX(kitchen.minX);
+    const kitY = toMapY(kitchen.minZ);
+    const kitW = toMapX(kitchen.maxX) - kitX;
+    const kitH = toMapY(kitchen.maxZ) - kitY;
+
+    const px = Math.max(4, Math.min(W - 4, toMapX(snapshot.purnimaX)));
+    const py = Math.max(4, Math.min(H - 4, toMapY(snapshot.purnimaZ)));
+    const ux = Math.max(4, Math.min(W - 4, toMapX(snapshot.umeshX)));
+    const uy = Math.max(4, Math.min(H - 4, toMapY(snapshot.umeshZ)));
+
+    const dirX = Math.sin(snapshot.purnimaYaw);
+    const dirY = Math.cos(snapshot.purnimaYaw);
+    const fovAngle = Math.atan2(dirY, dirX);
+    const coneLen = large ? 18 : 10;
+    const coneSpread = 0.55;
+    const cx1 = px + Math.cos(fovAngle - coneSpread) * coneLen;
+    const cy1 = py + Math.sin(fovAngle - coneSpread) * coneLen;
+    const cx2 = px + Math.cos(fovAngle + coneSpread) * coneLen;
+    const cy2 = py + Math.sin(fovAngle + coneSpread) * coneLen;
+
+    return (
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        onClick={handleSvgClick}
+        className={`block rounded-xl bg-emerald-950/95 ${
+          large
+            ? 'w-full h-auto max-h-[52dvh] cursor-crosshair border border-white/15 shadow-inner'
+            : 'w-[76px] h-[56px] sm:w-[108px] sm:h-[80px] rounded-lg sm:rounded-xl'
+        }`}
+      >
+        <MapStaticBackdrop level={level} large={large} indoorZoom={indoorZoom} />
 
         {/* House footprint */}
         <rect
@@ -997,3 +1038,5 @@ export const Minimap: React.FC<MinimapProps> = ({
     </div>
   );
 };
+
+export const Minimap = React.memo(MinimapComponent);

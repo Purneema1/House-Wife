@@ -8,6 +8,7 @@ import {
   Edit3,
   Heart,
   Image as ImageIcon,
+  MapPin,
   Plus,
   RotateCcw,
   Trash2,
@@ -18,9 +19,14 @@ import {
   AlbumFilter,
   AlbumPhoto,
   FAMILY_PHOTOS,
+  PHOTO_TONE_PRESETS,
   PendingPhotoDraft,
   PhotoCategory,
+  PhotoFilterTone,
   compressImageFileToDataUrl,
+  getPhotoToneClass,
+  loadFavoritePhotoIds,
+  saveFavoritePhotoIds,
 } from '../game/photoAlbum';
 import { sound } from '../game/sound';
 
@@ -29,7 +35,14 @@ interface PhotoAlbumModalProps {
   canCaptureFromWorld: boolean;
   pendingDraft: PendingPhotoDraft | null;
   onStartCameraMode: () => void;
-  onSaveDraftPhoto: (draft: PendingPhotoDraft, title: string, caption: string, category: PhotoCategory) => void;
+  onSaveDraftPhoto: (
+    draft: PendingPhotoDraft,
+    title: string,
+    caption: string,
+    category: PhotoCategory,
+    filterTone?: PhotoFilterTone,
+    locationLabel?: string
+  ) => void;
   onClearDraft: () => void;
   onSetPendingDraft: (draft: PendingPhotoDraft) => void;
   onMovePhotoCategory: (id: string, category: PhotoCategory) => void;
@@ -59,18 +72,34 @@ export const PhotoAlbumModal: React.FC<PhotoAlbumModalProps> = ({
   const [captionDraft, setCaptionDraft] = useState<string>('');
   const [draftTitle, setDraftTitle] = useState<string>('');
   const [draftCaption, setDraftCaption] = useState<string>('');
+  const [draftLocation, setDraftLocation] = useState<string>('');
+  const [draftTone, setDraftTone] = useState<PhotoFilterTone>('natural');
   const [draftCategory, setDraftCategory] = useState<PhotoCategory>('family');
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadFavoritePhotoIds());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (pendingDraft) {
       setDraftTitle(pendingDraft.defaultTitle);
       setDraftCaption(pendingDraft.defaultCaption);
+      setDraftLocation(pendingDraft.locationLabel);
+      setDraftTone('natural');
       setDraftCategory('family');
       setUploadError(null);
     }
   }, [pendingDraft]);
+
+  const toggleFavorite = (id: string) => {
+    sound.playTap();
+    setFavoriteIds((prev) => {
+      const exists = prev.includes(id);
+      const next = exists ? prev.filter((item) => item !== id) : [...prev, id];
+      return saveFavoritePhotoIds(next);
+    });
+  };
+
+  const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
 
   const userFamilyPhotos = useMemo(
     () => userPhotos.filter((p) => p.category === 'family'),
@@ -88,18 +117,26 @@ export const PhotoAlbumModal: React.FC<PhotoAlbumModalProps> = ({
     () => [...userFamilyPhotos, ...userCapturedPhotos, ...FAMILY_PHOTOS],
     [userCapturedPhotos, userFamilyPhotos]
   );
+  const favoritePhotos = useMemo(
+    () => allPhotos.filter((p) => favoriteSet.has(p.id) || Boolean(p.favorite)),
+    [allPhotos, favoriteSet]
+  );
 
   const visiblePhotos = useMemo(() => {
     if (filter === 'captured') return userCapturedPhotos;
     if (filter === 'family') return familyPhotos;
+    if (filter === 'favorites') return favoritePhotos;
     return allPhotos;
-  }, [allPhotos, familyPhotos, filter, userCapturedPhotos]);
+  }, [allPhotos, familyPhotos, favoritePhotos, filter, userCapturedPhotos]);
 
   const selectedIndex = useMemo(
     () => (selectedId ? visiblePhotos.findIndex((p) => p.id === selectedId) : -1),
     [selectedId, visiblePhotos]
   );
   const selectedPhoto = selectedIndex >= 0 ? visiblePhotos[selectedIndex] : null;
+  const isSelectedFavorite = selectedPhoto
+    ? favoriteSet.has(selectedPhoto.id) || Boolean(selectedPhoto.favorite)
+    : false;
 
   useEffect(() => {
     setConfirmDeleteId(null);
@@ -227,7 +264,7 @@ export const PhotoAlbumModal: React.FC<PhotoAlbumModalProps> = ({
                   sound.playTap();
                   onStartCameraMode();
                 }}
-                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm active:scale-95 transition whitespace-nowrap"
+                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm active:scale-95 transition whitespace-nowrap min-h-[44px]"
               >
                 <Camera className="w-4 h-4 shrink-0" />
                 <span>Click 3D Photo</span>
@@ -239,7 +276,7 @@ export const PhotoAlbumModal: React.FC<PhotoAlbumModalProps> = ({
                 sound.playTap();
                 fileInputRef.current?.click();
               }}
-              className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm active:scale-95 transition whitespace-nowrap"
+              className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-sm active:scale-95 transition whitespace-nowrap min-h-[44px]"
             >
               <Upload className="w-4 h-4 shrink-0" />
               <span>Add Photo</span>
@@ -251,7 +288,7 @@ export const PhotoAlbumModal: React.FC<PhotoAlbumModalProps> = ({
                 onClose();
               }}
               aria-label="Close Photo Album"
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-zinc-100 hover:bg-zinc-200 flex items-center justify-center text-zinc-700 transition"
+              className="w-10 h-10 rounded-full bg-zinc-100 hover:bg-zinc-200 flex items-center justify-center text-zinc-700 transition"
             >
               <X className="w-5 h-5" />
             </button>
@@ -264,8 +301,9 @@ export const PhotoAlbumModal: React.FC<PhotoAlbumModalProps> = ({
             {(
               [
                 { id: 'all', label: `All (${allPhotos.length})` },
-                { id: 'family', label: `Family Photos (${familyPhotos.length})` },
-                { id: 'captured', label: `Captured Memories (${userCapturedPhotos.length})` },
+                { id: 'family', label: `Family (${familyPhotos.length})` },
+                { id: 'captured', label: `Captured (${userCapturedPhotos.length})` },
+                { id: 'favorites', label: `Favorites (${favoritePhotos.length})` },
               ] as const
             ).map((tab) => {
               const active = filter === tab.id;
@@ -289,7 +327,7 @@ export const PhotoAlbumModal: React.FC<PhotoAlbumModalProps> = ({
             })}
           </div>
           <div className="text-xs text-zinc-500 font-medium">
-            {familyPhotos.length} family photos · {userCapturedPhotos.length} snapshots
+            {familyPhotos.length} family · {userCapturedPhotos.length} snapshots · {favoritePhotos.length} favorites
           </div>
         </div>
 
@@ -310,20 +348,43 @@ export const PhotoAlbumModal: React.FC<PhotoAlbumModalProps> = ({
         {pendingDraft && (
           <div className="p-4 sm:p-5 bg-amber-50/75 border-b border-amber-200 shrink-0">
             <div className="max-w-3xl mx-auto rounded-2xl bg-white border border-amber-300 p-3.5 sm:p-4 shadow-sm flex flex-col sm:flex-row gap-4">
-              <div className="w-full sm:w-52 aspect-[4/3] rounded-xl overflow-hidden bg-zinc-100 border border-zinc-200 shrink-0">
-                <img
-                  src={pendingDraft.dataUrl}
-                  alt="Preview of new photo"
-                  className="w-full h-full object-cover object-center"
-                />
+              <div className="w-full sm:w-52 space-y-2 shrink-0">
+                <div className="aspect-[4/3] rounded-xl overflow-hidden bg-zinc-100 border border-zinc-200">
+                  <img
+                    src={pendingDraft.dataUrl}
+                    alt="Preview of new photo"
+                    className={`w-full h-full object-cover object-center transition-all duration-200 ${getPhotoToneClass(draftTone)}`}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {PHOTO_TONE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        sound.playTap();
+                        setDraftTone(preset.id);
+                      }}
+                      className={`px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition ${
+                        draftTone === preset.id
+                          ? 'bg-zinc-900 text-white border-zinc-900'
+                          : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${preset.swatchClass}`} />
+                      <span className="truncate">{preset.label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
+
               <div className="flex-1 min-w-0 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-display text-sm sm:text-base font-bold text-zinc-900">
                     Add Photo to Album
                   </h3>
                   <span className="text-[11px] font-medium text-zinc-500">
-                    {pendingDraft.locationLabel} · {pendingDraft.dateLabel}
+                    {pendingDraft.dateLabel}
                   </span>
                 </div>
                 <input
@@ -342,6 +403,17 @@ export const PhotoAlbumModal: React.FC<PhotoAlbumModalProps> = ({
                   placeholder="Write a short memory note..."
                   className="w-full px-3 py-1.5 rounded-xl bg-zinc-50 border border-zinc-200 text-xs text-zinc-700 focus:outline-none focus:border-amber-500"
                 />
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                  <input
+                    type="text"
+                    value={draftLocation}
+                    onChange={(e) => setDraftLocation(e.target.value)}
+                    maxLength={40}
+                    placeholder="Location (e.g. Home Garden)"
+                    className="flex-1 px-3 py-1.5 rounded-xl bg-zinc-50 border border-zinc-200 text-xs font-medium text-zinc-800 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <div className="flex items-center gap-1.5">
                     <button
@@ -407,7 +479,9 @@ export const PhotoAlbumModal: React.FC<PhotoAlbumModalProps> = ({
                           pendingDraft,
                           draftTitle.trim() || pendingDraft.defaultTitle,
                           draftCaption.trim() || pendingDraft.defaultCaption,
-                          draftCategory
+                          draftCategory,
+                          draftTone,
+                          draftLocation.trim() || pendingDraft.locationLabel
                         );
                         setFilter(draftCategory);
                       }}
@@ -433,101 +507,127 @@ export const PhotoAlbumModal: React.FC<PhotoAlbumModalProps> = ({
                 <ImageIcon className="w-6 h-6" />
               </div>
               <h3 className="font-display text-lg font-bold text-zinc-900">
-                No captured memories yet
+                {filter === 'favorites' ? 'No favorite photos yet' : 'No captured memories yet'}
               </h3>
               <p className="text-sm text-zinc-600 mt-1.5 leading-relaxed">
-                {canCaptureFromWorld
-                  ? 'Click a live 3D photo of Purnima and Umesh, or upload a photo from your device.'
-                  : 'Enter the 3D world to click live photos or upload a photo from your device anytime.'}
+                {filter === 'favorites'
+                  ? 'Tap the heart on any photo in your album to save your treasured favorites here.'
+                  : canCaptureFromWorld
+                    ? 'Click a live 3D photo of Purnima and Umesh, or upload a photo from your device.'
+                    : 'Enter the 3D world to click live photos or upload a photo from your device anytime.'}
               </p>
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                {canCaptureFromWorld && (
+              {filter !== 'favorites' && (
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  {canCaptureFromWorld && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.playTap();
+                        onStartCameraMode();
+                      }}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold shadow-sm transition"
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span>Click 3D Photo</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       sound.playTap();
-                      onStartCameraMode();
+                      fileInputRef.current?.click();
                     }}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold shadow-sm transition"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-semibold shadow-sm transition"
                   >
-                    <Camera className="w-4 h-4" />
-                    <span>Click 3D Photo</span>
+                    <Upload className="w-4 h-4" />
+                    <span>Add Photo</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    sound.playTap();
-                    fileInputRef.current?.click();
-                  }}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-sm font-semibold shadow-sm transition"
-                >
-                  <Upload className="w-4 h-4" />
-                  <span>Add Photo</span>
-                </button>
-              </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
               {visiblePhotos.map((photo, index) => {
                 const isFeaturedLead = filter === 'all' && index === 0 && visiblePhotos.length > 2;
                 const imgBroken = Boolean(failedIds[photo.id]);
+                const isFav = favoriteSet.has(photo.id) || Boolean(photo.favorite);
+                const toneClass = getPhotoToneClass(photo.filterTone);
                 return (
-                  <button
+                  <div
                     key={photo.id}
-                    type="button"
-                    onClick={() => {
-                      sound.playTap();
-                      setSelectedId(photo.id);
-                    }}
-                    className={`group text-left rounded-2xl bg-white border border-zinc-200 overflow-hidden shadow-xs hover:shadow-md hover:border-zinc-300 transition flex flex-col ${
+                    className={`group relative text-left rounded-2xl bg-white border border-zinc-200 overflow-hidden shadow-xs hover:shadow-md hover:border-zinc-300 transition flex flex-col ${
                       isFeaturedLead ? 'sm:col-span-2' : ''
                     }`}
                   >
-                    <div
-                      className={`relative w-full overflow-hidden bg-zinc-100 ${
-                        isFeaturedLead ? 'aspect-[16/9]' : 'aspect-[4/3]'
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleFavorite(photo.id);
+                      }}
+                      aria-label={isFav ? 'Remove from favorites' : 'Add to favorites'}
+                      className={`absolute top-2.5 right-2.5 z-10 w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-sm border transition ${
+                        isFav
+                          ? 'bg-rose-500 text-white border-rose-400 shadow-sm'
+                          : 'bg-zinc-950/45 text-white/90 border-white/25 hover:bg-zinc-950/70'
                       }`}
                     >
-                      {!imgBroken ? (
-                        <img
-                          src={photo.src}
-                          alt={photo.title}
-                          loading="lazy"
-                          onError={() =>
-                            setFailedIds((prev) => ({ ...prev, [photo.id]: true }))
-                          }
-                          className="w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-300"
-                        />
-                      ) : (
-                        <div
-                          className={`w-full h-full bg-gradient-to-br ${
-                            photo.fallbackTone ?? 'from-zinc-700 to-zinc-900'
-                          } flex flex-col items-center justify-center p-4 text-center text-white`}
-                        >
-                          <Heart className="w-6 h-6 mb-1.5 opacity-85" />
-                          <span className="font-display font-bold text-sm">
-                            {photo.title}
-                          </span>
-                        </div>
-                      )}
-                    </div>
+                      <Heart className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
+                    </button>
 
-                    <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-1">
-                      <div>
-                        <h3 className="font-display font-bold text-sm sm:text-base text-zinc-900 tracking-tight line-clamp-1">
-                          {photo.title}
-                        </h3>
-                        <p className="text-xs text-zinc-600 mt-0.5 line-clamp-2 leading-relaxed">
-                          {photo.caption}
-                        </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.playTap();
+                        setSelectedId(photo.id);
+                      }}
+                      className="text-left flex-1 flex flex-col"
+                    >
+                      <div
+                        className={`relative w-full overflow-hidden bg-zinc-100 ${
+                          isFeaturedLead ? 'aspect-[16/9]' : 'aspect-[4/3]'
+                        }`}
+                      >
+                        {!imgBroken ? (
+                          <img
+                            src={photo.src}
+                            alt={photo.title}
+                            loading="lazy"
+                            onError={() =>
+                              setFailedIds((prev) => ({ ...prev, [photo.id]: true }))
+                            }
+                            className={`w-full h-full object-cover object-center group-hover:scale-[1.03] transition-transform duration-300 ${toneClass}`}
+                          />
+                        ) : (
+                          <div
+                            className={`w-full h-full bg-gradient-to-br ${
+                              photo.fallbackTone ?? 'from-zinc-700 to-zinc-900'
+                            } flex flex-col items-center justify-center p-4 text-center text-white`}
+                          >
+                            <Heart className="w-6 h-6 mb-1.5 opacity-85" />
+                            <span className="font-display font-bold text-sm">
+                              {photo.title}
+                            </span>
+                          </div>
+                        )}
                       </div>
-                      <div className="pt-1.5 text-[11px] font-medium text-zinc-500 truncate">
-                        {photo.category === 'family' ? 'Family Photo' : 'Captured Memory'} ·{' '}
-                        {photo.locationLabel} · {photo.dateLabel}
+
+                      <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-1">
+                        <div>
+                          <h3 className="font-display font-bold text-sm sm:text-base text-zinc-900 tracking-tight line-clamp-1">
+                            {photo.title}
+                          </h3>
+                          <p className="text-xs text-zinc-600 mt-0.5 line-clamp-2 leading-relaxed">
+                            {photo.caption}
+                          </p>
+                        </div>
+                        <div className="pt-1.5 text-[11px] font-medium text-zinc-500 truncate">
+                          {photo.category === 'family' ? 'Family Photo' : 'Captured Memory'} ·{' '}
+                          {photo.locationLabel} · {photo.dateLabel}
+                        </div>
                       </div>
-                    </div>
-                  </button>
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -556,6 +656,21 @@ export const PhotoAlbumModal: React.FC<PhotoAlbumModalProps> = ({
               </h3>
             </div>
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => toggleFavorite(selectedPhoto.id)}
+                aria-label={isSelectedFavorite ? 'Unfavorite photo' : 'Favorite photo'}
+                className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition ${
+                  isSelectedFavorite
+                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                    : 'bg-white/10 hover:bg-white/20 text-white'
+                }`}
+              >
+                <Heart className={`w-4 h-4 ${isSelectedFavorite ? 'fill-current' : ''}`} />
+                <span className="hidden sm:inline">
+                  {isSelectedFavorite ? 'Favorited' : 'Favorite'}
+                </span>
+              </button>
               {selectedPhoto.category === 'captured' && (
                 <button
                   type="button"
@@ -644,7 +759,7 @@ export const PhotoAlbumModal: React.FC<PhotoAlbumModalProps> = ({
                 onError={() =>
                   setFailedIds((prev) => ({ ...prev, [selectedPhoto.id]: true }))
                 }
-                className="max-h-full max-w-full rounded-2xl object-contain shadow-2xl border border-white/10"
+                className={`max-h-full max-w-full rounded-2xl object-contain shadow-2xl border border-white/10 ${getPhotoToneClass(selectedPhoto.filterTone)}`}
               />
             ) : (
               <div

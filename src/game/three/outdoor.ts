@@ -527,7 +527,6 @@ function createFlowerBed(
   const curb = new THREE.Mesh(new THREE.BoxGeometry(width + 0.16, 0.14, depth + 0.16), brickMat);
   curb.position.y = 0.07;
   curb.receiveShadow = true;
-  curb.castShadow = true;
   bed.add(curb);
 
   const soil = new THREE.Mesh(new THREE.BoxGeometry(width, 0.15, depth), soilMat);
@@ -541,7 +540,6 @@ function createFlowerBed(
     const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 1), bushMat);
     bush.scale.set(1.1, 0.85, 1.1);
     bush.position.set(bx, 0.24, 0);
-    bush.castShadow = true;
     bed.add(bush);
   });
 
@@ -1516,7 +1514,6 @@ export function buildGardenAndStreetWorld(
     // Thorax, head, compound eyes, slender tapered abdomen & clubbed antennae (forward = +Z)
     const thorax = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), bodyVelvetMat);
     thorax.scale.set(0.85, 0.85, 1.45);
-    thorax.castShadow = true;
     bRoot.add(thorax);
 
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.0095, 10, 8), bodyVelvetMat);
@@ -1555,7 +1552,6 @@ export function buildGardenAndStreetWorld(
     leftWingPivot.position.set(-0.007, 0.003, 0.004);
     const lFore = new THREE.Mesh(leftWingGeos.fore, wingMat);
     lFore.position.y = 0.001;
-    lFore.castShadow = true;
     const lHind = new THREE.Mesh(leftWingGeos.hind, wingMat);
     leftWingPivot.add(lFore, lHind);
     bRoot.add(leftWingPivot);
@@ -1564,7 +1560,6 @@ export function buildGardenAndStreetWorld(
     rightWingPivot.position.set(0.007, 0.003, 0.004);
     const rFore = new THREE.Mesh(rightWingGeos.fore, wingMat);
     rFore.position.y = 0.001;
-    rFore.castShadow = true;
     const rHind = new THREE.Mesh(rightWingGeos.hind, wingMat);
     rightWingPivot.add(rFore, rHind);
     bRoot.add(rightWingPivot);
@@ -1705,7 +1700,7 @@ export function buildGardenAndStreetWorld(
     lamp.rotation.y = yaw;
     const pole = new THREE.Mesh(poleGeo, poleMat);
     pole.position.y = 1.7;
-    if (Math.abs(lx) < 36) pole.castShadow = true;
+    if (Math.abs(lx) < 22) pole.castShadow = true;
     lamp.add(pole);
     const arm = new THREE.Mesh(armGeo, poleMat);
     arm.position.set(0, 3.35, 0.3);
@@ -1745,6 +1740,8 @@ export function buildGardenAndStreetWorld(
   // 2 pooled dynamic PointLights moved at runtime to the 2 nearest streetlamps for real-life shadowless street glow
   for (let i = 0; i < 2; i++) {
     const sl = new THREE.PointLight(0xffcf75, 0, 15, 1.5);
+    sl.userData.pooledExterior = true;
+    sl.visible = false;
     sl.position.set(i === 0 ? -2.6 : 11.5, 3.05, 11.4);
     root.add(sl);
     streetLampLights.push(sl);
@@ -2262,7 +2259,6 @@ export function buildGardenAndStreetWorld(
     // Sculpted Feathered Torso + Chest Breast
     const torso = new THREE.Mesh(bTorsoGeo, m.bodyMat);
     torso.scale.set(0.88, 0.85, 1.55);
-    torso.castShadow = true;
     bodyGroup.add(torso);
 
     const belly = new THREE.Mesh(bBellyGeo, m.bellyMat);
@@ -2274,7 +2270,6 @@ export function buildGardenAndStreetWorld(
     const headGroup = new THREE.Group();
     headGroup.position.set(0, 0.078, 0.145);
     const headMesh = new THREE.Mesh(bHeadGeo, m.bodyMat);
-    headMesh.castShadow = true;
     headGroup.add(headMesh);
 
     if (pal.hasCrest) {
@@ -2317,7 +2312,6 @@ export function buildGardenAndStreetWorld(
       inner.position.set(side * 0.082, 0.038, 0.035);
       const iMesh = new THREE.Mesh(bInnerWingGeo, m.wingMat);
       iMesh.position.set(side * 0.11, 0, -0.015);
-      iMesh.castShadow = true;
       inner.add(iMesh);
 
       const outer = new THREE.Group();
@@ -2325,7 +2319,6 @@ export function buildGardenAndStreetWorld(
       outer.position.set(side * 0.215, 0, -0.01);
       const oMesh = new THREE.Mesh(bOuterWingGeo, m.tipMat);
       oMesh.position.set(side * 0.115, 0, -0.02);
-      oMesh.castShadow = true;
       outer.add(oMesh);
 
       // 2 fanned outer primary feathers at wingtip
@@ -2947,22 +2940,22 @@ export function updateOutdoorWorld(
   const lowQuality = Boolean(vf?.lowQuality);
   const maxVehDist = vf
     ? lowQuality
-      ? Math.min(vf.maxViewDist, 72)
+      ? Math.min(vf.maxViewDist, 64)
       : isMobile
-        ? Math.min(vf.maxViewDist, 102)
+        ? Math.min(vf.maxViewDist, 86)
         : vf.maxViewDist
     : 420;
   const maxPedDist = vf
     ? lowQuality
-      ? Math.min(40, vf.maxViewDist * 0.52)
+      ? Math.min(34, vf.maxViewDist * 0.45)
       : isMobile
-        ? Math.min(54, vf.maxViewDist * 0.62)
+        ? Math.min(44, vf.maxViewDist * 0.56)
         : Math.min(135, vf.maxViewDist * 0.72)
     : 260;
-  const maxLampDist = vf ? (lowQuality ? 56 : isMobile ? 78 : 138) : 420;
-  const maxLampPoolDist = lowQuality ? 30 : isMobile ? 42 : 68;
-  const maxButterflyDist = lowQuality ? 12 : isMobile ? 18 : 34;
-  const farVehDetailDistSq = (lowQuality ? 24 : isMobile ? 36 : 62) ** 2;
+  const maxLampDist = vf ? (lowQuality ? 48 : isMobile ? 64 : 138) : 420;
+  const maxLampPoolDist = lowQuality ? 26 : isMobile ? 34 : 68;
+  const maxButterflyDist = lowQuality ? 10 : isMobile ? 14 : 34;
+  const farVehDetailDistSq = (lowQuality ? 20 : isMobile ? 28 : 62) ** 2;
   const isNearVehDetail = (x: number, z: number): boolean => {
     if (!vf) return true;
     const dx = x - vf.camX;
@@ -4009,12 +4002,12 @@ export function updateOutdoorWorld(
   const birdPlayerZ = context?.playerPos?.z ?? 999;
   const maxBirdSkyDist = vf
     ? lowQuality
-      ? 105
+      ? 92
       : isMobile
-        ? 145
+        ? 120
         : Math.min(220, vf.maxViewDist * 0.95)
     : 320;
-  const maxBirdGroundDist = lowQuality ? 32 : isMobile ? 46 : 68;
+  const maxBirdGroundDist = lowQuality ? 26 : isMobile ? 36 : 68;
   for (let i = 0; i < rig.birds.length; i++) {
     const bd = rig.birds[i];
     if (bd.mode === 'sky') {
@@ -4376,11 +4369,13 @@ export function updateOutdoorWorld(
   for (let i = 0; i < rig.streetLampLights.length; i++) {
     const l = rig.streetLampLights[i];
     const idx = nearestIndices[i];
-    if (isNightOrDusk && idx >= 0 && rig.streetLampPools[idx]) {
+    if (showLamps && idx >= 0 && rig.streetLampPools[idx]) {
       l.position.set(rig.streetLampPools[idx].bulbX, 3.05, rig.streetLampPools[idx].bulbZ);
       l.intensity = 2.95;
+      l.visible = true;
     } else {
       l.intensity = 0;
+      l.visible = false;
     }
   }
 }

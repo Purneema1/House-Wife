@@ -367,6 +367,8 @@ export function buildNeighborHouses(
 
   // 1 shared PointLight dynamically positioned at whichever neighbor house is nearest the player at night
   const sharedPointLight = new THREE.PointLight(0xffdd9e, 0, 14, 1.45);
+  sharedPointLight.userData.pooledExterior = true;
+  sharedPointLight.visible = false;
   sharedPointLight.position.set(0, 2.35, 22.8);
   root.add(sharedPointLight);
 
@@ -1061,7 +1063,7 @@ export function updateNeighborNightLights(
 
   const sharedLight = rigs[0]?.sharedPointLight;
   if (sharedLight) {
-    if (isNightOrDusk && nearestRig) {
+    if (isNightOrDusk && nearestRig && nearestDist < 26) {
       const porchOffsetZ = nearestRig.spec.rotY === 0 ? 1.5 : -1.5;
       sharedLight.position.set(
         nearestRig.spec.centerX,
@@ -1069,8 +1071,10 @@ export function updateNeighborNightLights(
         nearestRig.spec.centerZ + porchOffsetZ
       );
       sharedLight.intensity = 2.95;
+      sharedLight.visible = true;
     } else {
       sharedLight.intensity = 0;
+      sharedLight.visible = false;
     }
   }
 }

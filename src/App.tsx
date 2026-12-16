@@ -45,11 +45,11 @@ import {
   DrivingHudInfo,
   GameScene,
   JoystickInput,
-  MinimapSnapshot,
   RoomCommand,
   RoomDoorsState,
   VehicleCommand,
   computeWeatherFromState,
+  createMinimapChannel,
 } from './components/GameScene';
 import { MiniGamesModal } from './components/MiniGamesModal';
 import { Minimap } from './components/Minimap';
@@ -72,8 +72,14 @@ import {
 import { sound } from './game/sound';
 import { FestivalResultPayload, getFestivalSchedule } from './game/festival';
 import {
+  COMPOST_COST,
+  advanceGardenGrowth,
   createInitialGardenState,
+  fertilizeSinglePlot,
+  formatRemainingGrowthTime,
   getGardenCrop,
+  getGardenVisualStage,
+  getPlotHarvestYield,
   isPlotMature,
   waterAllPlots,
   waterSinglePlot,
@@ -82,6 +88,7 @@ import {
   AlbumPhoto,
   PendingPhotoDraft,
   PhotoCategory,
+  PhotoFilterTone,
   getWorldLocationLabel,
   loadCapturedMemories,
   saveCapturedMemories,
@@ -205,15 +212,19 @@ export default function App() {
     bedroom: false,
     garden: false,
   });
-  const [minimapSnap, setMinimapSnap] = useState<MinimapSnapshot>({
-    purnimaX: 0,
-    purnimaZ: 1.4,
-    purnimaYaw: Math.PI,
-    umeshX: 2.2,
-    umeshZ: 0.7,
-    umeshVisible: true,
-    currentRoom: 'living',
-  });
+  const minimapChannel = useMemo(
+    () =>
+      createMinimapChannel({
+        purnimaX: 0,
+        purnimaZ: 1.4,
+        purnimaYaw: Math.PI,
+        umeshX: 2.2,
+        umeshZ: 0.7,
+        umeshVisible: true,
+        currentRoom: 'living',
+      }),
+    []
+  );
 
   const isOnline = useOnlineStatus();
   const [wantsFullscreen, setWantsFullscreen] = useState<boolean>(() => {
@@ -533,17 +544,25 @@ export default function App() {
   );
 
   const handleSaveDraftPhoto = useCallback(
-    (draft: PendingPhotoDraft, title: string, caption: string, category: PhotoCategory) => {
+    (
+      draft: PendingPhotoDraft,
+      title: string,
+      caption: string,
+      category: PhotoCategory,
+      filterTone: PhotoFilterTone = 'natural',
+      locationLabel?: string
+    ) => {
       const nextPhoto: AlbumPhoto = {
         id: `mem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         category,
         title,
         caption,
         src: draft.dataUrl,
-        locationLabel: draft.locationLabel,
+        locationLabel: locationLabel?.trim() || draft.locationLabel,
         dateLabel: draft.dateLabel,
         takenAt: Date.now(),
         isCustom: true,
+        filterTone,
       };
       setCapturedPhotos((prev) => saveCapturedMemories([nextPhoto, ...prev]));
       setPendingPhotoDraft(null);
@@ -711,13 +730,87 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeMiniGame]);
 
-  // Auto-save whenever state changes
+  // Smart auto-save: save immediately on milestones/actions, throttle 1Hz clock-tick writes to once per 12s
+  const latestGameStateRef = useRef(gameState);
+  latestGameStateRef.current = gameState;
+  const hasSaveRef = useRef(hasSave);
+  hasSaveRef.current = hasSave;
+  const lastSaveAtRef = useRef<number>(0);
+  const lastImportantSaveSigRef = useRef<string>('');
+  const pendingSaveTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
-    if (gameState.started) {
-      saveGameState(gameState);
-      setHasSave(true);
+    if (!gameState.started) return;
+    const importantSig = [
+      gameState.level,
+      gameState.day,
+      gameState.money,
+      gameState.xp,
+      gameState.happiness,
+      gameState.ownedItems.length,
+      gameState.completedTasksToday.length,
+      gameState.equippedOutfit,
+      gameState.equippedShoes,
+      gameState.equippedSunglasses,
+      gameState.weatherMode,
+      gameState.dirtSpotsRemaining,
+      gameState.dirtyDishesCount,
+      gameState.umesh.officeLevel,
+      gameState.umesh.gaveMoneyToday ? 1 : 0,
+      gameState.umesh.packedTiffin ? 1 : 0,
+      gameState.garden?.plots?.map((p) => `${p.cropId ?? ''}:${getGardenVisualStage(p)}:${p.lastWateredDay >= gameState.day ? 1 : 0}:${p.fertilized ? 1 : 0}`).join(',') ?? '',
+      gameState.festival?.eventsPlayed ?? 0,
+      gameState.festival?.lastPlayedDay ?? 0,
+      gameState.settings.daySpeed,
+      gameState.settings.displayQuality,
+      gameState.settings.soundEnabled ? 1 : 0,
+      gameState.settings.musicEnabled ? 1 : 0,
+    ].join('|');
+
+    const nowMs = Date.now();
+    const isImportantChange = importantSig !== lastImportantSaveSigRef.current;
+    const flushSave = () => {
+      if (pendingSaveTimerRef.current !== null) {
+        window.clearTimeout(pendingSaveTimerRef.current);
+        pendingSaveTimerRef.current = null;
+      }
+      saveGameState(latestGameStateRef.current);
+      lastSaveAtRef.current = Date.now();
+      if (!hasSaveRef.current) {
+        hasSaveRef.current = true;
+        setHasSave(true);
+      }
+    };
+
+    if (isImportantChange || nowMs - lastSaveAtRef.current >= 12000) {
+      lastImportantSaveSigRef.current = importantSig;
+      flushSave();
+    } else if (pendingSaveTimerRef.current === null) {
+      const waitMs = Math.max(500, 12000 - (nowMs - lastSaveAtRef.current));
+      pendingSaveTimerRef.current = window.setTimeout(flushSave, waitMs);
     }
   }, [gameState]);
+
+  useEffect(() => {
+    const flushOnLeave = () => {
+      if (latestGameStateRef.current.started) {
+        saveGameState(latestGameStateRef.current);
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushOnLeave();
+    };
+    window.addEventListener('beforeunload', flushOnLeave);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      if (pendingSaveTimerRef.current !== null) {
+        window.clearTimeout(pendingSaveTimerRef.current);
+        pendingSaveTimerRef.current = null;
+      }
+      window.removeEventListener('beforeunload', flushOnLeave);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
 
   // Day/Night Clock & Umesh Automatic Office Salary Loop
   useEffect(() => {
@@ -865,8 +958,17 @@ export default function App() {
           };
         }
 
+        const tickWeather = computeWeatherFromState(prev.timeMinutes, prev.weatherMode, prev.day);
+        const curGarden = prev.garden ?? createInitialGardenState();
+        let nextGarden = curGarden;
+
         // Wrap midnight -> next morning 6:00 AM if player stays up past midnight
         if (nextMins >= 1440) {
+          const overnightDays = Math.max(
+            (1440 - Math.min(1440, prev.timeMinutes) + 360) / 1440,
+            0.55
+          );
+          nextGarden = advanceGardenGrowth(curGarden, overnightDays, prev.day, tickWeather).garden;
           nextMins = 360;
           nextDay += 1;
           completedToday = [];
@@ -881,6 +983,8 @@ export default function App() {
           umesh.packedTiffin = false;
           umesh.location = 'home';
           umesh.currentActivity = 'Waking up in bedroom';
+        } else {
+          nextGarden = advanceGardenGrowth(curGarden, step / 1440, prev.day, tickWeather).garden;
         }
 
         return {
@@ -895,6 +999,7 @@ export default function App() {
           umesh,
           finances,
           pets,
+          garden: nextGarden,
         };
       });
     }, 1000);
@@ -1371,22 +1476,34 @@ export default function App() {
         const nextTutorial =
           prev.tutorialStep === 1 ? 2 : prev.tutorialStep;
 
+        const curGarden = prev.garden ?? createInitialGardenState();
+        const taskWeather = computeWeatherFromState(prev.timeMinutes, prev.weatherMode, prev.day);
+        let nextGarden = curGarden;
+        let newlyRipeGarden: string[] = [];
+        if (id === 'water_garden') {
+          nextGarden = waterAllPlots(curGarden, prev.day).garden;
+        } else if (id === 'sleep') {
+          const overnightDays = Math.max(
+            (1440 - Math.min(1440, prev.timeMinutes) + 360) / 1440,
+            0.55
+          );
+          const growthRes = advanceGardenGrowth(curGarden, overnightDays, prev.day, taskWeather);
+          nextGarden = growthRes.garden;
+          newlyRipeGarden = growthRes.newlyMatureNames;
+        }
+
         sound.playCoin();
         const nextDayIsFestival = id === 'sleep' && getFestivalSchedule(nextDay).isGrandFestivalDay;
+        const gardenWakeNote = newlyRipeGarden.length > 0 ? ' · Garden harvest ready!' : '';
         showToast(
           id === 'sleep'
             ? nextDayIsFestival
-              ? `Happy Day ${nextDay}! Weekly Grand Festival Day is live (2x Rewards)!`
+              ? `Happy Day ${nextDay}! Weekly Grand Festival Day is live (2x Rewards)!${gardenWakeNote}`
               : sleepSalaryBonus > 0
-                ? `Good morning Day ${nextDay}! +$${coins} sleep & +$${sleepSalaryBonus} Umesh salary`
-                : `Good morning Day ${nextDay}! Fresh sunrise at 6:00 AM (+$${coins})`
+                ? `Good morning Day ${nextDay}! +$${coins} sleep & +$${sleepSalaryBonus} Umesh salary${gardenWakeNote}`
+                : `Good morning Day ${nextDay}! Fresh sunrise at 6:00 AM (+$${coins})${gardenWakeNote}`
             : `${taskDef.title} complete! +$${coins} · +${xpGain} XP`
         );
-
-        const nextGarden =
-          id === 'water_garden'
-            ? waterAllPlots(prev.garden ?? createInitialGardenState(), prev.day).garden
-            : prev.garden;
 
         return {
           ...prev,
@@ -1435,7 +1552,7 @@ export default function App() {
         return;
       }
       sound.playTap();
-      showToast(`Planted ${crop.name} in Bed #${plotIndex + 1}! Water daily to grow.`);
+      showToast(`Sowed ${crop.name} seeds in Bed #${plotIndex + 1}! Water today so seeds germinate & sprout.`);
       setGameState((prev) => {
         if (prev.money < crop.seedCost) return prev;
         const garden = prev.garden ?? createInitialGardenState();
@@ -1447,6 +1564,7 @@ export default function App() {
                 plantedDay: prev.day,
                 growthDays: 0,
                 lastWateredDay: 0,
+                fertilized: false,
               }
             : p
         );
@@ -1508,11 +1626,9 @@ export default function App() {
           choreBonusMsg = ` · Water Garden Task Done (+$${waterTask.rewardCoins})!`;
         }
 
-        const matureNow = isPlotMature(res.plot);
+        const remainStr = formatRemainingGrowthTime(res.plot);
         showToast(
-          matureNow
-            ? `${crop?.name ?? 'Crop'} is ripe and ready to harvest!${choreBonusMsg}`
-            : `Watered ${crop?.name ?? 'bed'} (${res.plot.growthDays}/${crop?.growDays ?? 1}d)${choreBonusMsg}`
+          `Watered ${crop?.name ?? 'bed'}! Soil moist — ${remainStr}${choreBonusMsg}`
         );
 
         return {
@@ -1570,7 +1686,7 @@ export default function App() {
         choreBonusMsg = ` + Daily Task (+$${waterTask.rewardCoins})`;
       }
 
-      showToast(`Watered ${wateredCount} garden ${wateredCount === 1 ? 'bed' : 'beds'}!${choreBonusMsg}`);
+      showToast(`Watered ${wateredCount} garden ${wateredCount === 1 ? 'bed' : 'beds'} — growing steadily today!${choreBonusMsg}`);
       return {
         ...prev,
         money: nextMoney,
@@ -1589,6 +1705,50 @@ export default function App() {
     });
   }, [visibleTasks, showToast]);
 
+  const handleFertilizeGardenPlot = useCallback(
+    (plotIndex: number) => {
+      const cur = gameStateRef.current;
+      const curGarden = cur.garden ?? createInitialGardenState();
+      const targetPlot = curGarden.plots[plotIndex];
+      if (!targetPlot || !targetPlot.cropId || targetPlot.fertilized) return;
+      if (cur.money < COMPOST_COST) {
+        showToast(`Need $${COMPOST_COST} for Organic Compost.`);
+        return;
+      }
+
+      sound.playSuccess();
+      setGameState((prev) => {
+        if (prev.money < COMPOST_COST) return prev;
+        const garden = prev.garden ?? createInitialGardenState();
+        const target = garden.plots[plotIndex];
+        if (!target) return prev;
+        const res = fertilizeSinglePlot(target);
+        if (!res.didFertilize) return prev;
+        const crop = getGardenCrop(res.plot.cropId);
+        const nextPlots = garden.plots.map((p) =>
+          p.plotIndex === plotIndex ? res.plot : p
+        );
+        const nextMoney = prev.money - COMPOST_COST;
+        const remainStr = formatRemainingGrowthTime(res.plot);
+        showToast(
+          `Added Organic Compost to ${crop?.name ?? 'bed'}! +40% faster growth & bonus yield (${remainStr}).`
+        );
+        return {
+          ...prev,
+          money: nextMoney,
+          xp: prev.xp + 6,
+          garden: { ...garden, plots: nextPlots },
+          finances: {
+            ...prev.finances,
+            groceryExpenses: prev.finances.groceryExpenses + COMPOST_COST,
+            savings: nextMoney,
+          },
+        };
+      });
+    },
+    [showToast]
+  );
+
   const handleHarvestGardenPlots = useCallback(
     (plotIndices: number[]) => {
       setGameState((prev) => {
@@ -1605,19 +1765,21 @@ export default function App() {
           if (!plotIndices.includes(plot.plotIndex)) return plot;
           const crop = getGardenCrop(plot.cropId);
           if (!crop || !isPlotMature(plot)) return plot;
+          const yieldInfo = getPlotHarvestYield(plot);
           harvestedCount += 1;
-          if (crop.yieldGroceryId === 'vegetables') veggiesGain += crop.yieldGroceryAmount;
-          if (crop.yieldGroceryId === 'fruits') fruitsGain += crop.yieldGroceryAmount;
+          if (crop.yieldGroceryId === 'vegetables') veggiesGain += yieldInfo.groceryAmount;
+          if (crop.yieldGroceryId === 'fruits') fruitsGain += yieldInfo.groceryAmount;
           if (crop.kind === 'flower') flowersCount += 1;
-          coinsGain += crop.harvestCoins;
-          xpGain += crop.harvestXp;
-          happyGain += crop.harvestHappiness;
+          coinsGain += yieldInfo.coins;
+          xpGain += yieldInfo.xp;
+          happyGain += yieldInfo.happiness;
           return {
             plotIndex: plot.plotIndex,
             cropId: null,
             plantedDay: 0,
             growthDays: 0,
             lastWateredDay: 0,
+            fertilized: false,
           };
         });
 
@@ -1680,7 +1842,14 @@ export default function App() {
           ...garden,
           plots: garden.plots.map((p) =>
             p.plotIndex === plotIndex
-              ? { plotIndex, cropId: null, plantedDay: 0, growthDays: 0, lastWateredDay: 0 }
+              ? {
+                  plotIndex,
+                  cropId: null,
+                  plantedDay: 0,
+                  growthDays: 0,
+                  lastWateredDay: 0,
+                  fertilized: false,
+                }
               : p
           ),
         },
@@ -1937,7 +2106,7 @@ export default function App() {
     if (!gameState.started || currentWeather !== 'rainy') return;
     const garden = gameState.garden ?? createInitialGardenState();
     const needsRainHydration = garden.plots.some(
-      (p) => p.cropId !== null && p.lastWateredDay < gameState.day
+      (p) => p.cropId !== null && !isPlotMature(p) && p.lastWateredDay < gameState.day
     );
     if (!needsRainHydration) return;
     setGameState((prev) => {
@@ -2146,7 +2315,7 @@ export default function App() {
           onNearStationChange={setNearStation}
           onRoomChange={handleRoomChange}
           onInteractKey={handleInteractPress}
-          onMinimapUpdate={setMinimapSnap}
+          minimapChannel={minimapChannel}
           onDrivingChange={setDrivingInfo}
           onWorldToast={showToast}
           onUmeshDeliverSalary={handleUmeshDeliverSalary}
@@ -2261,6 +2430,12 @@ export default function App() {
                 onClick={() => {
                   const nextMusic = !(gameState.settings.musicEnabled ?? true);
                   sound.unlockAudio(true);
+                  sound.syncMusicSettings(
+                    gameState.settings.soundEnabled,
+                    nextMusic,
+                    gameState.settings.soundVolume ?? 0.9,
+                    gameState.settings.musicVolume ?? 0.8
+                  );
                   sound.playTap();
                   setGameState((p) => ({
                     ...p,
@@ -2443,7 +2618,7 @@ export default function App() {
             {(gameState.settings.showMinimap ?? true) && (
               <Minimap
                 level={gameState.level}
-                snapshot={minimapSnap}
+                channel={minimapChannel}
                 onToggleExpanded={() => {
                   sound.playTap();
                   setLargeMapOpen(true);
@@ -3421,6 +3596,7 @@ export default function App() {
           onPlantCrop={handlePlantGardenCrop}
           onWaterPlot={handleWaterGardenPlot}
           onWaterAll={handleWaterAllGardenPlots}
+          onFertilizePlot={handleFertilizeGardenPlot}
           onHarvestPlot={(plotIdx) => handleHarvestGardenPlots([plotIdx])}
           onHarvestAll={() =>
             handleHarvestGardenPlots(
@@ -3576,7 +3752,7 @@ export default function App() {
       {largeMapOpen && (
         <Minimap
           level={gameState.level}
-          snapshot={minimapSnap}
+          channel={minimapChannel}
           expanded={true}
           onToggleExpanded={() => {
             sound.playTap();

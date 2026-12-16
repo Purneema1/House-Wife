@@ -3,15 +3,18 @@ import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import express from 'express';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI } from '@google/genai';
 
 const ALLOWED_VOICES = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
 
-function createClients() {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return null;
-  }
+function resolveApiKey(): string {
+  const raw = process.env.GEMINI_API_KEY || process.env.API_KEY || '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === 'MY_GEMINI_API_KEY') return '';
+  return trimmed;
+}
+
+function createClients(apiKey: string) {
   const ai = new GoogleGenAI({
     apiKey,
     httpOptions: {
@@ -20,7 +23,8 @@ function createClients() {
       },
     },
   });
-  const ttsAi = new GoogleGenAI({
+  // Audio transcription (gemini-3.5-transcribe) and TTS (gemini-3.8-flash-*-tts) require v1beta.
+  const audioAi = new GoogleGenAI({
     apiKey,
     apiVersion: 'v1beta',
     httpOptions: {
@@ -29,13 +33,15 @@ function createClients() {
       },
     },
   });
-  return { ai, ttsAi };
+  return { apiKey, ai, audioAi };
 }
 
 let cachedClients: ReturnType<typeof createClients> | null = null;
 function getClients() {
-  if (!cachedClients) {
-    cachedClients = createClients();
+  const apiKey = resolveApiKey();
+  if (!apiKey) return null;
+  if (!cachedClients || cachedClients.apiKey !== apiKey) {
+    cachedClients = createClients(apiKey);
   }
   return cachedClients;
 }
@@ -55,7 +61,8 @@ function isTransientError(err: unknown): boolean {
     msg.includes('overloaded') ||
     msg.includes('timed out') ||
     msg.includes('ECONNRESET') ||
-    msg.includes('ETIMEDOUT')
+    msg.includes('ETIMEDOUT') ||
+    msg.includes('fetch failed')
   );
 }
 
@@ -79,30 +86,29 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 
 async function generateDialogueText(
   ai: GoogleGenAI,
-  contents: string,
+  input: string,
   systemInstruction: string
 ): Promise<string> {
-  const attempts: Array<{ model: string; thinking: boolean; timeoutMs: number }> = [
-    { model: 'gemini-4-hydrogen', thinking: true, timeoutMs: 11000 },
-    { model: 'gemini-3.5-flash-lite', thinking: false, timeoutMs: 10000 },
-    { model: 'gemini-4-hydrogen', thinking: true, timeoutMs: 12000 },
+  const attempts: Array<{ model: string; thinkingLow: boolean; timeoutMs: number }> = [
+    { model: 'gemini-4-hydrogen', thinkingLow: true, timeoutMs: 9500 },
+    { model: 'gemini-3.5-flash-lite', thinkingLow: false, timeoutMs: 8000 },
   ];
   let lastErr: unknown;
   for (let i = 0; i < attempts.length; i++) {
     const attempt = attempts[i];
     try {
-      const resp = await withTimeout(
-        ai.models.generateContent({
+      const interaction = await withTimeout(
+        ai.interactions.create({
           model: attempt.model,
-          contents,
-          config: attempt.thinking
-            ? { systemInstruction, thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-            : { systemInstruction },
+          input,
+          system_instruction: systemInstruction,
+          ...(attempt.thinkingLow ? { generation_config: { thinking_level: 'low' } } : {}),
+          store: false,
         }),
         attempt.timeoutMs,
         `Dialogue (${attempt.model})`
       );
-      const text = (resp.text ?? '')
+      const text = (interaction.output_text ?? '')
         .replace(/[*_#`~]/g, '')
         .replace(/\([^)]*\)/g, '')
         .replace(/\s+/g, ' ')
@@ -111,15 +117,12 @@ async function generateDialogueText(
       lastErr = new Error('AI returned an empty reply.');
     } catch (err) {
       lastErr = err;
-      if (!isTransientError(err) && i === 0) {
-        // Non-transient API key / invalid request error: fail fast
-        const m = err instanceof Error ? err.message : '';
-        if (m.includes('API_KEY_INVALID') || m.includes('PERMISSION_DENIED') || m.includes('400')) {
-          throw err;
-        }
+      const m = err instanceof Error ? err.message : '';
+      if (m.includes('API_KEY_INVALID') || m.includes('PERMISSION_DENIED')) {
+        throw err;
       }
       if (i < attempts.length - 1) {
-        await new Promise((r) => setTimeout(r, 200));
+        await new Promise((r) => setTimeout(r, 150));
       }
     }
   }
@@ -164,8 +167,8 @@ function ensureRiffWavBase64(base64Audio: string, mimeType = ''): string {
   header.writeUInt32LE(36 + raw.length, 4);
   header.write('WAVE', 8);
   header.write('fmt ', 12);
-  header.writeUInt32LE(16, 16); // PCM subchunk size
-  header.writeUInt16LE(1, 20); // Linear PCM format
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
   header.writeUInt16LE(numChannels, 22);
   header.writeUInt32LE(sampleRate, 24);
   header.writeUInt32LE(byteRate, 28);
@@ -177,56 +180,93 @@ function ensureRiffWavBase64(base64Audio: string, mimeType = ''): string {
 }
 
 async function synthesizeSpeechWav(
-  ttsAi: GoogleGenAI,
+  audioAi: GoogleGenAI,
   text: string,
   voiceName: string,
-  voiceStyle: string
+  voiceStyle: string,
+  preferEnglish = false
 ): Promise<string> {
   const cleanText = sanitizeForTts(text) || text.trim();
   if (!cleanText) {
     throw new Error('Empty text for speech synthesis.');
   }
-  const attempts: Array<{ model: string; withStyle: boolean; timeoutMs: number }> = [
-    { model: 'gemini-3.8-flash-lite-tts', withStyle: true, timeoutMs: 16000 },
-    { model: 'gemini-3.8-flash-tts', withStyle: true, timeoutMs: 18000 },
-    { model: 'gemini-3.8-flash-lite-tts', withStyle: false, timeoutMs: 15000 },
+  const attempts: Array<{
+    model: string;
+    withStyle: boolean;
+    withLanguage: boolean;
+    timeoutMs: number;
+  }> = [
+    {
+      model: 'gemini-3.8-flash-lite-tts',
+      withStyle: true,
+      withLanguage: preferEnglish,
+      timeoutMs: 11000,
+    },
+    {
+      model: 'gemini-3.8-flash-tts',
+      withStyle: true,
+      withLanguage: false,
+      timeoutMs: 11000,
+    },
+    {
+      model: 'gemini-3.8-flash-lite-tts',
+      withStyle: false,
+      withLanguage: false,
+      timeoutMs: 9000,
+    },
   ];
   let lastErr: unknown;
-  for (const attempt of attempts) {
+  for (let i = 0; i < attempts.length; i++) {
+    const attempt = attempts[i];
     try {
-      const part = attempt.withStyle
-        ? {
-            text: cleanText,
-            speechMetadata: { style: `${voiceStyle}; clear crisp diction at natural speaking speed` },
-          }
-        : { text: cleanText };
-      const ttsResp = await withTimeout(
-        ttsAi.models.generateContent({
-          model: attempt.model,
-          contents: [{ role: 'user', parts: [part] }],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+      const stylePrompt = `${voiceStyle}; clear crisp diction at natural conversational speed`;
+      const inputBlock = attempt.withStyle
+        ? [
+            {
+              type: 'text' as const,
+              text: cleanText,
+              annotations: [
+                {
+                  type: 'speech_metadata' as const,
+                  style: stylePrompt,
+                },
+              ],
             },
+          ]
+        : cleanText;
+
+      const interaction = await withTimeout(
+        audioAi.interactions.create({
+          model: attempt.model,
+          input: inputBlock,
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [
+              attempt.withLanguage
+                ? { language: 'en-US', voice: voiceName }
+                : { voice: voiceName },
+            ],
           },
+          store: false,
         }),
         attempt.timeoutMs,
         `TTS (${attempt.model})`
       );
-      const parts = ttsResp.candidates?.[0]?.content?.parts ?? [];
-      const audioPart = parts.find((p) => Boolean(p.inlineData?.data));
-      const rawBase64 = audioPart?.inlineData?.data ?? '';
-      if (rawBase64) {
-        const wavBase64 = ensureRiffWavBase64(rawBase64, audioPart?.inlineData?.mimeType ?? '');
+
+      const audio = interaction.output_audio;
+      if (audio?.data) {
+        const wavBase64 = ensureRiffWavBase64(audio.data, audio.mime_type ?? 'audio/wav');
         if (wavBase64) return wavBase64;
       }
       lastErr = new Error('Speech audio was empty from Gemini TTS.');
     } catch (err) {
       lastErr = err;
-      if (!isTransientError(err)) {
-        const m = err instanceof Error ? err.message : '';
-        if (m.includes('API_KEY_INVALID') || m.includes('PERMISSION_DENIED')) break;
+      const m = err instanceof Error ? err.message : '';
+      if (m.includes('API_KEY_INVALID') || m.includes('PERMISSION_DENIED')) {
+        break;
+      }
+      if (!isTransientError(err) && i === attempts.length - 1) {
+        break;
       }
     }
   }
@@ -240,10 +280,15 @@ interface ChatTurn {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', true);
   app.use(express.json({ limit: '12mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, hasApiKey: Boolean(getClients()) });
+    res.json({
+      ok: true,
+      hasApiKey: Boolean(getClients()),
+      mode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
+    });
   });
 
   app.post('/api/chat-voice', async (req, res) => {
@@ -302,7 +347,7 @@ async function startServer() {
 
     const hasDevanagari = /[\u0900-\u097F]/.test(userMsg);
     const hasRomanNepaliHint =
-      /\b(kasto|chha|cha|khana|khayo|ramro|sanchai|ke|garne|ghar|paisa|mero|timro|tapai|tapai|hunchha|hosh|aaunu|jaanu|kaha|kata|kati|ho|haina|hajur|namaste|didi|bhai|buhari|sathi|khel|gadhi|bato)\b/i.test(
+      /\b(kasto|chha|cha|khana|khayo|ramro|sanchai|ke|garne|ghar|paisa|mero|timro|tapai|hunchha|hosh|aaunu|jaanu|kaha|kata|kati|ho|haina|hajur|namaste|didi|bhai|buhari|sathi|khel|gadhi|bato)\b/i.test(
         userMsg
       );
     const preferNepali = hasDevanagari || hasRomanNepaliHint || langHint === 'ne-NP';
@@ -323,13 +368,15 @@ async function startServer() {
 
       try {
         audioBase64 = await synthesizeSpeechWav(
-          clients.ttsAi,
+          clients.audioAi,
           replyText,
           requestedVoice,
-          voiceStyle
+          voiceStyle,
+          !preferNepali
         );
       } catch (err) {
         ttsError = err instanceof Error ? err.message : 'Speech synthesis failed';
+        console.warn('[chat-voice] TTS fallback:', ttsError);
       }
 
       res.json({
@@ -340,6 +387,7 @@ async function startServer() {
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to generate AI conversation reply';
+      console.error('[chat-voice] Dialogue error:', msg);
       res.status(500).json({ error: msg });
     }
   });
@@ -367,12 +415,20 @@ async function startServer() {
       typeof body.voiceStyle === 'string'
         ? body.voiceStyle.trim().slice(0, 120)
         : 'Warm natural conversational voice';
+    const hasDevanagari = /[\u0900-\u097F]/.test(text);
 
     try {
-      const audioBase64 = await synthesizeSpeechWav(clients.ttsAi, text, voiceName, style);
+      const audioBase64 = await synthesizeSpeechWav(
+        clients.audioAi,
+        text,
+        voiceName,
+        style,
+        !hasDevanagari
+      );
       res.json({ audioBase64, mimeType: 'audio/wav' });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Voice generation failed';
+      console.error('[tts] Error:', msg);
       res.status(500).json({ error: msg });
     }
   });
@@ -415,34 +471,33 @@ async function startServer() {
       let lastErr: unknown;
       for (let i = 0; i < 2; i++) {
         try {
-          const resp = await withTimeout(
-            clients.ai.models.generateContent({
+          const interaction = await withTimeout(
+            clients.audioAi.interactions.create({
               model: 'gemini-3.5-transcribe',
-              contents: {
-                parts: [
-                  {
-                    inlineData: {
-                      mimeType,
-                      data: audioBase64,
-                    },
-                  },
-                  {
-                    text: `Transcribe the spoken words accurately${
-                      hint ? ` (likely ${hint})` : ''
-                    } in Nepali (Devanagari or Romanized Nepali) or English. Return only the spoken text.`,
-                  },
-                ],
-              },
+              input: [
+                {
+                  type: 'audio',
+                  data: audioBase64,
+                  mime_type: mimeType,
+                },
+                {
+                  type: 'text',
+                  text: `Transcribe the spoken words accurately${
+                    hint ? ` (likely ${hint})` : ''
+                  } in Nepali (Devanagari or Romanized Nepali) or English. Return only the spoken text.`,
+                },
+              ],
+              store: false,
             }),
-            14000,
+            12000,
             'Voice transcription'
           );
-          transcript = (resp.text ?? '').trim();
+          transcript = (interaction.output_text ?? '').trim();
           if (transcript) break;
         } catch (err) {
           lastErr = err;
           if (!isTransientError(err) || i === 1) throw err;
-          await new Promise((r) => setTimeout(r, 250));
+          await new Promise((r) => setTimeout(r, 200));
         }
       }
       if (!transcript && lastErr) throw lastErr;
@@ -453,6 +508,7 @@ async function startServer() {
       res.json({ transcript });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Audio transcription failed';
+      console.error('[transcribe-voice] Error:', msg);
       res.status(500).json({ error: msg });
     }
   });
@@ -474,9 +530,9 @@ async function startServer() {
       }
       const status =
         typeof (err as { status?: unknown })?.status === 'number'
-          ? ((err as { status: number }).status)
+          ? (err as { status: number }).status
           : typeof (err as { statusCode?: unknown })?.statusCode === 'number'
-            ? ((err as { statusCode: number }).statusCode)
+            ? (err as { statusCode: number }).statusCode
             : 500;
       const msg =
         err instanceof Error && err.message
@@ -505,7 +561,10 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
+    const distFromCwd = path.resolve(process.cwd(), 'dist');
+    const distDir = fs.existsSync(distFromCwd)
+      ? distFromCwd
+      : path.resolve(import.meta.dirname || process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       const indexFile = path.join(distDir, 'index.html');

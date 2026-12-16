@@ -4587,7 +4587,6 @@ export function buildHouseWorld(
       const pz = -len / 2 + i * step;
       const picket = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.96, 0.11), fenceCreamMat);
       picket.position.set(0, 0.66, pz);
-      picket.castShadow = true;
       seg.add(picket);
       const cap = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.1, 4), fenceCreamMat);
       cap.position.set(0, 1.19, pz);
@@ -4720,7 +4719,6 @@ export function buildHouseWorld(
     [0.18, 0.65, 1.18].forEach((ry) => {
       const hBar = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.06, 0.075), wroughtIronMat);
       hBar.position.set(dir * (leafW / 2), ry, 0);
-      hBar.castShadow = true;
       pivot.add(hBar);
     });
     const endPost = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.2, 0.08), wroughtIronMat);
@@ -4730,7 +4728,6 @@ export function buildHouseWorld(
     for (let s = 1; s <= 9; s++) {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(0.045, 1.12, 0.045), gateTimberMat);
       bar.position.set(dir * (s * (leafW / 10)), 0.66, 0);
-      bar.castShadow = true;
       pivot.add(bar);
     }
     root.add(pivot);
