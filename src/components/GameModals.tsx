@@ -7,6 +7,7 @@ import {
   Footprints,
   Gamepad2,
   Glasses,
+  Globe,
   Home,
   Images,
   Lock,
@@ -567,6 +568,17 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
               >
                 <Award className="w-4 h-4 text-violet-600" />
                 <span>Missions &amp; Badges</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  onOpenModal('online');
+                }}
+                className="py-3 px-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-950 font-semibold text-sm flex items-center gap-2.5 min-h-[48px]"
+              >
+                <Globe className="w-4 h-4 text-emerald-600" />
+                <span>Online Valley &amp; Cloud</span>
               </button>
 
               <button
@@ -2437,6 +2449,27 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                   Install House Wife as an offline-ready standalone app on your home screen.
                 </p>
                 <PWAInstallButton />
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
+                <div className="font-bold text-sm text-slate-900">Privacy &amp; Play Store Info</div>
+                <p className="text-xs text-slate-600">
+                  View Privacy Policy or manage/delete your cloud account data anytime.
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <a
+                    href="/privacy"
+                    className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-sky-700"
+                  >
+                    Privacy Policy
+                  </a>
+                  <a
+                    href="/delete-account"
+                    className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-rose-700"
+                  >
+                    Delete Cloud Account
+                  </a>
+                </div>
               </div>
 
               <div className="pt-2 border-t border-slate-200">

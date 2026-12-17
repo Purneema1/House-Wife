@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Download } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
@@ -7,9 +7,18 @@ interface PWAInstallButtonProps {
 }
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = false }) => {
-  const { isInstallable, isInstalled, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [installing, setInstalling] = useState(false);
+  const noteTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (noteTimerRef.current) {
+        window.clearTimeout(noteTimerRef.current);
+      }
+    };
+  }, []);
 
   if (isInstalled) {
     return (
@@ -22,6 +31,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
 
   const handleDirectInstall = async () => {
     if (installing) return;
+    if (noteTimerRef.current) {
+      window.clearTimeout(noteTimerRef.current);
+      noteTimerRef.current = null;
+    }
     if (isInstallable) {
       setInstalling(true);
       setStatusNote(null);
@@ -30,6 +43,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
       if (!accepted) {
         setStatusNote('Install dismissed — tap again anytime.');
       }
+    } else if (isIOS) {
+      setStatusNote('Safari ma Share icon tap garera "Add to Home Screen" chhannuhosh.');
+      noteTimerRef.current = window.setTimeout(() => setStatusNote(null), 5000);
     } else {
       const inIframe = typeof window !== 'undefined' && window.self !== window.top;
       setStatusNote(
@@ -37,7 +53,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
           ? 'Open directly in Chrome tab for 1-tap direct install.'
           : '1-tap install activates automatically once browser marks page ready.'
       );
-      window.setTimeout(() => setStatusNote(null), 3500);
+      noteTimerRef.current = window.setTimeout(() => setStatusNote(null), 3500);
     }
   };
 

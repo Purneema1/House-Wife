@@ -1,0 +1,262 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPlayerProfile(data) {
+      return data.keys().hasAll([
+        'uid',
+        'displayName',
+        'photoURL',
+        'isPublic',
+        'houseLevel',
+        'money',
+        'xp',
+        'followers',
+        'likes',
+        'day',
+        'equippedOutfit',
+        'onlineRoom',
+        'createdAt',
+        'updatedAt'
+      ]) && data.keys().hasOnly([
+        'uid',
+        'displayName',
+        'photoURL',
+        'isPublic',
+        'houseLevel',
+        'money',
+        'xp',
+        'followers',
+        'likes',
+        'day',
+        'equippedOutfit',
+        'onlineRoom',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+      && data.photoURL is string && data.photoURL.size() <= 300
+      && data.isPublic is bool
+      && data.houseLevel is int && data.houseLevel >= 1 && data.houseLevel <= 5
+      && data.money is int && data.money >= 0 && data.money <= 999999999
+      && data.xp is int && data.xp >= 0 && data.xp <= 999999999
+      && data.followers is int && data.followers >= 0 && data.followers <= 999999999
+      && data.likes is int && data.likes >= 0 && data.likes <= 999999999
+      && data.day is int && data.day >= 1 && data.day <= 99999
+      && data.equippedOutfit is string && data.equippedOutfit.size() >= 1 && data.equippedOutfit.size() <= 32
+      && data.onlineRoom is string && data.onlineRoom.size() >= 1 && data.onlineRoom.size() <= 32
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudSave(data, expectedOwnerUid) {
+      return data.keys().hasAll([
+        'ownerId',
+        'version',
+        'day',
+        'money',
+        'level',
+        'saveData',
+        'createdAt',
+        'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId',
+        'version',
+        'day',
+        'money',
+        'level',
+        'saveData',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.ownerId == expectedOwnerUid
+      && data.version is int && data.version >= 1 && data.version <= 100
+      && data.day is int && data.day >= 1 && data.day <= 99999
+      && data.money is int && data.money >= 0 && data.money <= 999999999
+      && data.level is int && data.level >= 1 && data.level <= 5
+      && data.saveData is map && data.saveData.size() >= 5 && data.saveData.size() <= 60
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidGiftMessage(data) {
+      return data.keys().hasAll([
+        'id',
+        'fromUid',
+        'fromName',
+        'toUid',
+        'kind',
+        'amount',
+        'message',
+        'claimed',
+        'createdAt',
+        'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id',
+        'fromUid',
+        'fromName',
+        'toUid',
+        'kind',
+        'amount',
+        'message',
+        'claimed',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidId(data.id)
+      && isValidId(data.fromUid)
+      && data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 40
+      && isValidId(data.toUid)
+      && data.fromUid != data.toUid
+      && data.kind is string && data.kind.size() >= 1 && data.kind.size() <= 16
+      && data.kind in ['marigold', 'sweets', 'coins', 'like']
+      && data.amount is int && data.amount >= 1 && data.amount <= 500
+      && data.message is string && data.message.size() <= 120
+      && data.claimed is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    match /playerProfiles/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (existing().isPublic == true || request.auth.uid == uid);
+      allow list: if isSignedIn() && existing().isPublic == true;
+
+      allow create: if isOwner(uid)
+        && isVerifiedUser()
+        && isValidId(uid)
+        && isValidPlayerProfile(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(uid)
+        && isVerifiedUser()
+        && isValidId(uid)
+        && isValidPlayerProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'photoURL',
+          'isPublic',
+          'houseLevel',
+          'money',
+          'xp',
+          'followers',
+          'likes',
+          'day',
+          'equippedOutfit',
+          'onlineRoom',
+          'updatedAt'
+        ]);
+
+      allow delete: if isOwner(uid) && isVerifiedUser() && isValidId(uid);
+
+      match /saves/{saveId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(saveId);
+
+        allow create: if isOwner(uid)
+          && isVerifiedUser()
+          && isValidId(uid)
+          && saveId == 'cloud'
+          && isValidCloudSave(incoming(), uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/playerProfiles/$(uid));
+
+        allow update: if isOwner(uid)
+          && isVerifiedUser()
+          && isValidId(uid)
+          && saveId == 'cloud'
+          && isValidCloudSave(incoming(), uid)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'version',
+            'day',
+            'money',
+            'level',
+            'saveData',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/playerProfiles/$(uid));
+
+        allow delete: if isOwner(uid) && isVerifiedUser() && isValidId(uid) && saveId == 'cloud';
+      }
+    }
+
+    match /giftInbox/{giftId} {
+      allow get: if isSignedIn()
+        && isValidId(giftId)
+        && (existing().toUid == request.auth.uid || existing().fromUid == request.auth.uid);
+
+      allow list: if isSignedIn() && existing().toUid == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isVerifiedUser()
+        && isValidId(giftId)
+        && isValidGiftMessage(incoming())
+        && incoming().id == giftId
+        && incoming().fromUid == request.auth.uid
+        && incoming().claimed == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/playerProfiles/$(incoming().toUid));
+
+      allow update: if isSignedIn()
+        && isVerifiedUser()
+        && isValidId(giftId)
+        && isValidGiftMessage(incoming())
+        && existing().toUid == request.auth.uid
+        && existing().claimed == false
+        && incoming().claimed == true
+        && incoming().id == existing().id
+        && incoming().fromUid == existing().fromUid
+        && incoming().fromName == existing().fromName
+        && incoming().toUid == existing().toUid
+        && incoming().kind == existing().kind
+        && incoming().amount == existing().amount
+        && incoming().message == existing().message
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'updatedAt']);
+
+      allow delete: if isSignedIn()
+        && isValidId(giftId)
+        && existing().toUid == request.auth.uid;
+    }
+  }
+}

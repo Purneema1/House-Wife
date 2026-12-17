@@ -4,6 +4,7 @@ import http from 'http';
 import path from 'path';
 import express from 'express';
 import { GoogleGenAI } from '@google/genai';
+import { WebSocket, WebSocketServer } from 'ws';
 
 const ALLOWED_VOICES = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
 
@@ -291,6 +292,157 @@ async function startServer() {
     });
   });
 
+  app.get('/api/online-stats', (_req, res) => {
+    res.json(getOnlineStatsSnapshot());
+  });
+
+  app.get('/manifest.webmanifest', (_req, res) => {
+    const builtManifest = path.resolve(process.cwd(), 'dist', 'manifest.webmanifest');
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    if (fs.existsSync(builtManifest)) {
+      res.sendFile(builtManifest);
+      return;
+    }
+    res.json({
+      id: '/',
+      name: 'Purnima & Umesh – Dream Life Simulator',
+      short_name: 'DreamLife',
+      description:
+        'A colorful 3D cartoon life simulation game where Purnima and Umesh grow from a modest cottage to a millionaire dream mansion.',
+      theme_color: '#0f172a',
+      background_color: '#0f172a',
+      display: 'fullscreen',
+      display_override: ['fullscreen', 'standalone'],
+      orientation: 'any',
+      start_url: '/',
+      scope: '/',
+      categories: ['games', 'simulation'],
+      prefer_related_applications: false,
+      icons: [
+        {
+          src: '/pwa-192x192.png',
+          sizes: '192x192',
+          type: 'image/png',
+          purpose: 'any',
+        },
+        {
+          src: '/pwa-512x512.png',
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'any',
+        },
+        {
+          src: '/pwa-maskable-512x512.png',
+          sizes: '512x512',
+          type: 'image/png',
+          purpose: 'maskable',
+        },
+      ],
+    });
+  });
+
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    const pkg = (process.env.TWA_PACKAGE_NAME || 'com.dreamlife.purnimaumesh').trim();
+    const fingerprints = (process.env.TWA_SHA256_FINGERPRINTS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => /^[0-9A-Fa-f:]{40,120}$/.test(s));
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: pkg,
+          sha256_cert_fingerprints: fingerprints,
+        },
+      },
+    ]);
+  });
+
+  const supportEmail = (process.env.SUPPORT_EMAIL || 'umeshprovidhy@gmail.com')
+    .replace(/[<>"'&]/g, '')
+    .trim();
+
+  const sendPrivacyPage = (_req: express.Request, res: express.Response) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy Policy – Purnima &amp; Umesh Dream Life Simulator</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background:#0f172a; color:#e2e8f0; margin:0; padding:24px; line-height:1.65; }
+    main { max-width:740px; margin:0 auto; background:#1e293b; border:1px solid #334155; border-radius:20px; padding:28px; }
+    h1 { color:#fbbf24; margin-top:0; font-size:1.6rem; }
+    h2 { color:#34d399; font-size:1.1rem; margin-top:22px; }
+    a { color:#38bdf8; }
+    .meta { color:#94a3b8; font-size:0.9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Privacy Policy</h1>
+    <p class="meta">App: Purnima &amp; Umesh – Dream Life Simulator · Effective: December 2026</p>
+    <p>This Privacy Policy explains how Purnima &amp; Umesh – Dream Life Simulator handles information when you play on the web, PWA, or Android.</p>
+    <h2>1. Information We Process</h2>
+    <ul>
+      <li><strong>Local Game Progress:</strong> By default, your game progress and custom photo album memories are stored locally in your browser/device storage.</li>
+      <li><strong>Google Sign-In &amp; Cloud Sync (Optional):</strong> If you sign in with Google, we store your Firebase User ID, display name, profile photo URL, house progress, leaderboard stats, and player-to-player gifts in Firebase Firestore so you can sync across devices.</li>
+      <li><strong>Multiplayer &amp; Live Chat:</strong> When connected to an online room, your display name, character position/actions, emotes, and room chat messages are relayed in real time to other players in the same room. Room chat history is held temporarily in server memory.</li>
+      <li><strong>Voice Conversation (Optional):</strong> Audio recorded only while you press the microphone button inside AI Talk is sent to our server for speech-to-text transcription and voice reply generation, and is not permanently stored.</li>
+    </ul>
+    <h2>2. Data Sharing &amp; Ads</h2>
+    <p>We do not sell your personal information or display third-party behavioral ad trackers. Public leaderboard entries only show your chosen display name and game stats when you sign in.</p>
+    <h2>3. Data Deletion</h2>
+    <p>You can permanently delete your cloud profile and cloud save at any time inside the game via <strong>Online Hub → Account &amp; Inbox → Delete Cloud Data</strong>. Full instructions are also available at <a href="/delete-account">/delete-account</a>.</p>
+    <h2>4. Contact</h2>
+    <p>For privacy questions or deletion requests, contact: <a href="mailto:${supportEmail}">${supportEmail}</a></p>
+    <p><a href="/">← Back to Game</a></p>
+  </main>
+</body>
+</html>`);
+  };
+
+  app.get('/privacy', sendPrivacyPage);
+  app.get('/privacy-policy', sendPrivacyPage);
+
+  app.get('/delete-account', (_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Delete Account &amp; Cloud Data – Purnima &amp; Umesh</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background:#0f172a; color:#e2e8f0; margin:0; padding:24px; line-height:1.65; }
+    main { max-width:700px; margin:0 auto; background:#1e293b; border:1px solid #334155; border-radius:20px; padding:28px; }
+    h1 { color:#fb7185; margin-top:0; font-size:1.55rem; }
+    a { color:#38bdf8; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Account &amp; Cloud Data Deletion</h1>
+    <p>You can delete all cloud data linked to your Google Sign-In in <strong>Purnima &amp; Umesh – Dream Life Simulator</strong> immediately inside the app:</p>
+    <ol>
+      <li>Open the game and tap <strong>Online Hub</strong> (or the Online button on the top HUD).</li>
+      <li>Select the <strong>Account &amp; Inbox</strong> tab.</li>
+      <li>Tap <strong>Delete Cloud Data</strong> and confirm.</li>
+    </ol>
+    <p>This immediately removes your public player profile (<code>playerProfiles</code>) and cloud save (<code>saves/cloud</code>) from Firebase Firestore and signs out your session.</p>
+    <p>Need manual assistance? Email <a href="mailto:${supportEmail}">${supportEmail}</a> from your registered Google email address.</p>
+    <p><a href="/">← Back to Game</a></p>
+  </main>
+</body>
+</html>`);
+  });
+
   app.post('/api/chat-voice', async (req, res) => {
     const clients = getClients();
     if (!clients) {
@@ -547,6 +699,7 @@ async function startServer() {
   );
 
   const httpServer = http.createServer(app);
+  setupMultiplayerWebSocket(httpServer);
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
@@ -579,6 +732,309 @@ async function startServer() {
   const port = Number(process.env.PORT) || 3000;
   httpServer.listen(port, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${port}`);
+  });
+}
+
+interface ServerPlayerPresence {
+  id: string;
+  uid: string | null;
+  name: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  room: string;
+  action: string;
+  drivingKind: string | null;
+  outfit: string;
+  shoes: string;
+  sunglasses: string;
+  houseLevel: number;
+  updatedAt: number;
+}
+
+interface ServerChatMessage {
+  id: string;
+  senderId: string;
+  senderUid: string | null;
+  senderName: string;
+  text: string;
+  ts: number;
+}
+
+interface MultiplayerRoomState {
+  players: Map<string, { ws: WebSocket; player: ServerPlayerPresence }>;
+  chatHistory: ServerChatMessage[];
+}
+
+const multiplayerRooms = new Map<string, MultiplayerRoomState>();
+
+function getOrCreateRoom(roomId: string): MultiplayerRoomState {
+  let room = multiplayerRooms.get(roomId);
+  if (!room) {
+    room = { players: new Map(), chatHistory: [] };
+    multiplayerRooms.set(roomId, room);
+  }
+  return room;
+}
+
+function sanitizeRoomId(raw: unknown): string {
+  const s = typeof raw === 'string' ? raw.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') : '';
+  return (s || 'global-valley').slice(0, 24);
+}
+
+function clampCoord(val: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function getOnlineStatsSnapshot() {
+  let totalOnline = 0;
+  const rooms: Array<{ roomId: string; players: number }> = [];
+  multiplayerRooms.forEach((rm, roomId) => {
+    const count = rm.players.size;
+    if (count > 0) {
+      totalOnline += count;
+      rooms.push({ roomId, players: count });
+    }
+  });
+  return { totalOnline, rooms };
+}
+
+function broadcastRoom(
+  room: MultiplayerRoomState,
+  payload: unknown,
+  excludePlayerId?: string
+) {
+  const data = JSON.stringify(payload);
+  room.players.forEach((entry, pid) => {
+    if (excludePlayerId && pid === excludePlayerId) return;
+    if (entry.ws.readyState === WebSocket.OPEN) {
+      entry.ws.send(data);
+    }
+  });
+}
+
+function setupMultiplayerWebSocket(httpServer: http.Server) {
+  const wss = new WebSocketServer({ noServer: true });
+  const allowedEmotes = new Set(['wave', 'namaste', 'heart', 'dance', 'horn']);
+
+  httpServer.on('upgrade', (request, socket, head) => {
+    try {
+      const parsed = new URL(request.url || '/', 'http://localhost');
+      if (parsed.pathname !== '/ws/multiplayer') {
+        return;
+      }
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    } catch {
+      socket.destroy();
+    }
+  });
+
+  wss.on('connection', (ws) => {
+    const clientId = `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    let currentRoomId: string | null = null;
+    let isAlive = true;
+
+    const removeFromCurrentRoom = () => {
+      if (!currentRoomId) return;
+      const room = multiplayerRooms.get(currentRoomId);
+      if (room) {
+        room.players.delete(clientId);
+        broadcastRoom(room, {
+          type: 'player:left',
+          playerId: clientId,
+          onlineCount: room.players.size,
+        });
+        if (room.players.size === 0 && room.chatHistory.length === 0) {
+          multiplayerRooms.delete(currentRoomId);
+        }
+      }
+      currentRoomId = null;
+    };
+
+    const heartbeat = setInterval(() => {
+      if (!isAlive) {
+        clearInterval(heartbeat);
+        ws.terminate();
+        return;
+      }
+      isAlive = false;
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.ping();
+      }
+    }, 25000);
+
+    ws.on('pong', () => {
+      isAlive = true;
+    });
+
+    ws.on('message', (rawData) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(rawData.toString()) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+
+      if (msg.type === 'ping') {
+        const roomCount = currentRoomId ? multiplayerRooms.get(currentRoomId)?.players.size ?? 0 : 0;
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'pong', onlineCount: roomCount }));
+        }
+        return;
+      }
+
+      if (msg.type === 'join') {
+        const nextRoomId = sanitizeRoomId(msg.roomId);
+        if (currentRoomId && currentRoomId !== nextRoomId) {
+          removeFromCurrentRoom();
+        }
+        const room = getOrCreateRoom(nextRoomId);
+        const rawPlayer = (msg.player as Record<string, unknown>) ?? {};
+        const nameRaw = typeof rawPlayer.name === 'string' ? rawPlayer.name.trim().slice(0, 32) : '';
+        const uidRaw =
+          typeof rawPlayer.uid === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(rawPlayer.uid)
+            ? rawPlayer.uid
+            : null;
+        const player: ServerPlayerPresence = {
+          id: clientId,
+          uid: uidRaw,
+          name: nameRaw || `Player ${clientId.slice(-4)}`,
+          x: clampCoord(rawPlayer.x, -450, 450, 0),
+          y: clampCoord(rawPlayer.y, -10, 260, 0),
+          z: clampCoord(rawPlayer.z, -450, 450, 2),
+          yaw: clampCoord(rawPlayer.yaw, -Math.PI * 4, Math.PI * 4, 0),
+          room: typeof rawPlayer.room === 'string' ? rawPlayer.room.slice(0, 16) : 'living',
+          action: typeof rawPlayer.action === 'string' ? rawPlayer.action.slice(0, 24) : 'idle',
+          drivingKind:
+            typeof rawPlayer.drivingKind === 'string' ? rawPlayer.drivingKind.slice(0, 20) : null,
+          outfit: typeof rawPlayer.outfit === 'string' ? rawPlayer.outfit.slice(0, 24) : 'simple',
+          shoes: typeof rawPlayer.shoes === 'string' ? rawPlayer.shoes.slice(0, 24) : 'barefoot',
+          sunglasses:
+            typeof rawPlayer.sunglasses === 'string' ? rawPlayer.sunglasses.slice(0, 24) : 'none',
+          houseLevel: Math.max(1, Math.min(5, Math.round(Number(rawPlayer.houseLevel ?? 1)))),
+          updatedAt: Date.now(),
+        };
+
+        const alreadyInRoom = room.players.has(clientId);
+        room.players.set(clientId, { ws, player });
+        currentRoomId = nextRoomId;
+
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(
+            JSON.stringify({
+              type: 'init',
+              selfId: clientId,
+              roomId: nextRoomId,
+              players: Array.from(room.players.values()).map((e) => e.player),
+              chatHistory: room.chatHistory,
+              onlineCount: room.players.size,
+            })
+          );
+        }
+
+        if (!alreadyInRoom) {
+          broadcastRoom(
+            room,
+            {
+              type: 'player:joined',
+              player,
+              onlineCount: room.players.size,
+            },
+            clientId
+          );
+        }
+        return;
+      }
+
+      if (!currentRoomId) return;
+      const room = multiplayerRooms.get(currentRoomId);
+      const entry = room?.players.get(clientId);
+      if (!room || !entry) return;
+
+      if (msg.type === 'state') {
+        const p = entry.player;
+        p.x = clampCoord(msg.x, -450, 450, p.x);
+        p.y = clampCoord(msg.y, -10, 260, p.y);
+        p.z = clampCoord(msg.z, -450, 450, p.z);
+        p.yaw = clampCoord(msg.yaw, -Math.PI * 4, Math.PI * 4, p.yaw);
+        if (typeof msg.room === 'string') p.room = msg.room.slice(0, 16);
+        if (typeof msg.action === 'string') p.action = msg.action.slice(0, 24);
+        p.drivingKind = typeof msg.drivingKind === 'string' ? msg.drivingKind.slice(0, 20) : null;
+        if (typeof msg.outfit === 'string') p.outfit = msg.outfit.slice(0, 24);
+        if (typeof msg.shoes === 'string') p.shoes = msg.shoes.slice(0, 24);
+        if (typeof msg.sunglasses === 'string') p.sunglasses = msg.sunglasses.slice(0, 24);
+        if (msg.houseLevel !== undefined) {
+          p.houseLevel = Math.max(1, Math.min(5, Math.round(Number(msg.houseLevel))));
+        }
+        p.updatedAt = Date.now();
+
+        broadcastRoom(
+          room,
+          {
+            type: 'player:state',
+            id: clientId,
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            yaw: p.yaw,
+            room: p.room,
+            action: p.action,
+            drivingKind: p.drivingKind,
+            outfit: p.outfit,
+            shoes: p.shoes,
+            sunglasses: p.sunglasses,
+            houseLevel: p.houseLevel,
+          },
+          clientId
+        );
+        return;
+      }
+
+      if (msg.type === 'chat') {
+        const text = typeof msg.text === 'string' ? msg.text.replace(/\s+/g, ' ').trim().slice(0, 140) : '';
+        if (!text) return;
+        const chatMsg: ServerChatMessage = {
+          id: `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          senderId: clientId,
+          senderUid: entry.player.uid,
+          senderName: entry.player.name,
+          text,
+          ts: Date.now(),
+        };
+        room.chatHistory.push(chatMsg);
+        if (room.chatHistory.length > 30) {
+          room.chatHistory.shift();
+        }
+        broadcastRoom(room, { type: 'chat:message', msg: chatMsg });
+        return;
+      }
+
+      if (msg.type === 'emote') {
+        const emote = typeof msg.emote === 'string' && allowedEmotes.has(msg.emote) ? msg.emote : 'wave';
+        broadcastRoom(room, {
+          type: 'emote:burst',
+          id: clientId,
+          name: entry.player.name,
+          emote,
+          ts: Date.now(),
+        });
+      }
+    });
+
+    ws.on('close', () => {
+      clearInterval(heartbeat);
+      removeFromCurrentRoom();
+    });
+
+    ws.on('error', () => {
+      clearInterval(heartbeat);
+      removeFromCurrentRoom();
+    });
   });
 }
 

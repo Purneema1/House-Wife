@@ -391,4 +391,5 @@ export type ActiveModal =
   | 'missions'
   | 'album'
   | 'garden'
+  | 'online'
   | 'settings';

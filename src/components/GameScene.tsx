@@ -20,7 +20,9 @@ import {
   getInteractiveStations,
 } from '../game/three/house';
 import { sound } from '../game/sound';
+import { multiplayerClient } from '../game/multiplayer';
 import { createMaterialLibrary } from '../game/three/materials';
+import { createRemotePlayerManager } from '../game/three/remotePlayers';
 import {
   applyNeighborHouseCollisions,
   detectActiveNeighborHouse,
@@ -103,6 +105,12 @@ export interface MinimapSnapshot {
   currentRoom: RoomId;
   targetX?: number;
   targetZ?: number;
+  remotePlayers?: Array<{
+    id: string;
+    name: string;
+    x: number;
+    z: number;
+  }>;
 }
 
 export interface MinimapChannel {
@@ -191,6 +199,7 @@ interface GameSceneProps {
   liveChoreKindRef: React.MutableRefObject<MiniGameId | null>;
   cameraZoomCmdRef?: React.MutableRefObject<{ delta?: number; reset?: boolean } | null>;
   capturePhotoTriggerRef?: React.MutableRefObject<boolean>;
+  remoteBubbleRef?: React.MutableRefObject<Array<{ id: string; text: string }>>;
   activeAction: PurnimaAction;
   highlightStationId: StationId | null;
   wardrobeOpen?: boolean;
@@ -805,6 +814,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
   liveChoreKindRef,
   cameraZoomCmdRef,
   capturePhotoTriggerRef,
+  remoteBubbleRef,
   activeAction,
   highlightStationId,
   wardrobeOpen = false,
@@ -873,6 +883,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
   const sceneReadyCallbackRef = useRef(onSceneReady);
   sceneReadyCallbackRef.current = onSceneReady;
+  const remoteBubbleQueueRef = useRef(remoteBubbleRef);
+  remoteBubbleQueueRef.current = remoteBubbleRef;
   const deliveredDayRef = useRef<number>(-1);
 
   const structuralWorldKey = `${gameState.level}|${gameState.ownedItems
@@ -1042,6 +1054,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
     const umesh = createUmeshRig();
     umesh.root.position.set(2.2, 0.14, 1.35);
     scene.add(umesh.root);
+
+    const remotePlayersMgr = createRemotePlayerManager(scene);
 
     const shadowDiscMat = new THREE.MeshBasicMaterial({
       color: 0x0f172a,
@@ -1397,6 +1411,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     let worldToastCooldown = 0;
     let crashSfxCooldown = 0;
     let hornSfxCooldown = 0;
+    let accidentHornTimer = 0;
     let fallSfxCooldown = 0;
     let fireCrackleCooldown = 0;
     let revSfxCooldown = 0;
@@ -4252,6 +4267,67 @@ export const GameScene: React.FC<GameSceneProps> = ({
         brushBurstRef.current
       );
 
+      // Online Multiplayer: send local avatar state & animate live remote players
+      const activeDriveKind = drivenPlane
+        ? 'plane'
+        : drivenHeli
+          ? 'helicopter'
+          : drivenVehicle
+            ? drivenVehicle.kind
+            : null;
+      const syncX = drivenPlane
+        ? drivenPlane.x
+        : drivenHeli
+          ? drivenHeli.x
+          : drivenVehicle
+            ? drivenVehicle.x
+            : pPos.x;
+      const syncY = drivenPlane
+        ? drivenPlane.y
+        : drivenHeli
+          ? drivenHeli.y
+          : drivenVehicle
+            ? drivenVehicle.group.position.y
+            : pPos.y;
+      const syncZ = drivenPlane
+        ? drivenPlane.z
+        : drivenHeli
+          ? drivenHeli.z
+          : drivenVehicle
+            ? drivenVehicle.z
+            : pPos.z;
+      const syncYaw = drivenPlane
+        ? drivenPlane.yaw
+        : drivenHeli
+          ? drivenHeli.yaw
+          : drivenVehicle
+            ? drivenVehicle.yaw
+            : pPos.yaw;
+      multiplayerClient.sendState({
+        x: syncX,
+        y: syncY,
+        z: syncZ,
+        yaw: syncYaw,
+        room: currentRoom,
+        action: resolvedAction,
+        drivingKind: activeDriveKind,
+        outfit: gs.equippedOutfit,
+        shoes: gs.equippedShoes,
+        sunglasses: gs.equippedSunglasses,
+        houseLevel: gs.level,
+      });
+
+      const bubbleRef = remoteBubbleQueueRef.current;
+      if (bubbleRef?.current && bubbleRef.current.length > 0) {
+        while (bubbleRef.current.length > 0) {
+          const item = bubbleRef.current.shift();
+          if (item) {
+            remotePlayersMgr.showBubble(item.id, item.text);
+          }
+        }
+      }
+      remotePlayersMgr.update(multiplayerClient.getRemotePlayers(), delta, elapsed);
+
       // 3. Animate Pets & Pet Play Tower
       if (worldRefs.aquarium.group.visible) {
         animateAquarium(
@@ -4416,7 +4492,10 @@ export const GameScene: React.FC<GameSceneProps> = ({
           if (distToCam < 44) {
             if (hornSfxCooldown <= 0) {
               sound.playCarHorn(1.0);
-              window.setTimeout(() => sound.playCarHorn(0.84), 95);
+              window.clearTimeout(accidentHornTimer);
+              accidentHornTimer = window.setTimeout(() => {
+                if (!disposed) sound.playCarHorn(0.84);
+              }, 95);
               hornSfxCooldown = 0.52;
             }
             if (crashSfxCooldown <= 0) {
@@ -5433,7 +5512,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
         minimapTimer = 0;
         const tx = guideTarget?.x;
         const tz = guideTarget?.z;
+        const remotes = multiplayerClient.getRemotePlayers();
         const changed =
+          remotes.length > 0 ||
           Math.abs(pPos.x - lastMapPx) > 0.08 ||
           Math.abs(pPos.z - lastMapPz) > 0.08 ||
           Math.abs(pPos.yaw - lastMapYaw) > 0.05 ||
@@ -5463,6 +5544,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
             currentRoom,
             targetX: tx,
             targetZ: tz,
+            remotePlayers: remotes.map((r) => ({
+              id: r.id,
+              name: r.name,
+              x: r.x,
+              z: r.z,
+            })),
           };
           minimapChannelRef.current?.publish(snap);
           minimapCallbackRef.current?.(snap);
@@ -5555,7 +5642,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
       document.removeEventListener('visibilitychange', onDelayedResize);
       window.visualViewport?.removeEventListener('resize', onResize);
       window.clearTimeout(resizeSettleTimer);
+      window.clearTimeout(accidentHornTimer);
       resizeObserver?.disconnect();
+      remotePlayersMgr.dispose();
       worldRefs.dispose(false);
       skyAtmosphere.dispose();
       mats.dispose();

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Briefcase,
   CheckCircle2,
@@ -72,6 +72,32 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
   const [tiktokBeatPos, setTiktokBeatPos] = useState(20);
   const [washSpinTaps, setWashSpinTaps] = useState(0);
   const [doneBanner, setDoneBanner] = useState(false);
+  const timersRef = useRef<number[]>([]);
+
+  const clearPendingTimers = useCallback(() => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  }, []);
+
+  const scheduleTimeout = useCallback((fn: () => void, delayMs: number) => {
+    const id = window.setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      fn();
+    }, delayMs);
+    timersRef.current.push(id);
+    return id;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearPendingTimers();
+    };
+  }, [clearPendingTimers]);
+
+  const handleSafeClose = useCallback(() => {
+    clearPendingTimers();
+    onClose();
+  }, [clearPendingTimers, onClose]);
 
   useEffect(() => {
     if (miniGameId === 'brush_teeth') {
@@ -131,7 +157,7 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
     if (doneBanner) return;
     setDoneBanner(true);
     sound.playSuccess();
-    window.setTimeout(() => {
+    scheduleTimeout(() => {
       onComplete(miniGameId, bonusCoins, followers, likes);
     }, 650);
   };
@@ -551,7 +577,7 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
         setPasteProgress(nextPaste);
         if (nextPaste >= 100) {
           sound.playCoin();
-          window.setTimeout(() => {
+          scheduleTimeout(() => {
             setBrushPhase('scrub');
           }, 220);
         }
@@ -1573,7 +1599,7 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
                             onScrubTap?.();
                             setOfficeCorrectCount(nextCorrect);
                             setOfficeFeedback({ selected: opt, isCorrect: correct, ans: currentQ.ans });
-                            window.setTimeout(() => {
+                            scheduleTimeout(() => {
                               setOfficeFeedback(null);
                               if (officePromptIdx + 1 >= officePrompts.length) {
                                 const bonus = Math.round(
@@ -1614,7 +1640,7 @@ export const MiniGamesModal: React.FC<MiniGamesModalProps> = ({
             </h3>
           </div>
           <button
-            onClick={onClose}
+            onClick={handleSafeClose}
             aria-label="Close Activity"
             className="w-10 h-10 rounded-full bg-slate-200/80 hover:bg-slate-300 flex items-center justify-center text-slate-700"
           >

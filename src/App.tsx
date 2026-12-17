@@ -10,6 +10,7 @@ import {
   CloudRain,
   Coins,
   Compass,
+  Globe,
   Heart,
   Home,
   Images,
@@ -54,10 +55,30 @@ import {
 import { MiniGamesModal } from './components/MiniGamesModal';
 import { Minimap } from './components/Minimap';
 import { LoadingScreen } from './components/LoadingScreen';
+import { OnlineModal } from './components/OnlineModal';
 import { TitleScreen } from './components/TitleScreen';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import { HudCustomizerToolbar } from './components/HudCustomizerToolbar';
 import { WeatherForecastWidget } from './components/WeatherForecastWidget';
+import type { User } from 'firebase/auth';
+import {
+  CloudSavePayload,
+  OnlineGift,
+  deleteCloudProfileAndSave,
+  fetchMyGifts,
+  loadCloudProfileAndSave,
+  signInWithGoogleOnline,
+  signOutOnline,
+  subscribeAuthState,
+  syncCloudProfileAndSave,
+} from './game/firebase';
+import {
+  OnlineChatMessage,
+  OnlineEmoteId,
+  OnlinePlayerPresence,
+  multiplayerClient,
+  normalizeRoomCode,
+} from './game/multiplayer';
 import { NEIGHBOR_SPECS } from './game/three/neighbors';
 import { DAILY_TASKS, HOUSE_LEVELS, createInitialGameState, getUmeshCareerInfo } from './game/catalog';
 import {
@@ -303,6 +324,42 @@ export default function App() {
   const loadingMinDoneAtRef = useRef<number>(0);
   const loadingTimersRef = useRef<number[]>([]);
 
+  // Online Multiplayer & Firebase Cloud Sync state
+  const remoteBubbleRef = useRef<Array<{ id: string; text: string }>>([]);
+  const [onlineUser, setOnlineUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [playerAlias, setPlayerAlias] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('purnima_online_alias');
+      if (saved && saved.trim()) return saved.trim().slice(0, 28);
+      const gen = `Purnima_${Math.floor(100 + Math.random() * 900)}`;
+      localStorage.setItem('purnima_online_alias', gen);
+      return gen;
+    } catch {
+      return 'Purnima Player';
+    }
+  });
+  const [roomCode, setRoomCode] = useState<string>(() => {
+    try {
+      return normalizeRoomCode(localStorage.getItem('purnima_online_room') ?? 'global-valley');
+    } catch {
+      return 'global-valley';
+    }
+  });
+  const [wsStatus, setWsStatus] = useState<'disconnected' | 'connecting' | 'connected'>('disconnected');
+  const [onlineCount, setOnlineCount] = useState<number>(0);
+  const [remotePlayers, setRemotePlayers] = useState<OnlinePlayerPresence[]>([]);
+  const [chatMessages, setChatMessages] = useState<OnlineChatMessage[]>([]);
+  const [lastCloudSyncAt, setLastCloudSyncAt] = useState<number | null>(null);
+  const [pendingCloudSave, setPendingCloudSave] = useState<CloudSavePayload | null>(null);
+  const [isSyncingCloud, setIsSyncingCloud] = useState<boolean>(false);
+  const [unclaimedGiftsCount, setUnclaimedGiftsCount] = useState<number>(0);
+  const [quickChatOpen, setQuickChatOpen] = useState<boolean>(false);
+  const [quickChatText, setQuickChatText] = useState<string>('');
+  const [mutedSenderIds, setMutedSenderIds] = useState<string[]>([]);
+  const mutedSenderIdsRef = useRef<string[]>([]);
+  mutedSenderIdsRef.current = mutedSenderIds;
+
   // Intercept Android / Browser Back button so it never exits the game or leaves fullscreen stuck off
   const backOverlayStateRef = useRef({
     activeMiniGame,
@@ -398,7 +455,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    return () => clearLoadingTimers();
+    return () => {
+      clearLoadingTimers();
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
   }, [clearLoadingTimers]);
 
   const finishLoadingScreen = useCallback(() => {
@@ -811,6 +874,145 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
+
+  // Live Multiplayer WebSocket lifecycle
+  const activeModalRef = useRef(activeModal);
+  activeModalRef.current = activeModal;
+
+  useEffect(() => {
+    multiplayerClient.setCallbacks({
+      onStatusChange: (status) => setWsStatus(status),
+      onInit: (payload) => {
+        setOnlineCount(payload.onlineCount);
+        setRemotePlayers(payload.players);
+        setChatMessages(payload.chatHistory.slice(-40));
+      },
+      onPlayersChange: (players, count) => {
+        setRemotePlayers(players);
+        setOnlineCount(count);
+      },
+      onChatMessage: (msg) => {
+        setChatMessages((prev) => [...prev.slice(-39), msg]);
+        if (mutedSenderIdsRef.current.includes(msg.senderId)) return;
+        if (msg.senderId !== multiplayerClient.getSelfId()) {
+          remoteBubbleRef.current.push({
+            id: msg.senderId,
+            text: msg.text,
+          });
+          if (activeModalRef.current !== 'online') {
+            showToast(`${msg.senderName}: ${msg.text}`);
+          }
+        }
+      },
+      onEmote: (burst) => {
+        if (mutedSenderIdsRef.current.includes(burst.id)) return;
+        const emoteMap: Record<OnlineEmoteId, string> = {
+          wave: '👋 Hi everyone!',
+          namaste: '🙏 Namaste!',
+          heart: '❤️ Love this valley!',
+          dance: '💃 Let’s celebrate!',
+          horn: '🎉 Woohoo!',
+        };
+        if (burst.id !== multiplayerClient.getSelfId()) {
+          remoteBubbleRef.current.push({
+            id: burst.id,
+            text: emoteMap[burst.emote] ?? '👋',
+          });
+          sound.playTap();
+        }
+      },
+    });
+    multiplayerClient.connect(roomCode);
+  }, [roomCode, showToast]);
+
+  useEffect(() => {
+    return () => {
+      multiplayerClient.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    multiplayerClient.updateIdentity(onlineUser?.uid ?? null, playerAlias);
+  }, [onlineUser?.uid, playerAlias]);
+
+  // Firebase Auth & Initial Cloud Save / Gift Inbox check
+  useEffect(() => {
+    const unsub = subscribeAuthState((user, ready) => {
+      setOnlineUser(user);
+      setAuthReady(ready);
+      if (!user) {
+        setPendingCloudSave(null);
+        setUnclaimedGiftsCount(0);
+        return;
+      }
+      if (user.displayName) {
+        setPlayerAlias((prev) => {
+          if (prev.startsWith('Purnima_') || prev === 'Purnima Player') {
+            const clean = user.displayName!.trim().slice(0, 28);
+            try {
+              localStorage.setItem('purnima_online_alias', clean);
+            } catch {
+              // ignore
+            }
+            return clean;
+          }
+          return prev;
+        });
+      }
+      void (async () => {
+        try {
+          const [{ cloudSave }, gifts] = await Promise.all([
+            loadCloudProfileAndSave(user.uid),
+            fetchMyGifts(),
+          ]);
+          setUnclaimedGiftsCount(gifts.filter((g) => !g.claimed).length);
+          const localCur = latestGameStateRef.current;
+          if (
+            cloudSave &&
+            (!localCur.started ||
+              cloudSave.level > localCur.level ||
+              cloudSave.day > localCur.day ||
+              cloudSave.updatedAtMs > (localCur.lastSavedAt ?? 0) + 60000)
+          ) {
+            setPendingCloudSave(cloudSave);
+          }
+        } catch {
+          // handled gracefully when offline or unverified
+        }
+      })();
+    });
+    return () => unsub();
+  }, []);
+
+  // Conservative Firestore Cloud Sync (only on major milestones or >=90s intervals while active)
+  const lastCloudSyncAtRef = useRef<number>(0);
+  const lastCloudMilestoneRef = useRef<string>('');
+  useEffect(() => {
+    if (!onlineUser || !onlineUser.emailVerified || !gameState.started) return;
+    const milestoneSig = `${gameState.level}|${gameState.day}|${gameState.ownedItems.length}|${gameState.umesh.officeLevel ?? 1}|${roomCode}`;
+    const now = Date.now();
+    const milestoneChanged = milestoneSig !== lastCloudMilestoneRef.current;
+    if (!milestoneChanged && now - lastCloudSyncAtRef.current < 90000) return;
+
+    lastCloudMilestoneRef.current = milestoneSig;
+    lastCloudSyncAtRef.current = now;
+    void syncCloudProfileAndSave(onlineUser, gameState, {
+      displayName: playerAlias,
+      onlineRoom: roomCode,
+      isPublic: true,
+    })
+      .then(() => {
+        setLastCloudSyncAt(Date.now());
+      })
+      .catch(() => {
+        // stay silent on background sync failure (offline / transient)
+      });
+  }, [
+    onlineUser,
+    gameState,
+    playerAlias,
+    roomCode,
+  ]);
 
   // Day/Night Clock & Umesh Automatic Office Salary Loop
   useEffect(() => {
@@ -2300,6 +2502,7 @@ export default function App() {
           liveChoreKindRef={liveChoreKindRef}
           cameraZoomCmdRef={cameraZoomCmdRef}
           capturePhotoTriggerRef={capturePhotoTriggerRef}
+          remoteBubbleRef={remoteBubbleRef}
           activeAction={activeAction}
           highlightStationId={highlightStationId}
           wardrobeOpen={activeModal === 'wardrobe'}
@@ -2612,6 +2815,22 @@ export default function App() {
               <Sparkles className="w-3.5 h-3.5" />
               <span>{gameState.xp} XP</span>
             </div>
+            <span className="text-white/25 text-[10px]">|</span>
+            <button
+              type="button"
+              onClick={() => {
+                sound.playTap();
+                setActiveModal('online');
+              }}
+              title="Open Online Valley Hub, Chat & Leaderboard"
+              className="relative flex items-center gap-1 font-display text-[10px] sm:text-xs font-bold text-emerald-300 hover:text-emerald-200 whitespace-nowrap active:scale-95 transition"
+            >
+              <Globe className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span>{wsStatus === 'connected' ? `${onlineCount}` : 'Online'}</span>
+              {unclaimedGiftsCount > 0 && (
+                <span className="w-2 h-2 rounded-full bg-rose-500 ring-1 ring-white" />
+              )}
+            </button>
           </div>
 
           <div className="flex flex-col items-end gap-1.5 sm:gap-2">
@@ -2701,10 +2920,101 @@ export default function App() {
                   <span className="capitalize">Exit {currentRoom}</span>
                 </button>
               )}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playTap();
+                  setQuickChatOpen((v) => !v);
+                }}
+                aria-label="Quick Online Chat and Emotes"
+                title="Quick Online Chat & Emotes"
+                className="px-2.5 py-1.5 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-emerald-400/35 text-emerald-200 text-[11px] font-bold shadow-lg flex items-center gap-1.5 active:scale-95 transition"
+              >
+                <MessageCircle className="w-3.5 h-3.5 text-emerald-300" />
+                <span>Chat</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
       )}
+
+      {/* Quick In-World Online Chat & Emotes Bar */}
+      {!showTitleScreen &&
+        !loadingOverlay.visible &&
+        !photoCameraMode &&
+        !activeModal &&
+        !activeMiniGame &&
+        quickChatOpen && (
+          <div className="pointer-events-auto fixed top-24 right-3 sm:right-5 z-30 w-64 sm:w-72 rounded-2xl bg-slate-950/92 border border-emerald-400/40 p-2.5 text-white shadow-2xl space-y-2">
+            <div className="flex items-center justify-between text-[11px] font-bold text-emerald-300">
+              <span>Quick Valley Chat ({onlineCount} Live)</span>
+              <button
+                type="button"
+                onClick={() => setQuickChatOpen(false)}
+                className="text-slate-400 hover:text-white px-1"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex items-center gap-1 flex-wrap">
+              {(
+                [
+                  ['namaste', '🙏 Namaste'],
+                  ['wave', '👋 Hi'],
+                  ['heart', '❤️ Love'],
+                  ['dance', '💃 Dance'],
+                ] as const
+              ).map(([em, label]) => (
+                <button
+                  key={em}
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    if (multiplayerClient.sendEmote(em)) {
+                      showToast(`Sent ${label} emote!`);
+                    } else {
+                      showToast('Reconnecting to valley server...');
+                    }
+                  }}
+                  className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-semibold"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const text = quickChatText.trim();
+                if (!text) return;
+                if (multiplayerClient.sendChat(text)) {
+                  setQuickChatText('');
+                  showToast(`You: ${text}`);
+                } else {
+                  showToast('Connecting to online room...');
+                }
+              }}
+              className="flex items-center gap-1.5"
+            >
+              <input
+                type="text"
+                value={quickChatText}
+                onChange={(e) => setQuickChatText(e.target.value)}
+                placeholder="Say hi to valley..."
+                maxLength={140}
+                className="flex-1 min-w-0 rounded-lg bg-slate-900 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-400"
+              />
+              <button
+                type="submit"
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold"
+              >
+                Send
+              </button>
+            </form>
+          </div>
+        )}
 
       {/* Playable Tutorial Banner */}
       {!showTitleScreen && !customizingHud && !photoCameraMode && gameState.started && gameState.tutorialStep < TUTORIAL_STEPS.length && !activeModal && !activeMiniGame && (
@@ -3574,6 +3884,11 @@ export default function App() {
           onOpenSettings={() => {
             setActiveModal('settings');
           }}
+          onlineUserName={onlineUser?.displayName ?? null}
+          liveOnlineCount={onlineCount}
+          onOpenOnlineHub={() => {
+            setActiveModal('online');
+          }}
         />
       )}
 
@@ -3747,6 +4062,148 @@ export default function App() {
           showToast('Fresh life started on Day 1!');
         }}
       />
+
+      {/* Online Multiplayer Hub, Cloud Sync, Leaderboard & Gifts */}
+      {activeModal === 'online' && (
+        <OnlineModal
+          gameState={gameState}
+          user={onlineUser}
+          authReady={authReady}
+          playerAlias={playerAlias}
+          onChangePlayerAlias={(name) => {
+            setPlayerAlias(name);
+            try {
+              localStorage.setItem('purnima_online_alias', name);
+            } catch {
+              // ignore
+            }
+          }}
+          roomCode={roomCode}
+          onChangeRoomCode={(nextRoom) => {
+            const clean = normalizeRoomCode(nextRoom);
+            setRoomCode(clean);
+            try {
+              localStorage.setItem('purnima_online_room', clean);
+            } catch {
+              // ignore
+            }
+          }}
+          wsStatus={wsStatus}
+          onlineCount={onlineCount}
+          remotePlayers={remotePlayers}
+          chatMessages={chatMessages}
+          purnimaPos={{
+            x: minimapChannel.getSnapshot().purnimaX,
+            z: minimapChannel.getSnapshot().purnimaZ,
+          }}
+          lastCloudSyncAt={lastCloudSyncAt}
+          pendingCloudSave={pendingCloudSave}
+          isSyncingCloud={isSyncingCloud}
+          onSendChat={(text) => {
+            if (!multiplayerClient.sendChat(text)) {
+              showToast('Connecting to multiplayer server...');
+            }
+          }}
+          onSendEmote={(emote) => {
+            if (multiplayerClient.sendEmote(emote)) {
+              showToast(`Broadcasted ${emote} emote!`);
+            } else {
+              showToast('Connecting to multiplayer server...');
+            }
+          }}
+          onSignInGoogle={async () => {
+            try {
+              const user = await signInWithGoogleOnline();
+              showToast(`Signed in as ${user.displayName || 'Player'}!`);
+            } catch {
+              showToast('Google Sign-In was cancelled or blocked.');
+            }
+          }}
+          onSignOutGoogle={async () => {
+            await signOutOnline();
+            showToast('Signed out from cloud account.');
+          }}
+          onManualSyncCloud={async () => {
+            if (!onlineUser) return;
+            setIsSyncingCloud(true);
+            try {
+              await syncCloudProfileAndSave(onlineUser, gameState, {
+                displayName: playerAlias,
+                onlineRoom: roomCode,
+                isPublic: true,
+              });
+              setLastCloudSyncAt(Date.now());
+              showToast('Cloud profile & house save synced!');
+            } catch {
+              showToast('Cloud sync failed. Check internet connection.');
+            } finally {
+              setIsSyncingCloud(false);
+            }
+          }}
+          onDeleteCloudAccount={async () => {
+            try {
+              await deleteCloudProfileAndSave();
+              setPendingCloudSave(null);
+              setLastCloudSyncAt(null);
+              setUnclaimedGiftsCount(0);
+              showToast('Cloud profile and save permanently deleted.');
+            } catch {
+              showToast('Could not delete cloud data right now. Try signing in again.');
+            }
+          }}
+          mutedSenderIds={mutedSenderIds}
+          onToggleMuteSender={(senderId, senderName) => {
+            setMutedSenderIds((prev) => {
+              const exists = prev.includes(senderId);
+              const next = exists ? prev.filter((id) => id !== senderId) : [...prev, senderId];
+              showToast(exists ? `Unmuted ${senderName}` : `Muted chat from ${senderName}`);
+              return next;
+            });
+          }}
+          onRestoreCloudSave={(save) => {
+            const hydrated = { ...save.saveData, started: true };
+            saveGameState(hydrated);
+            setGameState(hydrated);
+            setHasSave(true);
+            setPendingCloudSave(null);
+            showToast(`Restored Cloud Save (Day ${save.day} · Lv.${save.level})!`);
+          }}
+          onClaimGiftReward={(gift: OnlineGift) => {
+            sound.playCoin();
+            const coinBonus = gift.kind === 'coins' ? gift.amount : 10;
+            const happyBonus = gift.kind === 'coins' ? 4 : 8;
+            setGameState((prev) => ({
+              ...prev,
+              money: prev.money + coinBonus,
+              happiness: Math.min(100, prev.happiness + happyBonus),
+              likes: prev.likes + (gift.kind === 'like' ? gift.amount : 5),
+              finances: {
+                ...prev.finances,
+                totalEarned: prev.finances.totalEarned + coinBonus,
+                savings: prev.money + coinBonus,
+              },
+            }));
+            showToast(
+              `Claimed gift from ${gift.fromName}: +$${coinBonus} & +${happyBonus} Happiness!`
+            );
+          }}
+          onSpendGiftCoins={(amount, recipientName) => {
+            sound.playCoin();
+            setGameState((prev) => ({
+              ...prev,
+              money: Math.max(0, prev.money - amount),
+              finances: {
+                ...prev.finances,
+                savings: Math.max(0, prev.money - amount),
+              },
+            }));
+            showToast(`Sent $${amount} gift to ${recipientName}!`);
+          }}
+          onToast={showToast}
+          onGiftsLoaded={(count) => setUnclaimedGiftsCount(count)}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
 
       {/* Expandable Large Neighborhood Valley Map (Tap to Walk Anywhere) */}
       {largeMapOpen && (

@@ -1,0 +1,239 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Public online player profile shown on the global Dream Life leaderboard and community directory (no PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication user ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public player nickname shown in multiplayer & leaderboard.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional public avatar URL.",
+          "maxLength": 300
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether the profile is visible on the online leaderboard."
+        },
+        "houseLevel": {
+          "type": "integer",
+          "description": "Current house upgrade tier (1-5)."
+        },
+        "money": {
+          "type": "integer",
+          "description": "Current in-game wallet coins."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Total experience points."
+        },
+        "followers": {
+          "type": "integer",
+          "description": "In-game social followers."
+        },
+        "likes": {
+          "type": "integer",
+          "description": "In-game likes received."
+        },
+        "day": {
+          "type": "integer",
+          "description": "Current in-game calendar day."
+        },
+        "equippedOutfit": {
+          "type": "string",
+          "description": "Equipped outfit ID.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "onlineRoom": {
+          "type": "string",
+          "description": "Active multiplayer room code.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of profile creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile sync."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "photoURL",
+        "isPublic",
+        "houseLevel",
+        "money",
+        "xp",
+        "followers",
+        "likes",
+        "day",
+        "equippedOutfit",
+        "onlineRoom",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudSave": {
+      "title": "CloudSave",
+      "description": "Private cross-device cloud save snapshot owned exclusively by the signed-in player.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "version": {
+          "type": "integer",
+          "description": "Save schema version."
+        },
+        "day": {
+          "type": "integer",
+          "description": "Saved calendar day."
+        },
+        "money": {
+          "type": "integer",
+          "description": "Saved coins."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Saved house level (1-5)."
+        },
+        "saveData": {
+          "type": "object",
+          "description": "Structured GameState map for restoring progress across devices."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when cloud save was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest cloud sync."
+        }
+      },
+      "required": [
+        "ownerId",
+        "version",
+        "day",
+        "money",
+        "level",
+        "saveData",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GiftMessage": {
+      "title": "GiftMessage",
+      "description": "Online neighbor gift or blessing sent between two players.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Gift document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromUid": {
+          "type": "string",
+          "description": "Sender UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromName": {
+          "type": "string",
+          "description": "Sender public display name.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "toUid": {
+          "type": "string",
+          "description": "Recipient UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["marigold", "sweets", "coins", "like"],
+          "description": "Gift category.",
+          "maxLength": 16
+        },
+        "amount": {
+          "type": "integer",
+          "description": "Reward coin/like amount."
+        },
+        "message": {
+          "type": "string",
+          "description": "Optional friendly Nepali/English greeting.",
+          "maxLength": 120
+        },
+        "claimed": {
+          "type": "boolean",
+          "description": "Terminal lock once claimed by recipient."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of gift creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update (claim)."
+        }
+      },
+      "required": [
+        "id",
+        "fromUid",
+        "fromName",
+        "toUid",
+        "kind",
+        "amount",
+        "message",
+        "claimed",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/playerProfiles/{uid}": {
+      "schema": {
+        "$ref": "#/entities/PlayerProfile"
+      },
+      "description": "Public online player profile cards for leaderboard and multiplayer presence."
+    },
+    "/playerProfiles/{uid}/saves/{saveId}": {
+      "schema": {
+        "$ref": "#/entities/CloudSave"
+      },
+      "description": "Private cross-device cloud save snapshots owned strictly by the user."
+    },
+    "/giftInbox/{giftId}": {
+      "schema": {
+        "$ref": "#/entities/GiftMessage"
+      },
+      "description": "Online neighbor gifts sent from one player to another."
+    }
+  }
+}

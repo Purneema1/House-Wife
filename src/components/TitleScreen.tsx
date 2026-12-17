@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Images, RotateCcw, Settings } from 'lucide-react';
+import { Download, Globe, Images, RotateCcw, Settings } from 'lucide-react';
 import titleSceneLandscapeImg from '../assets/images/title_scene_landscape.webp';
 import titleScenePortraitImg from '../assets/images/title_scene_portrait.webp';
 import { HOUSE_LEVELS } from '../game/catalog';
@@ -16,6 +16,9 @@ interface TitleScreenProps {
   onNewGame: () => void;
   onOpenAlbum: () => void;
   onOpenSettings: () => void;
+  onlineUserName?: string | null;
+  liveOnlineCount?: number;
+  onOpenOnlineHub?: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -27,6 +30,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onNewGame,
   onOpenAlbum,
   onOpenSettings,
+  onlineUserName = null,
+  liveOnlineCount = 0,
+  onOpenOnlineHub,
 }) => {
   const [isPortraitView, setIsPortraitView] = useState(() =>
     typeof window !== 'undefined' ? window.innerHeight >= window.innerWidth : true
@@ -83,14 +89,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       {/* Title Logo (top sky) + Center Scene Window + Play/Settings Controls (bottom grass) */}
       <div className="relative z-10 w-full h-full flex flex-col items-center justify-between pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] landscape:pt-[max(0.5rem,env(safe-area-inset-top))] landscape:pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-events-none">
-        {/* Arched 3D Cartoon Golden "HOUSE WIFE" Logo (spring entrance + lively float) */}
-        <div className="w-full max-w-[330px] sm:max-w-[400px] landscape:max-w-[270px] lg:landscape:max-w-[360px] mt-1 sm:mt-2 landscape:mt-0 title-logo-enter">
+        {/* Arched 3D Cartoon Golden "DREAM LIFE" Logo (bigger letters, placed slightly lower) */}
+        <div className="w-full max-w-[370px] sm:max-w-[460px] landscape:max-w-[310px] lg:landscape:max-w-[410px] mt-7 sm:mt-10 landscape:mt-3 lg:landscape:mt-6 title-logo-enter">
           <div className="title-logo-float">
             <svg
-              viewBox="0 0 600 205"
+              viewBox="0 0 600 230"
               className="w-full h-auto overflow-visible drop-shadow-[0_8px_14px_rgba(30,27,75,0.35)]"
               role="img"
-              aria-label="House Wife"
+              aria-label="Dream Life"
             >
               <defs>
                 <linearGradient id="houseGoldGrad" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -105,70 +111,70 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   <stop offset="78%" stopColor="#f59e0b" />
                   <stop offset="100%" stopColor="#ea580c" />
                 </linearGradient>
-                <path id="houseArchPath" d="M 110 82 Q 300 46 490 82" />
-                <path id="wifeArchPath" d="M 55 152 Q 300 188 545 152" />
+                <path id="houseArchPath" d="M 60 88 Q 300 46 540 88" />
+                <path id="wifeArchPath" d="M 50 174 Q 300 214 550 174" />
               </defs>
 
               {/* 3D Extruded Shadow Layer */}
-              <g transform="translate(0, 8)">
+              <g transform="translate(0, 9)">
                 <text
                   fontFamily="'Outfit', system-ui, sans-serif"
                   fontWeight="900"
-                  fontSize="68"
-                  letterSpacing="4"
-                  fill="#451a03"
-                  stroke="#451a03"
-                  strokeWidth="18"
-                  strokeLinejoin="round"
-                >
-                  <textPath href="#houseArchPath" startOffset="50%" textAnchor="middle">
-                    HOUSE
-                  </textPath>
-                </text>
-                <text
-                  fontFamily="'Outfit', system-ui, sans-serif"
-                  fontWeight="900"
-                  fontSize="102"
+                  fontSize="86"
                   letterSpacing="5"
                   fill="#451a03"
                   stroke="#451a03"
                   strokeWidth="22"
                   strokeLinejoin="round"
                 >
+                  <textPath href="#houseArchPath" startOffset="50%" textAnchor="middle">
+                    DREAM
+                  </textPath>
+                </text>
+                <text
+                  fontFamily="'Outfit', system-ui, sans-serif"
+                  fontWeight="900"
+                  fontSize="122"
+                  letterSpacing="6"
+                  fill="#451a03"
+                  stroke="#451a03"
+                  strokeWidth="26"
+                  strokeLinejoin="round"
+                >
                   <textPath href="#wifeArchPath" startOffset="50%" textAnchor="middle">
-                    WIFE
+                    LIFE
                   </textPath>
                 </text>
               </g>
 
               {/* Warm Inner Bevel Layer */}
-              <g transform="translate(0, 3)">
+              <g transform="translate(0, 4)">
                 <text
                   fontFamily="'Outfit', system-ui, sans-serif"
                   fontWeight="900"
-                  fontSize="68"
-                  letterSpacing="4"
+                  fontSize="86"
+                  letterSpacing="5"
                   fill="#c2410c"
                   stroke="#7c2d12"
-                  strokeWidth="14"
+                  strokeWidth="17"
                   strokeLinejoin="round"
                 >
                   <textPath href="#houseArchPath" startOffset="50%" textAnchor="middle">
-                    HOUSE
+                    DREAM
                   </textPath>
                 </text>
                 <text
                   fontFamily="'Outfit', system-ui, sans-serif"
                   fontWeight="900"
-                  fontSize="102"
-                  letterSpacing="5"
+                  fontSize="122"
+                  letterSpacing="6"
                   fill="#c2410c"
                   stroke="#7c2d12"
-                  strokeWidth="18"
+                  strokeWidth="21"
                   strokeLinejoin="round"
                 >
                   <textPath href="#wifeArchPath" startOffset="50%" textAnchor="middle">
-                    WIFE
+                    LIFE
                   </textPath>
                 </text>
               </g>
@@ -177,31 +183,31 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <text
                 fontFamily="'Outfit', system-ui, sans-serif"
                 fontWeight="900"
-                fontSize="68"
-                letterSpacing="4"
+                fontSize="86"
+                letterSpacing="5"
                 fill="url(#houseGoldGrad)"
                 stroke="#78350f"
-                strokeWidth="9"
+                strokeWidth="10"
                 strokeLinejoin="round"
                 paintOrder="stroke fill"
               >
                 <textPath href="#houseArchPath" startOffset="50%" textAnchor="middle">
-                  HOUSE
+                  DREAM
                 </textPath>
               </text>
               <text
                 fontFamily="'Outfit', system-ui, sans-serif"
                 fontWeight="900"
-                fontSize="102"
-                letterSpacing="5"
+                fontSize="122"
+                letterSpacing="6"
                 fill="url(#wifeGoldGrad)"
                 stroke="#78350f"
-                strokeWidth="11"
+                strokeWidth="12"
                 strokeLinejoin="round"
                 paintOrder="stroke fill"
               >
                 <textPath href="#wifeArchPath" startOffset="50%" textAnchor="middle">
-                  WIFE
+                  LIFE
                 </textPath>
               </text>
             </svg>
@@ -288,18 +294,43 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              sound.unlockAudio();
-              sound.playTap();
-              onOpenAlbum();
-            }}
-            className="title-btn-enter-3 w-full h-10 rounded-xl bg-white/90 hover:bg-white border-2 border-amber-900/80 shadow-[0_3px_0_rgba(120,53,15,0.85),0_6px_14px_rgba(15,23,42,0.3)] px-4 flex items-center justify-center gap-2 text-amber-950 font-display font-bold text-xs tracking-wide active:translate-y-0.5 transition whitespace-nowrap"
-          >
-            <Images className="w-4 h-4 text-amber-700 shrink-0" />
-            <span>FAMILY PHOTO ALBUM</span>
-          </button>
+          <div className="flex items-center gap-2 w-full">
+            <button
+              type="button"
+              onClick={() => {
+                sound.unlockAudio();
+                sound.playTap();
+                onOpenAlbum();
+              }}
+              className="title-btn-enter-3 flex-1 h-10 rounded-xl bg-white/90 hover:bg-white border-2 border-amber-900/80 shadow-[0_3px_0_rgba(120,53,15,0.85),0_6px_14px_rgba(15,23,42,0.3)] px-2.5 flex items-center justify-center gap-1.5 text-amber-950 font-display font-bold text-[11px] tracking-wide active:translate-y-0.5 transition whitespace-nowrap"
+            >
+              <Images className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>ALBUM</span>
+            </button>
+
+            {onOpenOnlineHub && (
+              <button
+                type="button"
+                onClick={() => {
+                  sound.unlockAudio();
+                  sound.playTap();
+                  onOpenOnlineHub();
+                }}
+                className="title-btn-enter-3 flex-1 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-400 border-2 border-emerald-950 shadow-[0_3px_0_#064e3b,0_6px_14px_rgba(15,23,42,0.3)] px-2.5 flex items-center justify-center gap-1.5 text-slate-950 font-display font-extrabold text-[11px] tracking-wide active:translate-y-0.5 transition whitespace-nowrap"
+              >
+                <Globe className="w-4 h-4 shrink-0" />
+                <span>
+                  {liveOnlineCount > 0 ? `ONLINE (${liveOnlineCount})` : 'ONLINE HUB'}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {onlineUserName && (
+            <div className="title-meta-fade text-[11px] font-bold text-emerald-100 drop-shadow-[0_2px_4px_rgba(15,23,42,0.95)] text-center">
+              Cloud Synced: {onlineUserName}
+            </div>
+          )}
 
           {isInstallable && !isInstalled && (
             <button
