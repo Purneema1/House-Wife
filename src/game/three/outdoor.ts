@@ -2940,22 +2940,22 @@ export function updateOutdoorWorld(
   const lowQuality = Boolean(vf?.lowQuality);
   const maxVehDist = vf
     ? lowQuality
-      ? Math.min(vf.maxViewDist, 64)
+      ? Math.min(vf.maxViewDist, 105)
       : isMobile
-        ? Math.min(vf.maxViewDist, 86)
+        ? Math.min(vf.maxViewDist, 145)
         : vf.maxViewDist
     : 420;
   const maxPedDist = vf
     ? lowQuality
-      ? Math.min(34, vf.maxViewDist * 0.45)
+      ? Math.min(54, vf.maxViewDist * 0.55)
       : isMobile
-        ? Math.min(44, vf.maxViewDist * 0.56)
-        : Math.min(135, vf.maxViewDist * 0.72)
+        ? Math.min(78, vf.maxViewDist * 0.65)
+        : Math.min(145, vf.maxViewDist * 0.78)
     : 260;
-  const maxLampDist = vf ? (lowQuality ? 48 : isMobile ? 64 : 138) : 420;
-  const maxLampPoolDist = lowQuality ? 26 : isMobile ? 34 : 68;
-  const maxButterflyDist = lowQuality ? 10 : isMobile ? 14 : 34;
-  const farVehDetailDistSq = (lowQuality ? 20 : isMobile ? 28 : 62) ** 2;
+  const maxLampDist = vf ? (lowQuality ? 75 : isMobile ? 105 : 148) : 420;
+  const maxLampPoolDist = lowQuality ? 38 : isMobile ? 52 : 76;
+  const maxButterflyDist = lowQuality ? 16 : isMobile ? 22 : 36;
+  const farVehDetailDistSq = (lowQuality ? 32 : isMobile ? 46 : 68) ** 2;
   const isNearVehDetail = (x: number, z: number): boolean => {
     if (!vf) return true;
     const dx = x - vf.camX;
@@ -4002,12 +4002,12 @@ export function updateOutdoorWorld(
   const birdPlayerZ = context?.playerPos?.z ?? 999;
   const maxBirdSkyDist = vf
     ? lowQuality
-      ? 92
+      ? 125
       : isMobile
-        ? 120
-        : Math.min(220, vf.maxViewDist * 0.95)
+        ? 165
+        : Math.min(240, vf.maxViewDist * 0.95)
     : 320;
-  const maxBirdGroundDist = lowQuality ? 26 : isMobile ? 36 : 68;
+  const maxBirdGroundDist = lowQuality ? 38 : isMobile ? 52 : 74;
   for (let i = 0; i < rig.birds.length; i++) {
     const bd = rig.birds[i];
     if (bd.mode === 'sky') {

@@ -917,32 +917,34 @@ export const GameScene: React.FC<GameSceneProps> = ({
     const maxTargetDpr = isSoftwareGl
       ? 1
       : isTouchDevice
-        ? 1.2
-        : 1.5;
+        ? 1.75
+        : 2.0;
     const getCrispDpr = (quality: 'high' | 'standard', adaptiveLow = false) => {
       if (isSoftwareGl) return 1;
       const devDpr = window.devicePixelRatio || 1.25;
       if (isTouchDevice) {
-        return quality === 'high' && !adaptiveLow ? Math.min(devDpr, maxTargetDpr) : Math.min(devDpr, 1);
+        return quality === 'high'
+          ? Math.min(devDpr, adaptiveLow ? 1.35 : maxTargetDpr)
+          : Math.min(devDpr, 1.3);
       }
       return quality === 'high'
-        ? Math.min(devDpr, adaptiveLow ? 1.25 : maxTargetDpr)
-        : Math.min(devDpr, 1.25);
+        ? Math.min(devDpr, adaptiveLow ? 1.5 : maxTargetDpr)
+        : Math.min(devDpr, 1.35);
     };
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl && !isTouchDevice,
+      antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = isTouchDevice ? 1.26 : 1.14;
+    renderer.toneMappingExposure = isTouchDevice ? 1.16 : 1.14;
     renderer.setPixelRatio(getCrispDpr(stateRef.current.settings.displayQuality));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.shadowMap.enabled =
       !isSoftwareGl && stateRef.current.settings.displayQuality === 'high';
     renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.type = isTouchDevice ? THREE.BasicShadowMap : THREE.PCFShadowMap;
+    renderer.shadowMap.type = isTouchDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -952,18 +954,18 @@ export const GameScene: React.FC<GameSceneProps> = ({
     scene.background = new THREE.Color(0x5bc0f8);
     scene.fog = new THREE.Fog(
       0x5bc0f8,
-      isTouchDevice ? 52 : 95,
-      isTouchDevice ? 126 : 245
+      isTouchDevice ? 74 : 105,
+      isTouchDevice ? 195 : 265
     );
 
     let pmremEnvTexture: THREE.Texture | null = null;
-    if (!isSoftwareGl && !isTouchDevice) {
+    if (!isSoftwareGl) {
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
       pmremEnvTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
       if (stateRef.current.settings.displayQuality === 'high') {
         scene.environment = pmremEnvTexture;
       }
-      scene.environmentIntensity = 0.42;
+      scene.environmentIntensity = isTouchDevice ? 0.44 : 0.46;
       pmremGenerator.dispose();
     }
 
@@ -977,33 +979,33 @@ export const GameScene: React.FC<GameSceneProps> = ({
       computeFovForAspect(initAspect, Boolean(stateRef.current.settings.wideFov)),
       initAspect,
       0.24,
-      isTouchDevice ? 300 : 950
+      isTouchDevice ? 620 : 950
     );
 
-    const ambientFill = new THREE.AmbientLight(0xfff7ed, isTouchDevice ? 0.5 : 0.24);
+    const ambientFill = new THREE.AmbientLight(0xfff7ed, isTouchDevice ? 0.3 : 0.24);
     scene.add(ambientFill);
 
-    const hemiLight = new THREE.HemisphereLight(0xbbe8ff, 0x4f7736, isTouchDevice ? 0.94 : 0.88);
+    const hemiLight = new THREE.HemisphereLight(0xbbe8ff, 0x4f7736, isTouchDevice ? 0.9 : 0.88);
     scene.add(hemiLight);
 
     const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.65);
     sunLight.position.set(18, 26, 16);
     sunLight.castShadow = !isSoftwareGl && stateRef.current.settings.displayQuality === 'high';
-    const shadowRes = isSoftwareGl || isTouchDevice ? 512 : 1024;
-    const shadowSpan = isTouchDevice ? 12 : 22;
+    const shadowRes = isSoftwareGl ? 512 : isTouchDevice ? 1024 : 2048;
+    const shadowSpan = isTouchDevice ? 18 : 26;
     sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = isTouchDevice ? 56 : 88;
+    sunLight.shadow.camera.far = isTouchDevice ? 72 : 96;
     sunLight.shadow.camera.left = -shadowSpan;
     sunLight.shadow.camera.right = shadowSpan;
     sunLight.shadow.camera.top = shadowSpan;
     sunLight.shadow.camera.bottom = -shadowSpan;
-    sunLight.shadow.bias = -0.0011;
-    sunLight.shadow.normalBias = 0.045;
+    sunLight.shadow.bias = -0.0006;
+    sunLight.shadow.normalBias = 0.03;
     scene.add(sunLight);
     scene.add(sunLight.target);
 
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, isTouchDevice ? 0.58 : 0.42);
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, isTouchDevice ? 0.48 : 0.42);
     rimLight.position.set(-16, 12, -18);
     scene.add(rimLight);
 
@@ -1164,6 +1166,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
     loadProgressCallbackRef.current?.(88, 'Finishing 3D shaders...');
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
+      if (renderer.shadowMap.enabled) {
+        renderer.shadowMap.needsUpdate = true;
+      }
     }
     loadProgressCallbackRef.current?.(95, 'Entering neighborhood...');
 
@@ -1795,13 +1800,13 @@ export const GameScene: React.FC<GameSceneProps> = ({
       }
 
       if (isNight) {
-        ambientFill.intensity = isTouchDevice ? 0.56 : 0.34;
+        ambientFill.intensity = isTouchDevice ? 0.38 : 0.32;
       } else if (isDawn) {
-        ambientFill.intensity = isTouchDevice ? 0.5 : 0.28;
+        ambientFill.intensity = isTouchDevice ? 0.34 : 0.28;
       } else if (isDusk) {
-        ambientFill.intensity = isTouchDevice ? 0.52 : 0.3;
+        ambientFill.intensity = isTouchDevice ? 0.35 : 0.3;
       } else {
-        ambientFill.intensity = isTouchDevice ? 0.48 : lowQualityTierNow ? 0.34 : 0.24;
+        ambientFill.intensity = isTouchDevice ? 0.3 : lowQualityTierNow ? 0.28 : 0.24;
       }
       if (weather === 'rainy' && lightningFlash > 0.01) {
         ambientFill.intensity += lightningFlash * 0.42;
@@ -1896,12 +1901,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
         qualitySettingsDirty = true;
       }
 
-      // Adaptive FPS scaling: keep foreground sharp while dropping shadows/DPR/distant detail if FPS dips
-      if (!isSoftwareGl && elapsed > 1.8 && !pausedRef.current) {
-        avgFrameDelta = avgFrameDelta * 0.9 + delta * 0.1;
-        const slowThresh = isTouchDevice ? 0.0235 : 0.032;
-        const slowHold = isTouchDevice ? 0.45 : 0.75;
-        const fastThresh = isTouchDevice ? 0.0185 : 0.021;
+      // Adaptive FPS protection: gently trim DPR & shadow refresh stride ONLY on sustained (<24fps) lag without killing shadows/reflections
+      if (!isSoftwareGl && elapsed > 2.2 && !pausedRef.current) {
+        avgFrameDelta = avgFrameDelta * 0.92 + delta * 0.08;
+        const slowThresh = 0.042;
+        const slowHold = 1.6;
+        const fastThresh = 0.03;
         if (avgFrameDelta > slowThresh) {
           slowFrameTime += delta;
           fastFrameTime = 0;
@@ -1912,16 +1917,16 @@ export const GameScene: React.FC<GameSceneProps> = ({
         } else if (adaptiveLowQuality && avgFrameDelta < fastThresh) {
           fastFrameTime += delta;
           slowFrameTime = 0;
-          if (fastFrameTime > 3.2) {
+          if (fastFrameTime > 2.2) {
             adaptiveLowQuality = false;
             qualitySettingsDirty = true;
           }
         } else {
-          slowFrameTime = Math.max(0, slowFrameTime - delta * 0.4);
+          slowFrameTime = Math.max(0, slowFrameTime - delta * 0.5);
         }
       }
       if (qualitySettingsDirty && !isSoftwareGl) {
-        const allowShadows = lastQuality === 'high' && !adaptiveLowQuality;
+        const allowShadows = lastQuality === 'high';
         renderer.setPixelRatio(getCrispDpr(lastQuality, adaptiveLowQuality));
         renderer.shadowMap.enabled = allowShadows;
         sunLight.castShadow = allowShadows;
@@ -1931,7 +1936,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       }
       const lowQualityTier = adaptiveLowQuality || gs.settings.displayQuality !== 'high';
       if (pmremEnvTexture) {
-        const wantEnv = !lowQualityTier;
+        const wantEnv = gs.settings.displayQuality === 'high';
         if (wantEnv && scene.environment !== pmremEnvTexture) {
           scene.environment = pmremEnvTexture;
         } else if (!wantEnv && scene.environment !== null) {
@@ -1940,7 +1945,13 @@ export const GameScene: React.FC<GameSceneProps> = ({
       }
 
       if (!renderer.shadowMap.autoUpdate && renderer.shadowMap.enabled) {
-        const shadowStride = isTouchDevice ? 6 : adaptiveLowQuality ? 4 : 3;
+        const shadowStride = isTouchDevice
+          ? adaptiveLowQuality
+            ? 4
+            : 3
+          : adaptiveLowQuality
+            ? 3
+            : 2;
         shadowFrameCounter = (shadowFrameCounter + 1) % shadowStride;
         if (shadowFrameCounter === 0) {
           renderer.shadowMap.needsUpdate = true;
@@ -3931,23 +3942,23 @@ export const GameScene: React.FC<GameSceneProps> = ({
         drivenPlane || drivenHeli
           ? isTouchDevice
             ? lowQualityTier
-              ? 160
-              : 220
-            : 380
+              ? 230
+              : 290
+            : 400
           : enclosedIndoor
             ? isTouchDevice
-              ? 15
-              : 26
+              ? 20
+              : 28
             : currentRoom === 'living'
               ? isTouchDevice
-                ? 56
-                : 115
+                ? 88
+                : 130
               : isTouchDevice
                 ? lowQualityTier
-                  ? 92
-                  : 122
-                : 235;
-      const detailViewDist = isTouchDevice ? (lowQualityTier ? 22 : 34) : 76;
+                  ? 145
+                  : 185
+                : 260;
+      const detailViewDist = isTouchDevice ? (lowQualityTier ? 38 : 54) : 84;
       const weather = computeWeatherFromState(mins, gs.weatherMode, gs.day);
       const isRainyNow = weather === 'rainy';
       if (scene.fog instanceof THREE.Fog) {
@@ -3958,29 +3969,29 @@ export const GameScene: React.FC<GameSceneProps> = ({
             ? 120
             : drivenPlane || drivenHeli
               ? isTouchDevice
-                ? 96
-                : 170
+                ? 135
+                : 185
               : currentRoom === 'living'
-                ? 90
+                ? 95
                 : isTouchDevice
                   ? lowQualityTier
-                    ? 38
-                    : 52
-                  : 95) * rainFogNearMult;
+                    ? 58
+                    : 74
+                  : 105) * rainFogNearMult;
         const targetFogFar =
           (enclosedIndoor
             ? 340
             : drivenPlane || drivenHeli
               ? isTouchDevice
-                ? 225
-                : 460
+                ? 310
+                : 480
               : currentRoom === 'living'
-                ? 220
+                ? 225
                 : isTouchDevice
                   ? lowQualityTier
-                    ? 98
-                    : 126
-                  : 245) * rainFogFarMult;
+                    ? 150
+                    : 195
+                  : 265) * rainFogFarMult;
         scene.fog.near = THREE.MathUtils.damp(scene.fog.near, targetFogNear, 4.5, delta);
         scene.fog.far = THREE.MathUtils.damp(scene.fog.far, targetFogFar, 4.5, delta);
       }
@@ -5558,6 +5569,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       rainMat.dispose();
       splashGeo.dispose();
       splashMat.dispose();
+      pmremEnvTexture?.dispose();
       renderer.dispose();
       if (canvasEl.parentNode === container) {
         container.removeChild(canvasEl);
