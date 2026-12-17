@@ -55,7 +55,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
       {/* Crisp full-bleed scenic game artwork matching TitleScreen (100% full screen edge-to-edge) */}
       <img
         src={bgSrc}
-        alt="House Wife sunny home and garden"
+        alt="Dream Life sunny home and garden"
         decoding="sync"
         className="absolute inset-0 w-full h-full object-cover object-center"
       />
@@ -71,90 +71,124 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
 
       {/* Full-Screen Scenic Layout: Top Game Logo + Open Center Scene + Clean Bottom Loading Bar */}
       <div className="relative z-10 w-full h-full flex flex-col items-center justify-between pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] landscape:pt-[max(0.45rem,env(safe-area-inset-top))] landscape:pb-[max(0.85rem,env(safe-area-inset-bottom))]">
-        {/* Top Matching Cartoon Golden "HOUSE WIFE" Crest + Day Badge */}
-        <div className="flex flex-col items-center w-full max-w-[280px] sm:max-w-[330px] landscape:max-w-[230px] lg:landscape:max-w-[300px]">
+        {/* Top Matching Cartoon Golden "DREAM LIFE" Crest + Day Badge */}
+        <div className="flex flex-col items-center w-full max-w-[330px] sm:max-w-[400px] landscape:max-w-[270px] lg:landscape:max-w-[350px] mt-4 sm:mt-6 landscape:mt-2">
           <svg
-            viewBox="0 0 600 195"
-            className="w-full h-auto overflow-visible drop-shadow-[0_6px_12px_rgba(30,27,75,0.38)]"
+            viewBox="0 0 600 230"
+            className="w-full h-auto overflow-visible drop-shadow-[0_8px_14px_rgba(30,27,75,0.38)]"
             role="img"
-            aria-label="House Wife"
+            aria-label="Dream Life"
           >
             <defs>
-              <linearGradient id="loadHouseGold" x1="0%" y1="0%" x2="0%" y2="100%">
+              <linearGradient id="loadDreamGold" x1="0%" y1="0%" x2="0%" y2="100%">
                 <stop offset="0%" stopColor="#fffbeb" />
-                <stop offset="30%" stopColor="#fde047" />
-                <stop offset="74%" stopColor="#facc15" />
+                <stop offset="28%" stopColor="#fde047" />
+                <stop offset="72%" stopColor="#facc15" />
                 <stop offset="100%" stopColor="#ea580c" />
               </linearGradient>
-              <linearGradient id="loadWifeGold" x1="0%" y1="0%" x2="0%" y2="100%">
+              <linearGradient id="loadLifeGold" x1="0%" y1="0%" x2="0%" y2="100%">
                 <stop offset="0%" stopColor="#fef9c3" />
-                <stop offset="34%" stopColor="#fde047" />
+                <stop offset="32%" stopColor="#fde047" />
                 <stop offset="78%" stopColor="#f59e0b" />
                 <stop offset="100%" stopColor="#ea580c" />
               </linearGradient>
-              <path id="loadHouseArch" d="M 110 78 Q 300 44 490 78" />
-              <path id="loadWifeArch" d="M 55 148 Q 300 182 545 148" />
+              <path id="loadDreamArch" d="M 60 88 Q 300 46 540 88" />
+              <path id="loadLifeArch" d="M 50 174 Q 300 214 550 174" />
             </defs>
 
-            <g transform="translate(0, 7)">
+            {/* 3D Extruded Shadow Layer */}
+            <g transform="translate(0, 9)">
               <text
                 fontFamily="'Outfit', system-ui, sans-serif"
                 fontWeight="900"
-                fontSize="66"
-                letterSpacing="4"
+                fontSize="86"
+                letterSpacing="5"
                 fill="#451a03"
                 stroke="#451a03"
-                strokeWidth="17"
+                strokeWidth="22"
                 strokeLinejoin="round"
               >
-                <textPath href="#loadHouseArch" startOffset="50%" textAnchor="middle">
-                  HOUSE
+                <textPath href="#loadDreamArch" startOffset="50%" textAnchor="middle">
+                  DREAM
                 </textPath>
               </text>
               <text
                 fontFamily="'Outfit', system-ui, sans-serif"
                 fontWeight="900"
-                fontSize="98"
-                letterSpacing="5"
+                fontSize="122"
+                letterSpacing="6"
                 fill="#451a03"
                 stroke="#451a03"
-                strokeWidth="21"
+                strokeWidth="26"
                 strokeLinejoin="round"
               >
-                <textPath href="#loadWifeArch" startOffset="50%" textAnchor="middle">
-                  WIFE
+                <textPath href="#loadLifeArch" startOffset="50%" textAnchor="middle">
+                  LIFE
                 </textPath>
               </text>
             </g>
 
+            {/* Warm Inner Bevel Layer */}
+            <g transform="translate(0, 4)">
+              <text
+                fontFamily="'Outfit', system-ui, sans-serif"
+                fontWeight="900"
+                fontSize="86"
+                letterSpacing="5"
+                fill="#c2410c"
+                stroke="#7c2d12"
+                strokeWidth="17"
+                strokeLinejoin="round"
+              >
+                <textPath href="#loadDreamArch" startOffset="50%" textAnchor="middle">
+                  DREAM
+                </textPath>
+              </text>
+              <text
+                fontFamily="'Outfit', system-ui, sans-serif"
+                fontWeight="900"
+                fontSize="122"
+                letterSpacing="6"
+                fill="#c2410c"
+                stroke="#7c2d12"
+                strokeWidth="21"
+                strokeLinejoin="round"
+              >
+                <textPath href="#loadLifeArch" startOffset="50%" textAnchor="middle">
+                  LIFE
+                </textPath>
+              </text>
+            </g>
+
+            {/* Main Glossy Golden Face */}
             <text
               fontFamily="'Outfit', system-ui, sans-serif"
               fontWeight="900"
-              fontSize="66"
-              letterSpacing="4"
-              fill="url(#loadHouseGold)"
+              fontSize="86"
+              letterSpacing="5"
+              fill="url(#loadDreamGold)"
               stroke="#78350f"
-              strokeWidth="9"
+              strokeWidth="10"
               strokeLinejoin="round"
               paintOrder="stroke fill"
             >
-              <textPath href="#loadHouseArch" startOffset="50%" textAnchor="middle">
-                HOUSE
+              <textPath href="#loadDreamArch" startOffset="50%" textAnchor="middle">
+                DREAM
               </textPath>
             </text>
             <text
               fontFamily="'Outfit', system-ui, sans-serif"
               fontWeight="900"
-              fontSize="98"
-              letterSpacing="5"
-              fill="url(#loadWifeGold)"
+              fontSize="122"
+              letterSpacing="6"
+              fill="url(#loadLifeGold)"
               stroke="#78350f"
-              strokeWidth="11"
+              strokeWidth="12"
               strokeLinejoin="round"
               paintOrder="stroke fill"
             >
-              <textPath href="#loadWifeArch" startOffset="50%" textAnchor="middle">
-                WIFE
+              <textPath href="#loadLifeArch" startOffset="50%" textAnchor="middle">
+                LIFE
               </textPath>
             </text>
           </svg>

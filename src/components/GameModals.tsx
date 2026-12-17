@@ -1653,7 +1653,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                     <div>
                       <div className="font-bold text-sm text-slate-900">Background Music</div>
                       <div className="text-xs text-slate-500">
-                        Warm acoustic santoor &amp; bamboo flute soundtrack
+                        Modern chill-pop soundtrack with deep bass &amp; lush Rhodes chords
                       </div>
                     </div>
                   </div>

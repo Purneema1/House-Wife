@@ -39,9 +39,10 @@ class SoundEngine {
   private autoUnlockAttached = false;
   private voiceDucking = false;
 
-  // Cozy Procedural Background Music State
+  // Modern Procedural Background Music State
   private musicMasterGain: GainNode | null = null;
   private musicFilter: BiquadFilterNode | null = null;
+  private musicBassBoost: BiquadFilterNode | null = null;
   private musicTimerId: number | null = null;
   private musicStepIndex = 0;
   private musicNextNoteAt = 0;
@@ -643,33 +644,44 @@ class SoundEngine {
   }
 
   private ensureMusicGraph(ctx: AudioContext) {
-    if (this.musicMasterGain && this.musicFilter) return;
+    if (this.musicMasterGain && this.musicFilter && this.musicBassBoost) return;
+
+    // Warm high-cut sheen filter keeping crisp hats clear without harshness
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 3400;
-    filter.Q.value = 0.5;
+    filter.frequency.value = 6800;
+    filter.Q.value = 0.55;
 
+    // Modern warm sub & punch low-shelf boost (+4.5 dB around 105 Hz)
+    const bassBoost = ctx.createBiquadFilter();
+    bassBoost.type = 'lowshelf';
+    bassBoost.frequency.value = 105;
+    bassBoost.gain.value = 4.5;
+
+    // Punchy mastering glue compressor
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -16;
-    comp.knee.value = 14;
-    comp.ratio.value = 3.2;
-    comp.attack.value = 0.01;
-    comp.release.value = 0.22;
+    comp.threshold.value = -14;
+    comp.knee.value = 12;
+    comp.ratio.value = 3.8;
+    comp.attack.value = 0.006;
+    comp.release.value = 0.16;
 
     const master = ctx.createGain();
     master.gain.value = 0;
 
-    filter.connect(comp);
+    filter.connect(bassBoost);
+    bassBoost.connect(comp);
     comp.connect(master);
     master.connect(ctx.destination);
     this.musicFilter = filter;
+    this.musicBassBoost = bassBoost;
     this.musicMasterGain = master;
   }
 
   private getTargetMusicGain(): number {
     if (!this.musicEnabled || this.musicVolume <= 0.001) return 0;
     if (typeof document !== 'undefined' && document.hidden) return 0;
-    const base = 0.62 * this.musicVolume;
+    const base = 0.68 * this.musicVolume;
     if (this.voiceDucking) return base * 0.14;
     if (this.isGamePaused || this.isMenuDucked) return base * 0.82;
     return base;
@@ -685,167 +697,276 @@ class SoundEngine {
     if (!this.musicFilter || !this.musicEnabled || this.musicVolume <= 0.001) return;
     if (typeof document !== 'undefined' && document.hidden) return;
 
-    // Warm 64-step Nepali Cozy Life-Sim Suite (Raga Bhupali / C Major Pentatonic)
-    // Section A (0-31): Sunny Courtyard Morning | Section B (32-63): Himalayan Evening Breeze
+    // Subtle human groove swing on odd 16th-note subdivisions
+    const t = atTime + (step % 2 === 1 ? 0.011 : 0);
+
+    // Modern 128-step (8-bar, 110 BPM) Chill-Pop / Melodic Groove
+    // Progression: Fmaj9 -> G6/9 -> Em9 -> Am9 -> Dm9 -> G13 -> Cmaj9 -> C9/G
     const chordProg = [
-      { bass: 130.81, root: 261.63, third: 329.63, fifth: 392.0 }, // Cmaj
-      { bass: 196.0, root: 196.0, third: 246.94, fifth: 293.66 }, // Gmaj
-      { bass: 220.0, root: 220.0, third: 261.63, fifth: 329.63 }, // Amin
-      { bass: 174.61, root: 174.61, third: 220.0, fifth: 261.63 }, // Fmaj
-      { bass: 130.81, root: 261.63, third: 329.63, fifth: 392.0 }, // Cmaj
-      { bass: 146.83, root: 293.66, third: 349.23, fifth: 440.0 }, // Dmin7 color
-      { bass: 196.0, root: 196.0, third: 246.94, fifth: 293.66 }, // Gmaj
-      { bass: 130.81, root: 261.63, third: 329.63, fifth: 392.0 }, // Cmaj
+      { bass: 87.31, notes: [174.61, 220.0, 261.63, 329.63, 392.0] }, // Fmaj9
+      { bass: 98.0, notes: [196.0, 246.94, 293.66, 329.63, 440.0] }, // G6/9
+      { bass: 82.41, notes: [164.81, 196.0, 246.94, 293.66, 369.99] }, // Em9
+      { bass: 110.0, notes: [220.0, 261.63, 329.63, 392.0, 493.88] }, // Am9
+      { bass: 73.42, notes: [146.83, 174.61, 220.0, 261.63, 329.63] }, // Dm9
+      { bass: 98.0, notes: [196.0, 261.63, 293.66, 349.23, 440.0] }, // G13sus
+      { bass: 65.41, notes: [261.63, 329.63, 392.0, 493.88, 587.33] }, // Cmaj9
+      { bass: 98.0, notes: [261.63, 329.63, 392.0, 493.88, 587.33] }, // Cmaj9/G
     ];
-    const bar = Math.floor(step / 8) % chordProg.length;
-    const sub = step % 8;
+    const bar = Math.floor(step / 16) % chordProg.length;
+    const sub = step % 16;
     const chord = chordProg[bar];
 
-    // 1. Warm acoustic pad chord + soft plucked bass root (beats 0 & 4)
-    if (sub === 0) {
-      [chord.root, chord.third, chord.fifth].forEach((freq, idx) => {
-        const osc = ctx.createOscillator();
-        osc.type = idx === 0 ? 'sine' : 'triangle';
-        osc.frequency.setValueAtTime(freq, atTime);
-        const env = ctx.createGain();
-        const peak = idx === 0 ? 0.16 : 0.085;
-        env.gain.setValueAtTime(0.0008, atTime);
-        env.gain.linearRampToValueAtTime(peak, atTime + 0.18);
-        env.gain.setValueAtTime(peak * 0.85, atTime + 1.85);
-        env.gain.exponentialRampToValueAtTime(0.0008, atTime + 2.55);
-        osc.connect(env);
-        env.connect(this.musicFilter!);
-        osc.start(atTime);
-        osc.stop(atTime + 2.6);
+    // 1. Punchy Modern Kick Drum (deep 808 sub thump + crisp beater transient)
+    const kickHit =
+      sub === 0 ||
+      sub === 4 ||
+      sub === 8 ||
+      sub === 12 ||
+      (bar % 2 === 1 && sub === 14);
+    if (kickHit) {
+      const isPickup = sub === 14;
+      const kBody = ctx.createOscillator();
+      kBody.type = 'sine';
+      kBody.frequency.setValueAtTime(isPickup ? 105 : 124, t);
+      kBody.frequency.exponentialRampToValueAtTime(43, t + 0.14);
+
+      const kGain = ctx.createGain();
+      const kPeak = isPickup ? 0.2 : 0.34;
+      kGain.gain.setValueAtTime(0.001, t);
+      kGain.gain.linearRampToValueAtTime(kPeak, t + 0.005);
+      kGain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+
+      kBody.connect(kGain);
+      kGain.connect(this.musicFilter!);
+      kBody.start(t);
+      kBody.stop(t + 0.22);
+
+      // Subtle punch click for phone-speaker translation
+      const kClick = ctx.createOscillator();
+      kClick.type = 'triangle';
+      kClick.frequency.setValueAtTime(960, t);
+      kClick.frequency.exponentialRampToValueAtTime(185, t + 0.022);
+      const cGain = ctx.createGain();
+      cGain.gain.setValueAtTime(isPickup ? 0.045 : 0.085, t);
+      cGain.gain.exponentialRampToValueAtTime(0.001, t + 0.026);
+      kClick.connect(cGain);
+      cGain.connect(this.musicFilter!);
+      kClick.start(t);
+      kClick.stop(t + 0.032);
+    }
+
+    // 2. Modern Groove Bassline (Pure Deep Sub + Warm Resonant Funk Synth Pluck)
+    const bassPattern: Record<number, { mult: number; dur: number; vel: number }> = {
+      0: { mult: 1.0, dur: 0.34, vel: 1.0 },
+      3: { mult: 2.0, dur: 0.18, vel: 0.58 },
+      6: { mult: 1.0, dur: 0.24, vel: 0.88 },
+      8: { mult: 1.5, dur: 0.28, vel: 0.82 },
+      11: { mult: 2.0, dur: 0.2, vel: 0.64 },
+      14: { mult: bar === 7 ? 1.122 : 1.5, dur: 0.22, vel: 0.72 },
+    };
+    const bStep = bassPattern[sub];
+    if (bStep) {
+      const subFreq = Math.max(62, chord.bass * (bStep.mult === 1.0 ? 1 : bStep.mult === 2.0 ? 2 : bStep.mult));
+      // Deep pure sine sub-bass
+      const subOsc = ctx.createOscillator();
+      subOsc.type = 'sine';
+      subOsc.frequency.setValueAtTime(subFreq, t);
+      const subEnv = ctx.createGain();
+      const sPeak = 0.28 * bStep.vel;
+      subEnv.gain.setValueAtTime(0.001, t);
+      subEnv.gain.linearRampToValueAtTime(sPeak, t + (sub === 0 ? 0.028 : 0.012));
+      subEnv.gain.exponentialRampToValueAtTime(0.001, t + bStep.dur);
+      subOsc.connect(subEnv);
+      subEnv.connect(this.musicFilter!);
+      subOsc.start(t);
+      subOsc.stop(t + bStep.dur + 0.03);
+
+      // Warm filtered sawtooth bass overtone so bassline grooves clearly on mobile speakers too
+      const harmOsc = ctx.createOscillator();
+      harmOsc.type = 'sawtooth';
+      harmOsc.frequency.setValueAtTime(chord.bass < 78 ? subFreq * 2 : subFreq, t);
+
+      const bassLp = ctx.createBiquadFilter();
+      bassLp.type = 'lowpass';
+      bassLp.Q.value = 2.1;
+      bassLp.frequency.setValueAtTime(520, t);
+      bassLp.frequency.exponentialRampToValueAtTime(165, t + bStep.dur * 0.85);
+
+      const harmEnv = ctx.createGain();
+      const hPeak = 0.125 * bStep.vel;
+      harmEnv.gain.setValueAtTime(0.001, t);
+      harmEnv.gain.linearRampToValueAtTime(hPeak, t + 0.012);
+      harmEnv.gain.exponentialRampToValueAtTime(0.001, t + bStep.dur);
+
+      harmOsc.connect(bassLp);
+      bassLp.connect(harmEnv);
+      harmEnv.connect(this.musicFilter!);
+      harmOsc.start(t);
+      harmOsc.stop(t + bStep.dur + 0.03);
+    }
+
+    // 3. Modern Snare / Rim-Clap Backbeat (steps 4 & 12) + Silky 16th Hi-Hat Groove
+    if (sub === 4 || sub === 12) {
+      const clapNoise = ctx.createBufferSource();
+      clapNoise.buffer = this.getPinkNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1780, t);
+      bp.Q.value = 1.15;
+      const cEnv = ctx.createGain();
+      cEnv.gain.setValueAtTime(0.001, t);
+      cEnv.gain.linearRampToValueAtTime(0.115, t + 0.005);
+      cEnv.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      clapNoise.connect(bp);
+      bp.connect(cEnv);
+      cEnv.connect(this.musicFilter!);
+      clapNoise.start(t);
+      clapNoise.stop(t + 0.12);
+
+      // Warm rimshot body
+      const rim = ctx.createOscillator();
+      rim.type = 'triangle';
+      rim.frequency.setValueAtTime(220, t);
+      rim.frequency.exponentialRampToValueAtTime(132, t + 0.05);
+      const rEnv = ctx.createGain();
+      rEnv.gain.setValueAtTime(0.095, t);
+      rEnv.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+      rim.connect(rEnv);
+      rEnv.connect(this.musicFilter!);
+      rim.start(t);
+      rim.stop(t + 0.07);
+    }
+
+    // Crispy silky hi-hats
+    const isEvenHat = sub % 2 === 0;
+    const isGhostHat = sub === 3 || sub === 7 || sub === 11 || sub === 15;
+    const isOpenHat = bar % 2 === 1 && sub === 14;
+    if (isEvenHat || isGhostHat || isOpenHat) {
+      const hat = ctx.createBufferSource();
+      hat.buffer = this.getPinkNoiseBuffer(ctx);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(isOpenHat ? 6400 : 7500, t);
+      const hEnv = ctx.createGain();
+      const hatGain = isOpenHat ? 0.052 : isEvenHat ? (sub % 4 === 2 ? 0.044 : 0.03) : 0.018;
+      const hatDur = isOpenHat ? 0.15 : 0.036;
+      hEnv.gain.setValueAtTime(0.0005, t);
+      hEnv.gain.linearRampToValueAtTime(hatGain, t + 0.004);
+      hEnv.gain.exponentialRampToValueAtTime(0.0005, t + hatDur);
+      hat.connect(hp);
+      hp.connect(hEnv);
+      hEnv.connect(this.musicFilter!);
+      hat.start(t, Math.random() * 1.5);
+      hat.stop(t + hatDur + 0.015);
+    }
+
+    // 4. Lush Warm Rhodes / Electric Piano Chords (sidechain-style soft swell + offbeat stabs)
+    const isPadDownbeat = sub === 0;
+    const isOffbeatStab = sub === 6 || (bar % 2 === 0 && sub === 10);
+    if (isPadDownbeat || isOffbeatStab) {
+      const dur = isPadDownbeat ? 0.95 : 0.42;
+      const swellIn = isPadDownbeat ? 0.065 : 0.018;
+      const chordPeakScale = isPadDownbeat ? 1.0 : 0.72;
+      chord.notes.forEach((freq, idx) => {
+        const ep = ctx.createOscillator();
+        ep.type = idx % 2 === 0 ? 'sine' : 'triangle';
+        ep.frequency.setValueAtTime(freq, t);
+        if (idx > 0) ep.detune.setValueAtTime(idx % 2 === 1 ? 3.5 : -3.5, t);
+
+        const epEnv = ctx.createGain();
+        const peak = (idx === 0 ? 0.062 : 0.044) * chordPeakScale;
+        epEnv.gain.setValueAtTime(0.0008, t);
+        epEnv.gain.linearRampToValueAtTime(peak, t + swellIn);
+        epEnv.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+
+        ep.connect(epEnv);
+        epEnv.connect(this.musicFilter!);
+        ep.start(t);
+        ep.stop(t + dur + 0.04);
       });
     }
 
-    if (sub === 0 || sub === 4) {
-      const bass = ctx.createOscillator();
-      bass.type = 'sine';
-      bass.frequency.setValueAtTime(sub === 0 ? chord.bass : chord.bass * 1.5, atTime);
-      const bEnv = ctx.createGain();
-      bEnv.gain.setValueAtTime(0.001, atTime);
-      bEnv.gain.linearRampToValueAtTime(0.22, atTime + 0.025);
-      bEnv.gain.exponentialRampToValueAtTime(0.001, atTime + 0.85);
-      bass.connect(bEnv);
-      bEnv.connect(this.musicFilter!);
-      bass.start(atTime);
-      bass.stop(atTime + 0.9);
-    }
-
-    // 2. Flowing Santoor / Acoustic Guitar arpeggio
-    const melodyPattern: (number | null)[] = [
-      // Section A
-      523.25, 659.25, 783.99, 659.25, 587.33, 523.25, 392.0, 440.0,
-      587.33, 783.99, 880.0, 783.99, 659.25, 587.33, 493.88, 392.0,
-      523.25, 659.25, 880.0, 783.99, 659.25, 523.25, 440.0, 523.25,
-      587.33, 659.25, 783.99, null, 659.25, 587.33, 523.25, 392.0,
-      // Section B
-      659.25, 783.99, 1046.5, 880.0, 783.99, 659.25, 587.33, 523.25,
-      587.33, 659.25, 880.0, 783.99, 659.25, 587.33, 440.0, 523.25,
-      587.33, 783.99, 987.77, 880.0, 783.99, 659.25, 587.33, 493.88,
-      523.25, 659.25, 783.99, 659.25, 523.25, null, 392.0, null,
+    // 5. Catchy Modern Marimba Pluck Hook + Airy Lead & Echo Tail (128-step melody)
+    const hookMelody: (number | null)[] = [
+      // Bar 0 (Fmaj9)
+      659.25, null, 783.99, null, 659.25, null, 523.25, null, null, null, 587.33, null, 659.25, null, 523.25, null,
+      // Bar 1 (G6/9)
+      587.33, null, 659.25, null, 783.99, null, 659.25, null, null, null, 587.33, null, 493.88, null, 440.0, null,
+      // Bar 2 (Em9)
+      493.88, null, 587.33, null, 659.25, null, 783.99, null, null, null, 659.25, null, 587.33, null, 493.88, null,
+      // Bar 3 (Am9)
+      523.25, null, 659.25, null, 783.99, null, 880.0, null, null, null, 783.99, null, 659.25, null, 523.25, null,
+      // Bar 4 (Dm9 - Chorus lift)
+      880.0, null, 783.99, null, 659.25, null, 587.33, null, 659.25, null, 783.99, null, 880.0, null, null, null,
+      // Bar 5 (G13)
+      987.77, null, 880.0, null, 783.99, null, 659.25, null, 783.99, null, 880.0, null, 783.99, null, 659.25, null,
+      // Bar 6 (Cmaj9 - Euphoric peak)
+      1046.5, null, null, 987.77, 880.0, null, 783.99, null, 659.25, null, 783.99, null, 880.0, null, 1046.5, null,
+      // Bar 7 (Turnaround)
+      783.99, null, 659.25, null, 587.33, null, 523.25, null, null, null, 659.25, null, 523.25, null, null, null,
     ];
-    const note = melodyPattern[step % melodyPattern.length];
-    if (note) {
-      const pluck = ctx.createOscillator();
-      pluck.type = 'triangle';
-      pluck.frequency.setValueAtTime(note, atTime);
+    const mFreq = hookMelody[step % hookMelody.length];
+    if (mFreq) {
+      const isChorus = bar >= 4;
+      const playPluck = (noteTime: number, volScale: number) => {
+        const core = ctx.createOscillator();
+        core.type = isChorus ? 'triangle' : 'sine';
+        core.frequency.setValueAtTime(mFreq, noteTime);
 
-      const overtone = ctx.createOscillator();
-      overtone.type = 'sine';
-      overtone.frequency.setValueAtTime(note * 2, atTime);
-      const overGain = ctx.createGain();
-      overGain.gain.value = 0.25;
+        const bell = ctx.createOscillator();
+        bell.type = 'sine';
+        bell.frequency.setValueAtTime(mFreq * 2, noteTime);
+        const bellGain = ctx.createGain();
+        bellGain.gain.value = isChorus ? 0.24 : 0.32;
 
-      const env = ctx.createGain();
-      const accent = sub % 2 === 0 ? 0.165 : 0.115;
-      env.gain.setValueAtTime(0.0008, atTime);
-      env.gain.linearRampToValueAtTime(accent, atTime + 0.015);
-      env.gain.exponentialRampToValueAtTime(0.0008, atTime + 0.72);
+        const env = ctx.createGain();
+        const peak = (isChorus ? 0.115 : 0.105) * volScale;
+        env.gain.setValueAtTime(0.0008, noteTime);
+        env.gain.linearRampToValueAtTime(peak, noteTime + 0.01);
+        env.gain.exponentialRampToValueAtTime(0.0008, noteTime + (isChorus ? 0.48 : 0.38));
 
-      pluck.connect(env);
-      overtone.connect(overGain);
-      overGain.connect(env);
-      env.connect(this.musicFilter!);
-      pluck.start(atTime);
-      overtone.start(atTime);
-      pluck.stop(atTime + 0.76);
-      overtone.stop(atTime + 0.76);
+        core.connect(env);
+        bell.connect(bellGain);
+        bellGain.connect(env);
+        env.connect(this.musicFilter!);
+        core.start(noteTime);
+        bell.start(noteTime);
+        core.stop(noteTime + 0.52);
+        bell.stop(noteTime + 0.52);
+      };
+
+      playPluck(t, 1.0);
+      // Soft modern dotted-eighth stereo echo tail
+      playPluck(t + 0.408, 0.24);
     }
 
-    // 3. Soft Madal / Brushed Rhythm Pulse
-    if (sub === 0 || sub === 3 || sub === 6) {
-      const madal = ctx.createOscillator();
-      madal.type = 'sine';
-      madal.frequency.setValueAtTime(sub === 0 ? 115 : 155, atTime);
-      madal.frequency.exponentialRampToValueAtTime(62, atTime + 0.09);
-      const mEnv = ctx.createGain();
-      mEnv.gain.setValueAtTime(0.001, atTime);
-      mEnv.gain.linearRampToValueAtTime(sub === 0 ? 0.11 : 0.065, atTime + 0.008);
-      mEnv.gain.exponentialRampToValueAtTime(0.001, atTime + 0.11);
-      madal.connect(mEnv);
-      mEnv.connect(this.musicFilter!);
-      madal.start(atTime);
-      madal.stop(atTime + 0.13);
-    }
-    if (sub === 2 || sub === 6) {
-      const shaker = ctx.createBufferSource();
-      shaker.buffer = this.getPinkNoiseBuffer(ctx);
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'bandpass';
-      hp.frequency.setValueAtTime(2400, atTime);
-      hp.Q.value = 1.5;
-      const sEnv = ctx.createGain();
-      sEnv.gain.setValueAtTime(0.0005, atTime);
-      sEnv.gain.linearRampToValueAtTime(0.036, atTime + 0.01);
-      sEnv.gain.exponentialRampToValueAtTime(0.0005, atTime + 0.075);
-      shaker.connect(hp);
-      hp.connect(sEnv);
-      sEnv.connect(this.musicFilter!);
-      shaker.start(atTime);
-      shaker.stop(atTime + 0.095);
-    }
-
-    // 4. Expressive Bamboo Bansuri Flute lead phrase every 4 steps
-    const fluteLead: (number | null)[] = [
-      659.25, null, null, null, 783.99, null, null, null,
-      880.0, null, null, null, 783.99, null, null, null,
-      659.25, null, null, null, 587.33, null, null, null,
-      523.25, null, null, null, null, null, null, null,
-      783.99, null, null, null, 1046.5, null, null, null,
-      880.0, null, null, null, 783.99, null, null, null,
-      659.25, null, null, null, 587.33, null, null, null,
-      523.25, null, null, null, null, null, null, null,
-    ];
-    const fFreq = fluteLead[step % fluteLead.length];
-    if (fFreq) {
-      const flute = ctx.createOscillator();
-      flute.type = 'sine';
-      flute.frequency.setValueAtTime(fFreq * 0.985, atTime);
-      flute.frequency.linearRampToValueAtTime(fFreq, atTime + 0.11);
+    // Airy warm synth pad shimmer sustain in Chorus (bars 4 & 6)
+    if (sub === 0 && (bar === 4 || bar === 6)) {
+      const leadFreq = bar === 4 ? 1046.5 : 1318.51;
+      const air = ctx.createOscillator();
+      air.type = 'sine';
+      air.frequency.setValueAtTime(leadFreq * 0.992, t);
+      air.frequency.linearRampToValueAtTime(leadFreq, t + 0.14);
 
       const vib = ctx.createOscillator();
       vib.type = 'sine';
-      vib.frequency.value = 5.2;
+      vib.frequency.value = 5.4;
       const vibDepth = ctx.createGain();
-      vibDepth.gain.value = 3.4;
+      vibDepth.gain.value = 3.2;
       vib.connect(vibDepth);
-      vibDepth.connect(flute.frequency);
+      vibDepth.connect(air.frequency);
 
-      const fEnv = ctx.createGain();
-      fEnv.gain.setValueAtTime(0.0006, atTime);
-      fEnv.gain.linearRampToValueAtTime(0.11, atTime + 0.18);
-      fEnv.gain.setValueAtTime(0.095, atTime + 0.72);
-      fEnv.gain.exponentialRampToValueAtTime(0.0006, atTime + 1.15);
+      const aEnv = ctx.createGain();
+      aEnv.gain.setValueAtTime(0.0006, t);
+      aEnv.gain.linearRampToValueAtTime(0.048, t + 0.22);
+      aEnv.gain.exponentialRampToValueAtTime(0.0006, t + 1.45);
 
-      flute.connect(fEnv);
-      fEnv.connect(this.musicFilter!);
-      flute.start(atTime);
-      vib.start(atTime);
-      flute.stop(atTime + 1.2);
-      vib.stop(atTime + 1.2);
+      air.connect(aEnv);
+      aEnv.connect(this.musicFilter!);
+      air.start(t);
+      vib.start(t);
+      air.stop(t + 1.5);
+      vib.stop(t + 1.5);
     }
   }
 
@@ -865,17 +986,18 @@ class SoundEngine {
       if (!this.ctx || this.ctx.state !== 'running') return;
       this.updateMusicGain();
       if (!this.musicEnabled || this.musicVolume <= 0.001) return;
-      const stepSec = 0.32;
-      const lookahead = this.ctx.currentTime + 0.42;
+      // 110 BPM 16th-note grid (~0.136s per step, 128 steps = 8-bar modern loop)
+      const stepSec = 0.13636;
+      const lookahead = this.ctx.currentTime + 0.34;
       if (this.musicNextNoteAt < this.ctx.currentTime - 0.5) {
         this.musicNextNoteAt = this.ctx.currentTime + 0.03;
       }
       while (this.musicNextNoteAt < lookahead) {
         this.scheduleMusicBeat(this.ctx, this.musicNextNoteAt, this.musicStepIndex);
-        this.musicStepIndex = (this.musicStepIndex + 1) % 64;
+        this.musicStepIndex = (this.musicStepIndex + 1) % 128;
         this.musicNextNoteAt += stepSec;
       }
-    }, 120);
+    }, 85);
   }
 
   public syncMusicSettings(
@@ -1840,24 +1962,35 @@ class SoundEngine {
   }
 
   playTap() {
-    this.playTone(540, 720, 0.065, 'triangle', 0.11);
+    // Tactile modern soft-pop UI click + subtle warm sub thump
+    this.playTone(215, 92, 0.048, 'sine', 0.095, 0);
+    this.playTone(760, 1140, 0.052, 'triangle', 0.08, 0);
   }
 
   playCoin() {
-    this.playTone(987, 987, 0.08, 'sine', 0.14, 0);
-    this.playTone(1318, 1318, 0.18, 'sine', 0.14, 0.07);
+    // Crisp sparkling modern reward bell + warm bass pulse
+    this.playTone(175, 110, 0.09, 'sine', 0.11, 0);
+    this.playTone(987.77, 987.77, 0.09, 'sine', 0.13, 0);
+    this.playTone(1318.51, 1318.51, 0.22, 'sine', 0.14, 0.065);
+    this.playTone(1975.53, 1975.53, 0.16, 'sine', 0.06, 0.075);
   }
 
   playSuccess() {
-    this.playTone(523.25, 523.25, 0.1, 'triangle', 0.14, 0);
-    this.playTone(659.25, 659.25, 0.1, 'triangle', 0.14, 0.08);
-    this.playTone(783.99, 783.99, 0.24, 'triangle', 0.16, 0.16);
+    // Uplifting modern Maj9 chime with warm bass anchor
+    this.playTone(130.81, 130.81, 0.32, 'sine', 0.13, 0);
+    this.playTone(523.25, 523.25, 0.12, 'triangle', 0.11, 0);
+    this.playTone(659.25, 659.25, 0.14, 'triangle', 0.115, 0.07);
+    this.playTone(783.99, 783.99, 0.22, 'triangle', 0.12, 0.14);
+    this.playTone(1174.66, 1174.66, 0.32, 'sine', 0.09, 0.2);
   }
 
   playLevelUp() {
-    const notes = [523.25, 659.25, 783.99, 1046.5];
+    // Celebratory modern synth chord fanfare + deep warm sub swell
+    this.playTone(130.81, 130.81, 0.65, 'sine', 0.17, 0);
+    this.playTone(261.63, 261.63, 0.55, 'triangle', 0.11, 0.02);
+    const notes = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51];
     notes.forEach((n, i) => {
-      this.playTone(n, n * 1.02, 0.22, 'triangle', 0.16, i * 0.09);
+      this.playTone(n, n * 1.01, 0.26, i >= 4 ? 'sine' : 'triangle', 0.13, i * 0.075);
     });
   }
 
@@ -2501,7 +2634,16 @@ class SoundEngine {
   }
 
   playJump() {
-    this.playTone(250, 480, 0.13, 'sine', 0.095);
+    // Snappy bouncy modern whoosh-pop
+    this.playTone(195, 520, 0.13, 'sine', 0.11, 0);
+    this.playNoise({
+      filterType: 'bandpass',
+      startFreq: 900,
+      endFreq: 1800,
+      q: 1.4,
+      duration: 0.08,
+      volume: 0.045,
+    });
   }
 
   playFestivalBeat(laneIdx: number, quality: 'perfect' | 'good' | 'miss') {
@@ -2509,23 +2651,24 @@ class SoundEngine {
       this.playTone(150, 95, 0.12, 'triangle', 0.07);
       return;
     }
-    const scale = [523.25, 587.33, 659.25, 783.99];
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0];
     const freq = scale[Math.abs(laneIdx) % scale.length];
-    // Warm Madal hand-drum thump + bright festive bell tone
-    this.playTone(135, 78, 0.09, 'sine', quality === 'perfect' ? 0.14 : 0.09, 0);
+    // Punchy modern sub-kick thump + crisp festive shimmer tone
+    this.playTone(125, 52, 0.14, 'sine', quality === 'perfect' ? 0.18 : 0.11, 0);
     this.playTone(
       freq,
-      quality === 'perfect' ? freq * 1.03 : freq,
-      quality === 'perfect' ? 0.18 : 0.12,
+      quality === 'perfect' ? freq * 1.02 : freq,
+      quality === 'perfect' ? 0.2 : 0.13,
       'triangle',
       quality === 'perfect' ? 0.13 : 0.08,
-      0.01
+      0.008
     );
   }
 
   playFestivalServe() {
-    this.playTone(659.25, 659.25, 0.08, 'sine', 0.1, 0);
-    this.playTone(987.77, 1046.5, 0.16, 'triangle', 0.12, 0.07);
+    this.playTone(146.83, 98, 0.11, 'sine', 0.11, 0);
+    this.playTone(659.25, 659.25, 0.09, 'sine', 0.11, 0);
+    this.playTone(987.77, 1046.5, 0.18, 'triangle', 0.12, 0.065);
   }
 }
 
