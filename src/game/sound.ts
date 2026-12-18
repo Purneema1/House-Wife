@@ -1,4 +1,6 @@
-// Procedural Web Audio API Sound Effects, Real Rainfall, Vehicle Traffic & AI Voice Playback
+// Procedural Web Audio API Sound Effects, Real Rainfall, Vehicle Traffic, Background MP3 Song & AI Voice Playback
+
+const BG_MUSIC_URL = '/assets/aistudio/massobeats_-_gingersweet__freetouse.com__cdc21824.mp3';
 
 export interface AmbientAudioState {
   raining: boolean;
@@ -39,13 +41,15 @@ class SoundEngine {
   private autoUnlockAttached = false;
   private voiceDucking = false;
 
-  // Modern Procedural Background Music State
+  // Looped Background Soundtrack State
   private musicMasterGain: GainNode | null = null;
-  private musicFilter: BiquadFilterNode | null = null;
-  private musicBassBoost: BiquadFilterNode | null = null;
-  private musicTimerId: number | null = null;
-  private musicStepIndex = 0;
-  private musicNextNoteAt = 0;
+  private bgMusicBuffer: AudioBuffer | null = null;
+  private bgMusicLoadPromise: Promise<AudioBuffer | null> | null = null;
+  private bgMusicSource: AudioBufferSourceNode | null = null;
+  private bgMusicStartedAt = 0;
+  private bgMusicOffset = 0;
+  private bgMusicFallbackEl: HTMLAudioElement | null = null;
+  private bgMusicUsingFallback = false;
   private isGamePaused = false;
   private isMenuDucked = false;
   private tvAudioTimerId: number | null = null;
@@ -125,6 +129,7 @@ class SoundEngine {
         if (this.ctx && this.musicMasterGain) {
           this.musicMasterGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
         }
+        this.stopBackgroundMusic(true);
       } else if (this.ctx) {
         this.ctx
           .resume()
@@ -644,360 +649,164 @@ class SoundEngine {
   }
 
   private ensureMusicGraph(ctx: AudioContext) {
-    if (this.musicMasterGain && this.musicFilter && this.musicBassBoost) return;
-
-    // Warm high-cut sheen filter keeping crisp hats clear without harshness
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 6800;
-    filter.Q.value = 0.55;
-
-    // Modern warm sub & punch low-shelf boost (+4.5 dB around 105 Hz)
-    const bassBoost = ctx.createBiquadFilter();
-    bassBoost.type = 'lowshelf';
-    bassBoost.frequency.value = 105;
-    bassBoost.gain.value = 4.5;
-
-    // Punchy mastering glue compressor
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.knee.value = 12;
-    comp.ratio.value = 3.8;
-    comp.attack.value = 0.006;
-    comp.release.value = 0.16;
-
-    const master = ctx.createGain();
-    master.gain.value = 0;
-
-    filter.connect(bassBoost);
-    bassBoost.connect(comp);
-    comp.connect(master);
-    master.connect(ctx.destination);
-    this.musicFilter = filter;
-    this.musicBassBoost = bassBoost;
-    this.musicMasterGain = master;
+    if (!this.musicMasterGain) {
+      const master = ctx.createGain();
+      master.gain.value = 0;
+      master.connect(ctx.destination);
+      this.musicMasterGain = master;
+    }
   }
 
   private getTargetMusicGain(): number {
     if (!this.musicEnabled || this.musicVolume <= 0.001) return 0;
     if (typeof document !== 'undefined' && document.hidden) return 0;
-    const base = 0.68 * this.musicVolume;
+    const base = 0.62 * this.musicVolume;
     if (this.voiceDucking) return base * 0.14;
-    if (this.isGamePaused || this.isMenuDucked) return base * 0.82;
+    if (this.isGamePaused || this.isMenuDucked) return base * 0.78;
     return base;
   }
 
   private updateMusicGain() {
-    if (!this.ctx || !this.musicMasterGain) return;
-    const now = this.ctx.currentTime;
-    this.musicMasterGain.gain.setTargetAtTime(this.getTargetMusicGain(), now, 0.12);
+    const target = this.getTargetMusicGain();
+    if (this.ctx && this.musicMasterGain) {
+      this.musicMasterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.12);
+    }
+    if (this.bgMusicFallbackEl) {
+      this.bgMusicFallbackEl.volume = Math.max(0, Math.min(1, target));
+    }
   }
 
-  private scheduleMusicBeat(ctx: AudioContext, atTime: number, step: number) {
-    if (!this.musicFilter || !this.musicEnabled || this.musicVolume <= 0.001) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
-
-    // Subtle human groove swing on odd 16th-note subdivisions
-    const t = atTime + (step % 2 === 1 ? 0.011 : 0);
-
-    // Modern 128-step (8-bar, 110 BPM) Chill-Pop / Melodic Groove
-    // Progression: Fmaj9 -> G6/9 -> Em9 -> Am9 -> Dm9 -> G13 -> Cmaj9 -> C9/G
-    const chordProg = [
-      { bass: 87.31, notes: [174.61, 220.0, 261.63, 329.63, 392.0] }, // Fmaj9
-      { bass: 98.0, notes: [196.0, 246.94, 293.66, 329.63, 440.0] }, // G6/9
-      { bass: 82.41, notes: [164.81, 196.0, 246.94, 293.66, 369.99] }, // Em9
-      { bass: 110.0, notes: [220.0, 261.63, 329.63, 392.0, 493.88] }, // Am9
-      { bass: 73.42, notes: [146.83, 174.61, 220.0, 261.63, 329.63] }, // Dm9
-      { bass: 98.0, notes: [196.0, 261.63, 293.66, 349.23, 440.0] }, // G13sus
-      { bass: 65.41, notes: [261.63, 329.63, 392.0, 493.88, 587.33] }, // Cmaj9
-      { bass: 98.0, notes: [261.63, 329.63, 392.0, 493.88, 587.33] }, // Cmaj9/G
-    ];
-    const bar = Math.floor(step / 16) % chordProg.length;
-    const sub = step % 16;
-    const chord = chordProg[bar];
-
-    // 1. Punchy Modern Kick Drum (deep 808 sub thump + crisp beater transient)
-    const kickHit =
-      sub === 0 ||
-      sub === 4 ||
-      sub === 8 ||
-      sub === 12 ||
-      (bar % 2 === 1 && sub === 14);
-    if (kickHit) {
-      const isPickup = sub === 14;
-      const kBody = ctx.createOscillator();
-      kBody.type = 'sine';
-      kBody.frequency.setValueAtTime(isPickup ? 105 : 124, t);
-      kBody.frequency.exponentialRampToValueAtTime(43, t + 0.14);
-
-      const kGain = ctx.createGain();
-      const kPeak = isPickup ? 0.2 : 0.34;
-      kGain.gain.setValueAtTime(0.001, t);
-      kGain.gain.linearRampToValueAtTime(kPeak, t + 0.005);
-      kGain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
-
-      kBody.connect(kGain);
-      kGain.connect(this.musicFilter!);
-      kBody.start(t);
-      kBody.stop(t + 0.22);
-
-      // Subtle punch click for phone-speaker translation
-      const kClick = ctx.createOscillator();
-      kClick.type = 'triangle';
-      kClick.frequency.setValueAtTime(960, t);
-      kClick.frequency.exponentialRampToValueAtTime(185, t + 0.022);
-      const cGain = ctx.createGain();
-      cGain.gain.setValueAtTime(isPickup ? 0.045 : 0.085, t);
-      cGain.gain.exponentialRampToValueAtTime(0.001, t + 0.026);
-      kClick.connect(cGain);
-      cGain.connect(this.musicFilter!);
-      kClick.start(t);
-      kClick.stop(t + 0.032);
+  private stopBackgroundMusic(saveOffset = true) {
+    if (this.bgMusicSource) {
+      if (saveOffset && this.ctx && this.bgMusicBuffer && this.bgMusicBuffer.duration > 0) {
+        const dur = this.bgMusicBuffer.duration;
+        const elapsed = Math.max(0, this.ctx.currentTime - this.bgMusicStartedAt);
+        this.bgMusicOffset = ((this.bgMusicOffset + elapsed) % dur + dur) % dur;
+      }
+      try {
+        this.bgMusicSource.onended = null;
+        this.bgMusicSource.stop();
+        this.bgMusicSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.bgMusicSource = null;
     }
-
-    // 2. Modern Groove Bassline (Pure Deep Sub + Warm Resonant Funk Synth Pluck)
-    const bassPattern: Record<number, { mult: number; dur: number; vel: number }> = {
-      0: { mult: 1.0, dur: 0.34, vel: 1.0 },
-      3: { mult: 2.0, dur: 0.18, vel: 0.58 },
-      6: { mult: 1.0, dur: 0.24, vel: 0.88 },
-      8: { mult: 1.5, dur: 0.28, vel: 0.82 },
-      11: { mult: 2.0, dur: 0.2, vel: 0.64 },
-      14: { mult: bar === 7 ? 1.122 : 1.5, dur: 0.22, vel: 0.72 },
-    };
-    const bStep = bassPattern[sub];
-    if (bStep) {
-      const subFreq = Math.max(62, chord.bass * (bStep.mult === 1.0 ? 1 : bStep.mult === 2.0 ? 2 : bStep.mult));
-      // Deep pure sine sub-bass
-      const subOsc = ctx.createOscillator();
-      subOsc.type = 'sine';
-      subOsc.frequency.setValueAtTime(subFreq, t);
-      const subEnv = ctx.createGain();
-      const sPeak = 0.28 * bStep.vel;
-      subEnv.gain.setValueAtTime(0.001, t);
-      subEnv.gain.linearRampToValueAtTime(sPeak, t + (sub === 0 ? 0.028 : 0.012));
-      subEnv.gain.exponentialRampToValueAtTime(0.001, t + bStep.dur);
-      subOsc.connect(subEnv);
-      subEnv.connect(this.musicFilter!);
-      subOsc.start(t);
-      subOsc.stop(t + bStep.dur + 0.03);
-
-      // Warm filtered sawtooth bass overtone so bassline grooves clearly on mobile speakers too
-      const harmOsc = ctx.createOscillator();
-      harmOsc.type = 'sawtooth';
-      harmOsc.frequency.setValueAtTime(chord.bass < 78 ? subFreq * 2 : subFreq, t);
-
-      const bassLp = ctx.createBiquadFilter();
-      bassLp.type = 'lowpass';
-      bassLp.Q.value = 2.1;
-      bassLp.frequency.setValueAtTime(520, t);
-      bassLp.frequency.exponentialRampToValueAtTime(165, t + bStep.dur * 0.85);
-
-      const harmEnv = ctx.createGain();
-      const hPeak = 0.125 * bStep.vel;
-      harmEnv.gain.setValueAtTime(0.001, t);
-      harmEnv.gain.linearRampToValueAtTime(hPeak, t + 0.012);
-      harmEnv.gain.exponentialRampToValueAtTime(0.001, t + bStep.dur);
-
-      harmOsc.connect(bassLp);
-      bassLp.connect(harmEnv);
-      harmEnv.connect(this.musicFilter!);
-      harmOsc.start(t);
-      harmOsc.stop(t + bStep.dur + 0.03);
+    if (this.bgMusicFallbackEl && !this.bgMusicFallbackEl.paused) {
+      try {
+        this.bgMusicFallbackEl.pause();
+      } catch {
+        // ignore
+      }
     }
+  }
 
-    // 3. Modern Snare / Rim-Clap Backbeat (steps 4 & 12) + Silky 16th Hi-Hat Groove
-    if (sub === 4 || sub === 12) {
-      const clapNoise = ctx.createBufferSource();
-      clapNoise.buffer = this.getPinkNoiseBuffer(ctx);
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(1780, t);
-      bp.Q.value = 1.15;
-      const cEnv = ctx.createGain();
-      cEnv.gain.setValueAtTime(0.001, t);
-      cEnv.gain.linearRampToValueAtTime(0.115, t + 0.005);
-      cEnv.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
-      clapNoise.connect(bp);
-      bp.connect(cEnv);
-      cEnv.connect(this.musicFilter!);
-      clapNoise.start(t);
-      clapNoise.stop(t + 0.12);
+  private loadBgMusicBuffer(ctx: AudioContext): Promise<AudioBuffer | null> {
+    if (this.bgMusicBuffer) return Promise.resolve(this.bgMusicBuffer);
+    if (this.bgMusicLoadPromise) return this.bgMusicLoadPromise;
 
-      // Warm rimshot body
-      const rim = ctx.createOscillator();
-      rim.type = 'triangle';
-      rim.frequency.setValueAtTime(220, t);
-      rim.frequency.exponentialRampToValueAtTime(132, t + 0.05);
-      const rEnv = ctx.createGain();
-      rEnv.gain.setValueAtTime(0.095, t);
-      rEnv.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
-      rim.connect(rEnv);
-      rEnv.connect(this.musicFilter!);
-      rim.start(t);
-      rim.stop(t + 0.07);
-    }
-
-    // Crispy silky hi-hats
-    const isEvenHat = sub % 2 === 0;
-    const isGhostHat = sub === 3 || sub === 7 || sub === 11 || sub === 15;
-    const isOpenHat = bar % 2 === 1 && sub === 14;
-    if (isEvenHat || isGhostHat || isOpenHat) {
-      const hat = ctx.createBufferSource();
-      hat.buffer = this.getPinkNoiseBuffer(ctx);
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.setValueAtTime(isOpenHat ? 6400 : 7500, t);
-      const hEnv = ctx.createGain();
-      const hatGain = isOpenHat ? 0.052 : isEvenHat ? (sub % 4 === 2 ? 0.044 : 0.03) : 0.018;
-      const hatDur = isOpenHat ? 0.15 : 0.036;
-      hEnv.gain.setValueAtTime(0.0005, t);
-      hEnv.gain.linearRampToValueAtTime(hatGain, t + 0.004);
-      hEnv.gain.exponentialRampToValueAtTime(0.0005, t + hatDur);
-      hat.connect(hp);
-      hp.connect(hEnv);
-      hEnv.connect(this.musicFilter!);
-      hat.start(t, Math.random() * 1.5);
-      hat.stop(t + hatDur + 0.015);
-    }
-
-    // 4. Lush Warm Rhodes / Electric Piano Chords (sidechain-style soft swell + offbeat stabs)
-    const isPadDownbeat = sub === 0;
-    const isOffbeatStab = sub === 6 || (bar % 2 === 0 && sub === 10);
-    if (isPadDownbeat || isOffbeatStab) {
-      const dur = isPadDownbeat ? 0.95 : 0.42;
-      const swellIn = isPadDownbeat ? 0.065 : 0.018;
-      const chordPeakScale = isPadDownbeat ? 1.0 : 0.72;
-      chord.notes.forEach((freq, idx) => {
-        const ep = ctx.createOscillator();
-        ep.type = idx % 2 === 0 ? 'sine' : 'triangle';
-        ep.frequency.setValueAtTime(freq, t);
-        if (idx > 0) ep.detune.setValueAtTime(idx % 2 === 1 ? 3.5 : -3.5, t);
-
-        const epEnv = ctx.createGain();
-        const peak = (idx === 0 ? 0.062 : 0.044) * chordPeakScale;
-        epEnv.gain.setValueAtTime(0.0008, t);
-        epEnv.gain.linearRampToValueAtTime(peak, t + swellIn);
-        epEnv.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-
-        ep.connect(epEnv);
-        epEnv.connect(this.musicFilter!);
-        ep.start(t);
-        ep.stop(t + dur + 0.04);
+    this.bgMusicLoadPromise = fetch(BG_MUSIC_URL)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((arr) => ctx.decodeAudioData(arr))
+      .then((decoded) => {
+        this.bgMusicBuffer = decoded;
+        this.bgMusicUsingFallback = false;
+        return decoded;
+      })
+      .catch(() => {
+        this.startBgMusicFallback();
+        return null;
+      })
+      .finally(() => {
+        this.bgMusicLoadPromise = null;
       });
+
+    return this.bgMusicLoadPromise;
+  }
+
+  private startBgMusicFallback() {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    if (!this.musicEnabled || this.musicVolume <= 0.001) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    this.bgMusicUsingFallback = true;
+    if (!this.bgMusicFallbackEl) {
+      const el = new Audio(BG_MUSIC_URL);
+      el.loop = true;
+      el.preload = 'auto';
+      el.setAttribute('playsinline', 'true');
+      this.bgMusicFallbackEl = el;
     }
-
-    // 5. Catchy Modern Marimba Pluck Hook + Airy Lead & Echo Tail (128-step melody)
-    const hookMelody: (number | null)[] = [
-      // Bar 0 (Fmaj9)
-      659.25, null, 783.99, null, 659.25, null, 523.25, null, null, null, 587.33, null, 659.25, null, 523.25, null,
-      // Bar 1 (G6/9)
-      587.33, null, 659.25, null, 783.99, null, 659.25, null, null, null, 587.33, null, 493.88, null, 440.0, null,
-      // Bar 2 (Em9)
-      493.88, null, 587.33, null, 659.25, null, 783.99, null, null, null, 659.25, null, 587.33, null, 493.88, null,
-      // Bar 3 (Am9)
-      523.25, null, 659.25, null, 783.99, null, 880.0, null, null, null, 783.99, null, 659.25, null, 523.25, null,
-      // Bar 4 (Dm9 - Chorus lift)
-      880.0, null, 783.99, null, 659.25, null, 587.33, null, 659.25, null, 783.99, null, 880.0, null, null, null,
-      // Bar 5 (G13)
-      987.77, null, 880.0, null, 783.99, null, 659.25, null, 783.99, null, 880.0, null, 783.99, null, 659.25, null,
-      // Bar 6 (Cmaj9 - Euphoric peak)
-      1046.5, null, null, 987.77, 880.0, null, 783.99, null, 659.25, null, 783.99, null, 880.0, null, 1046.5, null,
-      // Bar 7 (Turnaround)
-      783.99, null, 659.25, null, 587.33, null, 523.25, null, null, null, 659.25, null, 523.25, null, null, null,
-    ];
-    const mFreq = hookMelody[step % hookMelody.length];
-    if (mFreq) {
-      const isChorus = bar >= 4;
-      const playPluck = (noteTime: number, volScale: number) => {
-        const core = ctx.createOscillator();
-        core.type = isChorus ? 'triangle' : 'sine';
-        core.frequency.setValueAtTime(mFreq, noteTime);
-
-        const bell = ctx.createOscillator();
-        bell.type = 'sine';
-        bell.frequency.setValueAtTime(mFreq * 2, noteTime);
-        const bellGain = ctx.createGain();
-        bellGain.gain.value = isChorus ? 0.24 : 0.32;
-
-        const env = ctx.createGain();
-        const peak = (isChorus ? 0.115 : 0.105) * volScale;
-        env.gain.setValueAtTime(0.0008, noteTime);
-        env.gain.linearRampToValueAtTime(peak, noteTime + 0.01);
-        env.gain.exponentialRampToValueAtTime(0.0008, noteTime + (isChorus ? 0.48 : 0.38));
-
-        core.connect(env);
-        bell.connect(bellGain);
-        bellGain.connect(env);
-        env.connect(this.musicFilter!);
-        core.start(noteTime);
-        bell.start(noteTime);
-        core.stop(noteTime + 0.52);
-        bell.stop(noteTime + 0.52);
-      };
-
-      playPluck(t, 1.0);
-      // Soft modern dotted-eighth stereo echo tail
-      playPluck(t + 0.408, 0.24);
+    this.bgMusicFallbackEl.volume = Math.max(0, Math.min(1, this.getTargetMusicGain()));
+    if (this.bgMusicFallbackEl.paused) {
+      void this.bgMusicFallbackEl.play().catch(() => {});
     }
+  }
 
-    // Airy warm synth pad shimmer sustain in Chorus (bars 4 & 6)
-    if (sub === 0 && (bar === 4 || bar === 6)) {
-      const leadFreq = bar === 4 ? 1046.5 : 1318.51;
-      const air = ctx.createOscillator();
-      air.type = 'sine';
-      air.frequency.setValueAtTime(leadFreq * 0.992, t);
-      air.frequency.linearRampToValueAtTime(leadFreq, t + 0.14);
+  private playDecodedBgMusic(ctx: AudioContext, buffer: AudioBuffer) {
+    if (!this.musicEnabled || this.musicVolume <= 0.001) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (ctx.state !== 'running') return;
+    if (this.bgMusicSource) return;
 
-      const vib = ctx.createOscillator();
-      vib.type = 'sine';
-      vib.frequency.value = 5.4;
-      const vibDepth = ctx.createGain();
-      vibDepth.gain.value = 3.2;
-      vib.connect(vibDepth);
-      vibDepth.connect(air.frequency);
+    this.ensureMusicGraph(ctx);
+    if (!this.musicMasterGain) return;
 
-      const aEnv = ctx.createGain();
-      aEnv.gain.setValueAtTime(0.0006, t);
-      aEnv.gain.linearRampToValueAtTime(0.048, t + 0.22);
-      aEnv.gain.exponentialRampToValueAtTime(0.0006, t + 1.45);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    src.connect(this.musicMasterGain);
 
-      air.connect(aEnv);
-      aEnv.connect(this.musicFilter!);
-      air.start(t);
-      vib.start(t);
-      air.stop(t + 1.5);
-      vib.stop(t + 1.5);
+    const dur = buffer.duration || 1;
+    const offset = ((this.bgMusicOffset % dur) + dur) % dur;
+    this.bgMusicStartedAt = ctx.currentTime;
+    this.bgMusicSource = src;
+    src.onended = () => {
+      if (this.bgMusicSource === src) {
+        this.bgMusicSource = null;
+      }
+    };
+    try {
+      src.start(0, offset);
+      this.updateMusicGain();
+    } catch {
+      this.bgMusicSource = null;
     }
   }
 
   public startBackgroundMusic() {
-    if (typeof window === 'undefined' || !this.musicEnabled || this.musicVolume <= 0.001) {
+    if (typeof window === 'undefined') return;
+    if (!this.musicEnabled || this.musicVolume <= 0.001) {
       this.updateMusicGain();
       return;
     }
+    if (typeof document !== 'undefined' && document.hidden) return;
+
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     this.ensureMusicGraph(ctx);
     this.updateMusicGain();
-    if (this.musicTimerId !== null) return;
 
-    this.musicNextNoteAt = ctx.currentTime + 0.03;
-    this.musicTimerId = window.setInterval(() => {
-      if (!this.ctx || this.ctx.state !== 'running') return;
-      this.updateMusicGain();
-      if (!this.musicEnabled || this.musicVolume <= 0.001) return;
-      // 110 BPM 16th-note grid (~0.136s per step, 128 steps = 8-bar modern loop)
-      const stepSec = 0.13636;
-      const lookahead = this.ctx.currentTime + 0.34;
-      if (this.musicNextNoteAt < this.ctx.currentTime - 0.5) {
-        this.musicNextNoteAt = this.ctx.currentTime + 0.03;
-      }
-      while (this.musicNextNoteAt < lookahead) {
-        this.scheduleMusicBeat(this.ctx, this.musicNextNoteAt, this.musicStepIndex);
-        this.musicStepIndex = (this.musicStepIndex + 1) % 128;
-        this.musicNextNoteAt += stepSec;
-      }
-    }, 85);
+    if (this.bgMusicUsingFallback) {
+      this.startBgMusicFallback();
+      return;
+    }
+    if (this.bgMusicSource) return;
+
+    if (this.bgMusicBuffer) {
+      this.playDecodedBgMusic(ctx, this.bgMusicBuffer);
+      return;
+    }
+
+    if (!this.bgMusicLoadPromise) {
+      void this.loadBgMusicBuffer(ctx).then((buf) => {
+        if (buf && this.ctx) {
+          this.playDecodedBgMusic(this.ctx, buf);
+        }
+      });
+    }
   }
 
   public syncMusicSettings(
@@ -1010,7 +819,14 @@ class SoundEngine {
     this.musicEnabled = musicEnabled;
     this.volume = volume;
     this.musicVolume = musicVolume;
-    if (this.ctx && this.ctx.state === 'running' && musicEnabled && musicVolume > 0.001) {
+    if (!musicEnabled || musicVolume <= 0.001) {
+      this.updateMusicGain();
+      if (!musicEnabled) {
+        this.stopBackgroundMusic(true);
+      }
+      return;
+    }
+    if (this.ctx && this.ctx.state === 'running') {
       this.startBackgroundMusic();
     }
     this.updateMusicGain();
@@ -1020,7 +836,15 @@ class SoundEngine {
     this.isGamePaused = state.isPaused;
     this.updateMusicGain();
 
-    if (this.ctx && this.ctx.state === 'running' && this.musicEnabled && this.musicVolume > 0.001 && this.musicTimerId === null) {
+    if (
+      this.ctx &&
+      this.ctx.state === 'running' &&
+      this.musicEnabled &&
+      this.musicVolume > 0.001 &&
+      !this.bgMusicSource &&
+      !this.bgMusicLoadPromise &&
+      !(this.bgMusicUsingFallback && this.bgMusicFallbackEl && !this.bgMusicFallbackEl.paused)
+    ) {
       this.startBackgroundMusic();
     }
 

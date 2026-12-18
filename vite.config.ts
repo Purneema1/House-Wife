@@ -54,6 +54,7 @@ export default defineConfig(() => {
           navigateFallbackDenylist: [
             /^\/api\//,
             /^\/ws\//,
+            /^\/__\//,
             /^\/\.well-known\//,
             /^\/privacy(-policy)?\/?$/,
             /^\/delete-account\/?$/,
@@ -63,6 +64,20 @@ export default defineConfig(() => {
             {
               urlPattern: /^\/api\/.*/i,
               handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /\/assets\/.*\.mp3$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'audio-assets-cache',
+                expiration: {
+                  maxEntries: 8,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
             },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

@@ -27,11 +27,13 @@ import type { User } from 'firebase/auth';
 import { HOUSE_LEVELS } from '../game/catalog';
 import {
   CloudSavePayload,
+  GoogleAuthDiagnostic,
   OnlineGift,
   OnlinePlayerProfile,
   claimOnlineGift,
   fetchLeaderboardProfiles,
   fetchMyGifts,
+  isRunningInIframe,
   sendOnlineGift,
 } from '../game/firebase';
 import {
@@ -62,6 +64,9 @@ interface OnlineModalProps {
   onSendChat: (text: string) => void;
   onSendEmote: (emote: OnlineEmoteId) => void;
   onSignInGoogle: () => Promise<void>;
+  onSignInGoogleRedirect?: () => Promise<void>;
+  authDiagnostic?: GoogleAuthDiagnostic | null;
+  onClearAuthDiagnostic?: () => void;
   onSignOutGoogle: () => Promise<void>;
   onManualSyncCloud: () => Promise<void>;
   onDeleteCloudAccount?: () => Promise<void>;
@@ -110,6 +115,9 @@ export const OnlineModal: React.FC<OnlineModalProps> = ({
   onSendChat,
   onSendEmote,
   onSignInGoogle,
+  onSignInGoogleRedirect,
+  authDiagnostic = null,
+  onClearAuthDiagnostic,
   onSignOutGoogle,
   onManualSyncCloud,
   onDeleteCloudAccount,
@@ -636,23 +644,64 @@ export const OnlineModal: React.FC<OnlineModalProps> = ({
                   <p className="text-sm text-slate-200">
                     Sign in with Google to view global rankings, save to the cloud, and send gifts!
                   </p>
-                  <button
-                    type="button"
-                    disabled={!authReady || authBusy}
-                    onClick={async () => {
-                      sound.playTap();
-                      setAuthBusy(true);
-                      try {
-                        await onSignInGoogle();
-                      } finally {
-                        setAuthBusy(false);
-                      }
-                    }}
-                    className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs inline-flex items-center gap-2"
-                  >
-                    <LogIn className="w-4 h-4" />
-                    <span>{authBusy ? 'Signing in...' : 'Sign In with Google'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!authReady || authBusy}
+                      onClick={async () => {
+                        sound.playTap();
+                        setAuthBusy(true);
+                        try {
+                          await onSignInGoogle();
+                        } finally {
+                          setAuthBusy(false);
+                        }
+                      }}
+                      className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs inline-flex items-center gap-2"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>{authBusy ? 'Signing in...' : 'Sign In with Google'}</span>
+                    </button>
+                    {isRunningInIframe() && (
+                      <a
+                        href={typeof window !== 'undefined' ? window.location.href : '/'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-sky-200 font-bold text-xs inline-flex items-center gap-1.5"
+                      >
+                        <Globe className="w-3.5 h-3.5" />
+                        <span>Open Full Tab</span>
+                      </a>
+                    )}
+                  </div>
+                  {authDiagnostic && (
+                    <div className="rounded-xl bg-rose-500/15 border border-rose-400/40 p-3 text-left text-xs text-rose-100 space-y-2">
+                      <div className="font-bold text-rose-200">
+                        Sign-In Issue ({authDiagnostic.code})
+                      </div>
+                      <p className="text-rose-100/90 leading-relaxed">{authDiagnostic.message}</p>
+                      <div className="flex flex-wrap gap-2">
+                        {authDiagnostic.canTryRedirect && onSignInGoogleRedirect && (
+                          <button
+                            type="button"
+                            onClick={() => void onSignInGoogleRedirect()}
+                            className="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold"
+                          >
+                            Try Redirect Sign-In
+                          </button>
+                        )}
+                        {onClearAuthDiagnostic && (
+                          <button
+                            type="button"
+                            onClick={onClearAuthDiagnostic}
+                            className="px-3 py-1.5 rounded-lg bg-white/10 text-slate-200 font-semibold"
+                          >
+                            Dismiss
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : loadingSocial && leaderboard.length === 0 ? (
                 <div className="py-10 text-center text-xs text-slate-400">
@@ -793,25 +842,84 @@ export const OnlineModal: React.FC<OnlineModalProps> = ({
                       <span>Sign Out</span>
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      disabled={!authReady || authBusy}
-                      onClick={async () => {
-                        sound.playTap();
-                        setAuthBusy(true);
-                        try {
-                          await onSignInGoogle();
-                        } finally {
-                          setAuthBusy(false);
-                        }
-                      }}
-                      className="px-4 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5"
-                    >
-                      <LogIn className="w-3.5 h-3.5" />
-                      <span>{authBusy ? 'Signing in...' : 'Sign In with Google'}</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!authReady || authBusy}
+                        onClick={async () => {
+                          sound.playTap();
+                          setAuthBusy(true);
+                          try {
+                            await onSignInGoogle();
+                          } finally {
+                            setAuthBusy(false);
+                          }
+                        }}
+                        className="px-4 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <LogIn className="w-3.5 h-3.5" />
+                        <span>{authBusy ? 'Signing in...' : 'Sign In with Google'}</span>
+                      </button>
+                      {isRunningInIframe() && (
+                        <a
+                          href={typeof window !== 'undefined' ? window.location.href : '/'}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-sky-200 text-xs font-bold inline-flex items-center gap-1.5"
+                        >
+                          <Globe className="w-3.5 h-3.5" />
+                          <span>Open Full Tab</span>
+                        </a>
+                      )}
+                    </div>
                   )}
                 </div>
+
+                {!user && authDiagnostic && (
+                  <div className="rounded-xl bg-rose-500/15 border border-rose-400/40 p-3 text-xs text-rose-100 space-y-2">
+                    <div className="font-bold text-rose-200">
+                      Google Connect Issue ({authDiagnostic.code})
+                    </div>
+                    <p className="text-rose-100/90 leading-relaxed">{authDiagnostic.message}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {authDiagnostic.canTryRedirect && onSignInGoogleRedirect && (
+                        <button
+                          type="button"
+                          onClick={() => void onSignInGoogleRedirect()}
+                          className="px-3 py-1.5 rounded-lg bg-sky-400 text-slate-950 font-bold"
+                        >
+                          Try Redirect Sign-In
+                        </button>
+                      )}
+                      {authDiagnostic.shouldOpenNewTab && (
+                        <a
+                          href={typeof window !== 'undefined' ? window.location.href : '/'}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold"
+                        >
+                          Open Full Browser Tab
+                        </a>
+                      )}
+                      {onClearAuthDiagnostic && (
+                        <button
+                          type="button"
+                          onClick={onClearAuthDiagnostic}
+                          className="px-3 py-1.5 rounded-lg bg-white/10 text-slate-200 font-semibold"
+                        >
+                          Dismiss
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!user && !authDiagnostic && isRunningInIframe() && (
+                  <p className="text-[11px] text-amber-200/80 leading-relaxed">
+                    Playing inside preview frame: if your browser blocks the Google login popup, tap{' '}
+                    <span className="font-bold text-amber-200">Open Full Tab</span> above.
+                  </p>
+                )}
 
                 {user && (
                   <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-2 flex-wrap">

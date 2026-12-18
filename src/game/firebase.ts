@@ -4,8 +4,10 @@ import {
   User,
   deleteUser,
   getAuth,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
 } from 'firebase/auth';
 import {
@@ -197,17 +199,145 @@ function sanitizeRoomCode(raw: string | undefined): string {
   return cleaned || 'global-valley';
 }
 
+export interface GoogleAuthDiagnostic {
+  code: string;
+  message: string;
+  canTryRedirect: boolean;
+  shouldOpenNewTab: boolean;
+  host: string;
+}
+
+export function isRunningInIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export function classifyGoogleAuthError(error: unknown): GoogleAuthDiagnostic {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+  const rawMessage = error instanceof Error ? error.message : String(error ?? '');
+  const host = typeof window !== 'undefined' ? window.location.hostname : '';
+  const inIframe = isRunningInIframe();
+
+  if (code === 'auth/unauthorized-domain') {
+    return {
+      code,
+      message: `Domain "${host || 'current host'}" is not allowlisted in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`,
+      canTryRedirect: false,
+      shouldOpenNewTab: false,
+      host,
+    };
+  }
+  if (code === 'auth/popup-blocked') {
+    return {
+      code,
+      message: inIframe
+        ? 'Popup was blocked inside the preview frame. Open the game in a full browser tab to sign in with Google.'
+        : 'Browser blocked the Google Sign-In popup. Allow popups or use Redirect Sign-In below.',
+      canTryRedirect: !inIframe,
+      shouldOpenNewTab: inIframe,
+      host,
+    };
+  }
+  if (code === 'auth/operation-not-supported-in-this-environment') {
+    return {
+      code,
+      message: inIframe
+        ? 'Google popup sign-in is blocked in this embedded view. Open the game in a new browser tab to sign in.'
+        : 'Popup sign-in is not supported in this browser mode. Use Redirect Sign-In below.',
+      canTryRedirect: !inIframe,
+      shouldOpenNewTab: inIframe,
+      host,
+    };
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return {
+      code,
+      message: inIframe
+        ? 'Google Sign-In popup closed before completing (embedded frames sometimes block login popups). Try opening the game in a full tab.'
+        : 'Google Sign-In popup was closed before completing.',
+      canTryRedirect: !inIframe,
+      shouldOpenNewTab: inIframe,
+      host,
+    };
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return {
+      code,
+      message:
+        'Google Sign-In provider is not enabled yet in Firebase Console → Authentication → Sign-in method.',
+      canTryRedirect: false,
+      shouldOpenNewTab: false,
+      host,
+    };
+  }
+  if (code === 'auth/network-request-failed') {
+    return {
+      code,
+      message: 'Network error while connecting to Google Auth. Check your internet connection.',
+      canTryRedirect: false,
+      shouldOpenNewTab: false,
+      host,
+    };
+  }
+  return {
+    code: code || 'auth/unknown',
+    message: rawMessage || 'Could not complete Google Sign-In.',
+    canTryRedirect: !inIframe,
+    shouldOpenNewTab: inIframe,
+    host,
+  };
+}
+
+let redirectCheckedOnce = false;
+
 export function subscribeAuthState(
-  callback: (user: User | null, authReady: boolean) => void
+  callback: (user: User | null, authReady: boolean) => void,
+  onRedirectError?: (diag: GoogleAuthDiagnostic) => void
 ): () => void {
+  if (!redirectCheckedOnce) {
+    redirectCheckedOnce = true;
+    void getRedirectResult(auth).catch((err) => {
+      onRedirectError?.(classifyGoogleAuthError(err));
+    });
+  }
+  void auth.authStateReady?.().then(() => {
+    callback(auth.currentUser, true);
+  });
   return onAuthStateChanged(auth, (user) => {
     callback(user, true);
   });
 }
 
-export async function signInWithGoogleOnline(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+export async function signInWithGoogleOnline(): Promise<User | null> {
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    return result.user;
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : '';
+    const inIframe = isRunningInIframe();
+    if (
+      !inIframe &&
+      (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function signInWithGoogleRedirectOnline(): Promise<void> {
+  await signInWithRedirect(auth, googleProvider);
 }
 
 export async function signOutOnline(): Promise<void> {

@@ -63,11 +63,14 @@ import { WeatherForecastWidget } from './components/WeatherForecastWidget';
 import type { User } from 'firebase/auth';
 import {
   CloudSavePayload,
+  GoogleAuthDiagnostic,
   OnlineGift,
+  classifyGoogleAuthError,
   deleteCloudProfileAndSave,
   fetchMyGifts,
   loadCloudProfileAndSave,
   signInWithGoogleOnline,
+  signInWithGoogleRedirectOnline,
   signOutOnline,
   subscribeAuthState,
   syncCloudProfileAndSave,
@@ -328,6 +331,7 @@ export default function App() {
   const remoteBubbleRef = useRef<Array<{ id: string; text: string }>>([]);
   const [onlineUser, setOnlineUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
+  const [authDiagnostic, setAuthDiagnostic] = useState<GoogleAuthDiagnostic | null>(null);
   const [playerAlias, setPlayerAlias] = useState<string>(() => {
     try {
       const saved = localStorage.getItem('purnima_online_alias');
@@ -937,52 +941,73 @@ export default function App() {
 
   // Firebase Auth & Initial Cloud Save / Gift Inbox check
   useEffect(() => {
-    const unsub = subscribeAuthState((user, ready) => {
-      setOnlineUser(user);
-      setAuthReady(ready);
-      if (!user) {
-        setPendingCloudSave(null);
-        setUnclaimedGiftsCount(0);
-        return;
-      }
-      if (user.displayName) {
-        setPlayerAlias((prev) => {
-          if (prev.startsWith('Purnima_') || prev === 'Purnima Player') {
-            const clean = user.displayName!.trim().slice(0, 28);
-            try {
-              localStorage.setItem('purnima_online_alias', clean);
-            } catch {
-              // ignore
-            }
-            return clean;
-          }
-          return prev;
-        });
-      }
-      void (async () => {
-        try {
-          const [{ cloudSave }, gifts] = await Promise.all([
-            loadCloudProfileAndSave(user.uid),
-            fetchMyGifts(),
-          ]);
-          setUnclaimedGiftsCount(gifts.filter((g) => !g.claimed).length);
-          const localCur = latestGameStateRef.current;
-          if (
-            cloudSave &&
-            (!localCur.started ||
-              cloudSave.level > localCur.level ||
-              cloudSave.day > localCur.day ||
-              cloudSave.updatedAtMs > (localCur.lastSavedAt ?? 0) + 60000)
-          ) {
-            setPendingCloudSave(cloudSave);
-          }
-        } catch {
-          // handled gracefully when offline or unverified
+    const readyFallback = window.setTimeout(() => {
+      setAuthReady(true);
+    }, 1500);
+    const unsub = subscribeAuthState(
+      (user, ready) => {
+        window.clearTimeout(readyFallback);
+        setOnlineUser(user);
+        setAuthReady(ready);
+        if (!user) {
+          setPendingCloudSave(null);
+          setUnclaimedGiftsCount(0);
+          return;
         }
-      })();
-    });
-    return () => unsub();
-  }, []);
+        setAuthDiagnostic(null);
+        if (user.displayName) {
+          setPlayerAlias((prev) => {
+            if (prev.startsWith('Purnima_') || prev === 'Purnima Player') {
+              const clean = user.displayName!.trim().slice(0, 28);
+              try {
+                localStorage.setItem('purnima_online_alias', clean);
+              } catch {
+                // ignore
+              }
+              return clean;
+            }
+            return prev;
+          });
+        }
+        void (async () => {
+          try {
+            const [{ profile, cloudSave }, gifts] = await Promise.all([
+              loadCloudProfileAndSave(user.uid),
+              fetchMyGifts(),
+            ]);
+            setUnclaimedGiftsCount(gifts.filter((g) => !g.claimed).length);
+            const localCur = latestGameStateRef.current;
+            const cloudIsNewer =
+              cloudSave &&
+              (!localCur.started ||
+                cloudSave.level > localCur.level ||
+                cloudSave.day > localCur.day ||
+                cloudSave.updatedAtMs > (localCur.lastSavedAt ?? 0) + 60000);
+            if (cloudIsNewer) {
+              setPendingCloudSave(cloudSave);
+            } else if (!profile && user.emailVerified) {
+              await syncCloudProfileAndSave(user, localCur, {
+                displayName: user.displayName || 'Purnima Player',
+                onlineRoom: 'global-valley',
+                isPublic: true,
+              });
+              setLastCloudSyncAt(Date.now());
+            }
+          } catch {
+            // handled gracefully when offline or unverified
+          }
+        })();
+      },
+      (diag) => {
+        setAuthDiagnostic(diag);
+        showToast(diag.message);
+      }
+    );
+    return () => {
+      window.clearTimeout(readyFallback);
+      unsub();
+    };
+  }, [showToast]);
 
   // Conservative Firestore Cloud Sync (only on major milestones or >=90s intervals while active)
   const lastCloudSyncAtRef = useRef<number>(0);
@@ -4111,15 +4136,33 @@ export default function App() {
               showToast('Connecting to multiplayer server...');
             }
           }}
+          authDiagnostic={authDiagnostic}
+          onClearAuthDiagnostic={() => setAuthDiagnostic(null)}
           onSignInGoogle={async () => {
+            setAuthDiagnostic(null);
             try {
               const user = await signInWithGoogleOnline();
-              showToast(`Signed in as ${user.displayName || 'Player'}!`);
-            } catch {
-              showToast('Google Sign-In was cancelled or blocked.');
+              if (user) {
+                showToast(`Signed in as ${user.displayName || 'Player'}!`);
+              }
+            } catch (err) {
+              const diag = classifyGoogleAuthError(err);
+              setAuthDiagnostic(diag);
+              showToast(diag.message);
+            }
+          }}
+          onSignInGoogleRedirect={async () => {
+            setAuthDiagnostic(null);
+            try {
+              await signInWithGoogleRedirectOnline();
+            } catch (err) {
+              const diag = classifyGoogleAuthError(err);
+              setAuthDiagnostic(diag);
+              showToast(diag.message);
             }
           }}
           onSignOutGoogle={async () => {
+            setAuthDiagnostic(null);
             await signOutOnline();
             showToast('Signed out from cloud account.');
           }}
