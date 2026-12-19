@@ -1445,7 +1445,7 @@ export function buildGardenAndStreetWorld(
     gardenGrassMesh = new THREE.InstancedMesh(grassBladeGeo, grassBladeMat, gardenGrassCoords.length);
     const gDummy = new THREE.Object3D();
     const gCol = new THREE.Color();
-    const grassTints = [0x4ade80, 0x22c55e, 0x84cc16, 0x16a34a];
+    const grassTints = [0x6ea858, 0x4f8c44, 0x8db256, 0x3f7539];
     gardenGrassCoords.forEach((g, idx) => {
       gDummy.position.set(g.x, getNepalSurfaceFloorY(g.x, g.z) - 0.008, g.z);
       gDummy.rotation.set(0, g.rot, 0);

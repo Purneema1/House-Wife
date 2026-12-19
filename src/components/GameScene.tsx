@@ -1030,7 +1030,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = isTouchDevice ? 1.16 : 1.14;
+    renderer.toneMappingExposure = isTouchDevice ? 1.09 : 1.07;
     renderer.setPixelRatio(getCrispDpr(stateRef.current.settings.displayQuality));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.shadowMap.enabled =
@@ -1043,9 +1043,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x5bc0f8);
+    scene.background = new THREE.Color(0x6bb8f0);
     scene.fog = new THREE.Fog(
-      0x5bc0f8,
+      0xcce4f5,
       isTouchDevice ? 74 : 105,
       isTouchDevice ? 195 : 265
     );
@@ -1939,11 +1939,24 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       (scene.background as THREE.Color).lerp(skyAtmosphere.skyColorOut, 0.08);
       if (scene.fog instanceof THREE.Fog) {
-        scene.fog.color.lerp(skyAtmosphere.skyColorOut, 0.08);
+        scene.fog.color.lerp(skyAtmosphere.fogColorOut, 0.08);
       }
       sunLight.color.lerp(skyAtmosphere.sunLightColorOut, 0.08);
       hemiLight.color.lerp(skyAtmosphere.hemiSkyOut, 0.08);
       hemiLight.groundColor.lerp(skyAtmosphere.hemiGroundOut, 0.08);
+      rimLight.color.lerp(skyAtmosphere.rimLightColorOut, 0.08);
+      rimLight.intensity = THREE.MathUtils.lerp(
+        rimLight.intensity,
+        skyAtmosphere.rimIntensityTarget,
+        0.08
+      );
+      ambientFill.color.lerp(skyAtmosphere.ambientColorOut, 0.08);
+      const targetExposure = skyAtmosphere.exposureTarget + (isTouchDevice ? 0.02 : 0);
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(
+        renderer.toneMappingExposure,
+        targetExposure,
+        0.08
+      );
     }
 
     function afterDraw(cb: () => void) {
@@ -5886,6 +5899,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
         ref={mountRef}
         className="absolute inset-0 w-full h-full touch-none-canvas"
         aria-label="3D Dream Life Simulator World"
+      />
+      {/* Subtle cinema-grade edge vignette (zero GPU post-pass cost) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_58%,rgba(12,18,36,0.16)_88%,rgba(9,13,28,0.34)_100%)]"
       />
       {webglError && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/95 p-6 text-white">

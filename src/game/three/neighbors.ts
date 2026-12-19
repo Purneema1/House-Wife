@@ -376,6 +376,10 @@ export function buildNeighborHouses(
     matsToDispose.push(m);
     return m;
   };
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geosToDispose.push(g);
+    return g;
+  };
 
   for (const spec of NEIGHBOR_SPECS) {
     const group = new THREE.Group();
@@ -930,7 +934,7 @@ export function buildNeighborHouses(
     nChimCap.position.set(HALF_W * 0.55, eavesY + roofRise * 0.65 + 0.72, -HALF_D * 0.35);
     exteriorGroup.add(nChimCap);
 
-    // Twin Front Porch Carriage Lanterns, Interior Ceiling LED Domes & Warm Light Pools
+    // Twin Wall-Mounted Front Porch Lantern Sconces + Interior Wall-Mounted Bulbs (all 5 neighbor houses!)
     const porchLanternMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xfef08a,
@@ -939,10 +943,39 @@ export function buildNeighborHouses(
         roughness: 0.2,
       })
     );
+    const sconceMetalMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xd97706,
+        roughness: 0.28,
+        metalness: 0.78,
+      })
+    );
+    const sconceBackGeo = trackGeo(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 12));
+    const sconceArmGeo = trackGeo(new THREE.CylinderGeometry(0.016, 0.02, 0.17, 8));
+    const sconceCollarGeo = trackGeo(new THREE.CylinderGeometry(0.048, 0.056, 0.05, 10));
+    const sconceGlobeGeo = trackGeo(new THREE.SphereGeometry(0.11, 12, 10));
+    const porchPlateGeo = trackGeo(new THREE.BoxGeometry(0.13, 0.24, 0.04));
+    const porchArmGeo = trackGeo(new THREE.CylinderGeometry(0.016, 0.02, 0.13, 8));
+    const porchBodyGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.22, 0.14));
+    const porchCapGeo = trackGeo(new THREE.ConeGeometry(0.12, 0.1, 4));
+
     [-0.9, 0.9].forEach((lx) => {
-      const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.22, 0.15), porchLanternMat);
-      lantern.position.set(lx, 1.98, HALF_D + 0.14);
-      exteriorGroup.add(lantern);
+      const porchSconce = new THREE.Group();
+      porchSconce.position.set(lx, 1.98, HALF_D + 0.1);
+      const pPlate = new THREE.Mesh(porchPlateGeo, mats.woodDark);
+      porchSconce.add(pPlate);
+      const pArm = new THREE.Mesh(porchArmGeo, sconceMetalMat);
+      pArm.rotation.x = Math.PI / 2;
+      pArm.position.set(0, -0.04, 0.065);
+      porchSconce.add(pArm);
+      const lantern = new THREE.Mesh(porchBodyGeo, porchLanternMat);
+      lantern.position.set(0, 0.02, 0.12);
+      porchSconce.add(lantern);
+      const cap = new THREE.Mesh(porchCapGeo, mats.woodDark);
+      cap.rotation.y = Math.PI / 4;
+      cap.position.set(0, 0.17, 0.12);
+      porchSconce.add(cap);
+      exteriorGroup.add(porchSconce);
     });
 
     const ceilingLedMat = trackMat(
@@ -953,12 +986,33 @@ export function buildNeighborHouses(
         roughness: 0.2,
       })
     );
-    const livingLed = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.06, 12), ceilingLedMat);
-    livingLed.position.set(0, WALL_H - 0.04, 0);
-    group.add(livingLed);
-    const bedLed = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.06, 12), ceilingLedMat);
-    bedLed.position.set(-3.6, WALL_H - 0.04, -2.0);
-    group.add(bedLed);
+    const addNeighborWallSconce = (wx: number, wy: number, wz: number, yaw: number) => {
+      const sconce = new THREE.Group();
+      sconce.position.set(wx, wy, wz);
+      sconce.rotation.y = yaw;
+      const plate = new THREE.Mesh(sconceBackGeo, mats.woodDark);
+      plate.rotation.x = Math.PI / 2;
+      sconce.add(plate);
+      const arm = new THREE.Mesh(sconceArmGeo, sconceMetalMat);
+      arm.rotation.x = Math.PI / 2;
+      arm.position.set(0, 0.02, 0.085);
+      sconce.add(arm);
+      const collar = new THREE.Mesh(sconceCollarGeo, sconceMetalMat);
+      collar.position.set(0, 0.05, 0.15);
+      sconce.add(collar);
+      const globe = new THREE.Mesh(sconceGlobeGeo, ceilingLedMat);
+      globe.scale.set(1.0, 1.15, 1.0);
+      globe.position.set(0, 0.13, 0.15);
+      sconce.add(globe);
+      group.add(sconce);
+    };
+
+    // Mount Wall Sconces cleanly onto Living Hall, Bedroom, Kitchen & Bathroom interior walls
+    addNeighborWallSconce(0.95, 2.08, -HALF_D + 0.12, 0);          // Living Hall North Wall
+    addNeighborWallSconce(HALF_W - 0.12, 2.08, 1.65, -Math.PI / 2); // Living Hall East Wall
+    addNeighborWallSconce(-HALF_W + 0.12, 2.08, -2.0, Math.PI / 2); // Bedroom West Wall
+    addNeighborWallSconce(3.6, 2.08, -HALF_D + 0.12, 0);            // Kitchen North Wall
+    addNeighborWallSconce(-HALF_W + 0.12, 2.08, 1.9, Math.PI / 2);  // Bathroom West Wall
 
     const nightPoolMat = trackMat(
       new THREE.MeshBasicMaterial({

@@ -78,22 +78,27 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = React
         aria-expanded={expanded}
         aria-label="Toggle upcoming weather forecast"
         title="Upcoming in-game weather forecast"
-        className="w-full flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-slate-200 hover:bg-white/5 rounded-md px-0.5 py-0.5 transition-colors text-left"
+        className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-slate-200 hover:bg-white/5 rounded-md px-0.5 py-0.5 transition-colors text-left"
       >
         <span className="hidden sm:inline font-medium text-slate-400 shrink-0">
           Forecast
         </span>
         <span className="sm:hidden font-medium text-slate-400 shrink-0">Next</span>
 
-        <span className="flex items-center gap-1.5 sm:gap-2 min-w-0 font-mono tabular-nums">
+        <span className="flex items-center justify-center gap-1 sm:gap-2 min-w-0 flex-1 overflow-hidden font-mono tabular-nums">
           {compactDays.map((dayItem, idx) => (
             <React.Fragment key={dayItem.day}>
               {idx > 0 && (
-                <span className="text-white/20 select-none" aria-hidden="true">
+                <span
+                  className={`${idx >= 2 ? 'hidden sm:inline' : 'inline'} text-white/20 select-none shrink-0`}
+                  aria-hidden="true"
+                >
                   ·
                 </span>
               )}
-              <span className="inline-flex items-center gap-0.5 sm:gap-1 whitespace-nowrap shrink-0">
+              <span
+                className={`${idx >= 2 ? 'hidden sm:inline-flex' : 'inline-flex'} items-center gap-0.5 sm:gap-1 whitespace-nowrap shrink-0`}
+              >
                 <span className={dayItem.festivalDay ? 'text-amber-300 font-bold' : 'text-slate-300'}>
                   {dayItem.shortLabel}
                 </span>

@@ -831,13 +831,23 @@ export function buildHouseWorld(
   frontWelcomeMat.add(matAccentStripe);
   root.add(frontWelcomeMat);
 
-  // Porch Lantern beside Front Door
-  const porchLantern = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.24, 0.16),
-    porchLanternMat
-  );
-  porchLantern.position.set(-0.92, 2.0, bounds.maxZ + 0.16);
-  root.add(porchLantern);
+  // Wall-Mounted Porch Sconce Lantern beside Front Door
+  const frontPorchSconce = new THREE.Group();
+  frontPorchSconce.position.set(-0.92, 2.0, bounds.maxZ + 0.1);
+  const fpsPlate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.04), mats.woodDark);
+  frontPorchSconce.add(fpsPlate);
+  const fpsArm = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.14, 8), mats.chrome);
+  fpsArm.rotation.x = Math.PI / 2;
+  fpsArm.position.set(0, -0.04, 0.07);
+  frontPorchSconce.add(fpsArm);
+  const fpsBulb = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.14), porchLanternMat);
+  fpsBulb.position.set(0, 0.02, 0.13);
+  frontPorchSconce.add(fpsBulb);
+  const fpsCap = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.1, 4), mats.woodDark);
+  fpsCap.rotation.y = Math.PI / 4;
+  fpsCap.position.set(0, 0.17, 0.13);
+  frontPorchSconce.add(fpsCap);
+  root.add(frontPorchSconce);
 
   const frontDoorPivot = createDoorLeaf(1.12, 2.06, mats.woodDark, mats.chrome, true, false);
   frontDoorPivot.position.set(-0.56, 0.14, bounds.maxZ);
@@ -2015,7 +2025,13 @@ export function buildHouseWorld(
     roughness: 0.28,
     metalness: 0.78,
   });
-  const addWallSconce = (wx: number, wy: number, wz: number, yaw: number) => {
+  const addWallSconce = (
+    wx: number,
+    wy: number,
+    wz: number,
+    yaw: number,
+    parent: THREE.Object3D = root
+  ) => {
     const sconce = new THREE.Group();
     sconce.position.set(wx, wy, wz);
     sconce.rotation.y = yaw;
@@ -2033,7 +2049,7 @@ export function buildHouseWorld(
     globe.scale.set(1.0, 1.15, 1.0);
     globe.position.set(0, 0.14, 0.16);
     sconce.add(globe);
-    root.add(sconce);
+    parent.add(sconce);
   };
 
   // Mount Wall Sconces cleanly onto Living Hall, Bedroom, Kitchen & Bathroom interior walls!
@@ -3342,29 +3358,358 @@ export function buildHouseWorld(
   const creatorGroup = new THREE.Group();
   creatorGroup.position.set(2.15, 0.14, 3.35);
   obstacles.push({ minX: 1.92, maxX: 2.38, minZ: 3.12, maxZ: 3.58 });
-  const tripodStand = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.22, 1.35, 8), mats.chrome);
-  tripodStand.position.y = 0.675;
-  creatorGroup.add(tripodStand);
+
+  const standBlackMat = new THREE.MeshStandardMaterial({ color: 0x181c23, roughness: 0.42, metalness: 0.78 });
+  const standSatinMat = new THREE.MeshStandardMaterial({ color: 0x333c4a, roughness: 0.36, metalness: 0.82 });
+  const standRubberMat = new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.94, metalness: 0.04 });
+  const standBrassMat = new THREE.MeshStandardMaterial({ color: 0xc2934b, roughness: 0.3, metalness: 0.86 });
+  const phoneBodyMat = new THREE.MeshStandardMaterial({ color: 0x1d232d, roughness: 0.28, metalness: 0.88 });
+  const phoneIslandMat = new THREE.MeshStandardMaterial({ color: 0x0f131a, roughness: 0.14, metalness: 0.65 });
+  const lensGlassMat = new THREE.MeshStandardMaterial({ color: 0x0b1628, roughness: 0.06, metalness: 0.92 });
+
+  // Tripod lower leg collar + 3 splayed folding legs with rubber feet & central spreader hub
+  const lowerCollarY = 0.54;
+  const spreaderHubY = 0.26;
+  const footRadius = 0.235;
+  const collarRing = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, 0.055, 14), standBlackMat);
+  collarRing.position.y = lowerCollarY;
+  creatorGroup.add(collarRing);
+  const collarKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.032, 10), standBrassMat);
+  collarKnob.rotation.z = Math.PI / 2;
+  collarKnob.position.set(0.05, lowerCollarY, 0);
+  creatorGroup.add(collarKnob);
+
+  const spreaderHub = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.04, 0.042, 12), standSatinMat);
+  spreaderHub.position.y = spreaderHubY;
+  creatorGroup.add(spreaderHub);
+
+  const legUpperGeo = new THREE.CylinderGeometry(0.013, 0.011, 1, 8);
+  const legLowerGeo = new THREE.CylinderGeometry(0.01, 0.0085, 1, 8);
+  const strutGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 1, 6);
+  const footGeo = new THREE.CylinderGeometry(0.015, 0.022, 0.028, 10);
+  const legLockGeo = new THREE.CylinderGeometry(0.0165, 0.0165, 0.026, 10);
+
+  const addTubeBetween = (
+    a: THREE.Vector3,
+    b: THREE.Vector3,
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    parent: THREE.Object3D
+  ) => {
+    const dir = new THREE.Vector3().subVectors(b, a);
+    const len = dir.length();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.scale.set(1, len, 1);
+    mesh.position.copy(a).addScaledVector(dir, 0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    parent.add(mesh);
+    return mesh;
+  };
+
+  for (let i = 0; i < 3; i++) {
+    const angle = (i * Math.PI * 2) / 3 + Math.PI / 6;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const topPt = new THREE.Vector3(cos * 0.036, lowerCollarY - 0.01, sin * 0.036);
+    const midPt = new THREE.Vector3(cos * (footRadius * 0.58), 0.25, sin * (footRadius * 0.58));
+    const footPt = new THREE.Vector3(cos * footRadius, 0.024, sin * footRadius);
+    const hubPt = new THREE.Vector3(cos * 0.032, spreaderHubY, sin * 0.032);
+
+    const hingeLug = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.026, 0.024), standSatinMat);
+    hingeLug.position.copy(topPt);
+    hingeLug.rotation.y = -angle;
+    creatorGroup.add(hingeLug);
+
+    addTubeBetween(topPt, midPt, legUpperGeo, standBlackMat, creatorGroup);
+    addTubeBetween(midPt, footPt, legLowerGeo, standSatinMat, creatorGroup);
+    addTubeBetween(hubPt, midPt, strutGeo, standBlackMat, creatorGroup);
+
+    const legLock = new THREE.Mesh(legLockGeo, standRubberMat);
+    legLock.position.copy(midPt);
+    const legDir = new THREE.Vector3().subVectors(footPt, topPt).normalize();
+    legLock.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), legDir);
+    creatorGroup.add(legLock);
+
+    const footCap = new THREE.Mesh(footGeo, standRubberMat);
+    footCap.position.set(footPt.x, 0.014, footPt.z);
+    creatorGroup.add(footCap);
+  }
+
+  // 3-Stage Telescoping Center Column + Twist-Lock Collars
+  const lowerTube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.58, 12), standBlackMat);
+  lowerTube.position.y = 0.54;
+  creatorGroup.add(lowerTube);
+  const bottomCap = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.02, 0.03, 12), standRubberMat);
+  bottomCap.position.y = 0.24;
+  creatorGroup.add(bottomCap);
+
+  const lock1 = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.044, 14), standRubberMat);
+  lock1.position.y = 0.83;
+  creatorGroup.add(lock1);
+  const lock1Trim = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.008, 14), standBrassMat);
+  lock1Trim.position.y = 0.848;
+  creatorGroup.add(lock1Trim);
+
+  const midTube = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.31, 12), standSatinMat);
+  midTube.position.y = 0.985;
+  creatorGroup.add(midTube);
+
+  const lock2 = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.038, 14), standRubberMat);
+  lock2.position.y = 1.14;
+  creatorGroup.add(lock2);
+  const lock2Lever = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.016, 0.01), standBrassMat);
+  lock2Lever.position.set(0.026, 1.14, 0);
+  creatorGroup.add(lock2Lever);
+
+  const upperTube = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 12), mats.chrome);
+  upperTube.position.y = 1.21;
+  creatorGroup.add(upperTube);
+
+  // Articulated Ball-Head Gimbal Joint
+  const ballBase = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.028, 14), standBlackMat);
+  ballBase.position.y = 1.29;
+  creatorGroup.add(ballBase);
+  const ballBody = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.042, 14), standSatinMat);
+  ballBody.position.y = 1.32;
+  creatorGroup.add(ballBody);
+  const ballKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.03, 10), standRubberMat);
+  ballKnob.rotation.z = Math.PI / 2;
+  ballKnob.position.set(-0.034, 1.322, 0);
+  creatorGroup.add(ballKnob);
+  const ballSphere = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), mats.chrome);
+  ballSphere.position.y = 1.348;
+  creatorGroup.add(ballSphere);
+
   let tiktokRingMat: THREE.MeshStandardMaterial | null = null;
-  if (has('ring_light') || level >= 3) {
+  const hasRingLight = has('ring_light') || level >= 3;
+  const phonePivot = new THREE.Group();
+  phonePivot.position.set(0, hasRingLight ? 1.61 : 1.43, hasRingLight ? 0.02 : 0.012);
+  phonePivot.rotation.x = -0.06;
+  creatorGroup.add(phonePivot);
+
+  if (hasRingLight) {
+    // Tilt yoke bracket sitting atop ball head
+    const yokeMount = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.056, 12), standBlackMat);
+    yokeMount.position.set(0, 1.375, -0.01);
+    creatorGroup.add(yokeMount);
+    const yokeScrew = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.02, 10), standBrassMat);
+    yokeScrew.rotation.z = Math.PI / 2;
+    yokeScrew.position.set(0.032, 1.378, -0.01);
+    creatorGroup.add(yokeScrew);
+
+    // Outer dark bezel housing resting flush on yokeMount (bottom rim ~1.39)
+    const ringCenterY = 1.635;
+    const ringOuter = new THREE.Mesh(new THREE.TorusGeometry(0.218, 0.034, 12, 32), standBlackMat);
+    ringOuter.scale.z = 0.72;
+    ringOuter.position.set(0, ringCenterY, -0.016);
+    creatorGroup.add(ringOuter);
+
+    const ringInnerTrim = new THREE.Mesh(new THREE.TorusGeometry(0.184, 0.007, 8, 32), mats.chrome);
+    ringInnerTrim.position.set(0, ringCenterY, 0.004);
+    creatorGroup.add(ringInnerTrim);
+
     tiktokRingMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: 0xfef08a,
       emissiveIntensity: 1.2,
+      roughness: 0.22,
     });
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.24, 0.035, 8, 22),
-      tiktokRingMat
-    );
-    ring.position.set(0, 1.48, 0);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.214, 0.025, 12, 32), tiktokRingMat);
+    ring.position.set(0, ringCenterY, 0.006);
     creatorGroup.add(ring);
+
+    const rearPod = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.064, 0.032), standBlackMat);
+    rearPod.position.set(0, 1.43, -0.038);
+    creatorGroup.add(rearPod);
+
+    // Curved flexible gooseneck arm rising from bottom inside edge of ring to phone clamp
+    const neckCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 1.445, -0.014),
+      new THREE.Vector3(0, 1.495, -0.036),
+      new THREE.Vector3(0, 1.565, -0.028),
+      new THREE.Vector3(0, 1.608, -0.002),
+    ]);
+    const neckMesh = new THREE.Mesh(new THREE.TubeGeometry(neckCurve, 12, 0.0085, 8, false), standRubberMat);
+    creatorGroup.add(neckMesh);
+
+    // Draped USB power cable from bottom of rear pod + inline remote control box
+    const cableCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.016, 1.4, -0.042),
+      new THREE.Vector3(0.044, 1.24, -0.046),
+      new THREE.Vector3(0.038, 1.0, -0.038),
+      new THREE.Vector3(0.052, 0.74, -0.032),
+      new THREE.Vector3(0.04, 0.56, -0.022),
+    ]);
+    const cableMesh = new THREE.Mesh(new THREE.TubeGeometry(cableCurve, 14, 0.0042, 6, false), standRubberMat);
+    creatorGroup.add(cableMesh);
+
+    const remoteBox = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.068, 0.016), standBlackMat);
+    remoteBox.position.set(0.048, 0.84, -0.034);
+    creatorGroup.add(remoteBox);
+    const remoteLed = new THREE.Mesh(
+      new THREE.SphereGeometry(0.0045, 6, 6),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+    );
+    remoteLed.position.set(0.048, 0.858, -0.024);
+    creatorGroup.add(remoteLed);
+  } else {
+    // Compact riser stem straight into clamp when ring light not yet bought
+    const shortNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.011, 0.075, 10), standBlackMat);
+    shortNeck.position.set(0, 1.375, 0.006);
+    creatorGroup.add(shortNeck);
   }
-  const phoneMount = new THREE.Mesh(
-    new THREE.BoxGeometry(0.11, 0.2, 0.03),
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3 })
+
+  // Spring-Loaded Smartphone Clamp Cradle
+  const clampBack = new THREE.Mesh(new THREE.BoxGeometry(0.146, 0.056, 0.016), standBlackMat);
+  clampBack.position.set(0, 0, -0.014);
+  phonePivot.add(clampBack);
+  const clampKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.018, 10), standBrassMat);
+  clampKnob.rotation.x = Math.PI / 2;
+  clampKnob.position.set(0, 0, -0.028);
+  phonePivot.add(clampKnob);
+
+  [-0.066, 0.066].forEach((jx) => {
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.052, 0.03), standBlackMat);
+    jaw.position.set(jx, 0, -0.002);
+    phonePivot.add(jaw);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.046, 0.022), standRubberMat);
+    grip.position.set(jx > 0 ? jx - 0.008 : jx + 0.008, 0, 0.001);
+    phonePivot.add(grip);
+  });
+  const clampShoe = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.012, 0.02), standSatinMat);
+  clampShoe.position.set(0, 0.122, -0.002);
+  phonePivot.add(clampShoe);
+
+  // Detailed Smartphone (titanium bezel, live preview canvas screen, side buttons, triple rear camera)
+  const phoneBody = new THREE.Mesh(new THREE.BoxGeometry(0.116, 0.214, 0.014), phoneBodyMat);
+  phonePivot.add(phoneBody);
+  const phoneFrame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.218, 0.01), standBrassMat);
+  phonePivot.add(phoneFrame);
+
+  // Side volume & power buttons
+  const volUp = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.028, 0.005), mats.chrome);
+  volUp.position.set(-0.061, 0.042, 0);
+  phonePivot.add(volUp);
+  const volDown = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.028, 0.005), mats.chrome);
+  volDown.position.set(-0.061, 0.008, 0);
+  phonePivot.add(volDown);
+  const pwrBtn = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.036, 0.005), mats.chrome);
+  pwrBtn.position.set(0.061, 0.03, 0);
+  phonePivot.add(pwrBtn);
+
+  // Procedural live recording screen CanvasTexture
+  const screenCanvas = document.createElement('canvas');
+  screenCanvas.width = 128;
+  screenCanvas.height = 224;
+  const sctx = screenCanvas.getContext('2d');
+  if (sctx) {
+    const grad = sctx.createLinearGradient(0, 0, 0, 224);
+    grad.addColorStop(0, '#1e293b');
+    grad.addColorStop(0.55, '#3b2e4a');
+    grad.addColorStop(1, '#151b26');
+    sctx.fillStyle = grad;
+    sctx.fillRect(0, 0, 128, 224);
+
+    // Subtle soft bokeh & studio preview glow
+    const glow = sctx.createRadialGradient(64, 96, 8, 64, 96, 72);
+    glow.addColorStop(0, 'rgba(254, 240, 138, 0.34)');
+    glow.addColorStop(1, 'rgba(254, 240, 138, 0)');
+    sctx.fillStyle = glow;
+    sctx.fillRect(0, 0, 128, 224);
+
+    // Stylized silhouette subject inside framing guide
+    sctx.fillStyle = 'rgba(226, 232, 240, 0.24)';
+    sctx.beginPath();
+    sctx.arc(64, 88, 20, 0, Math.PI * 2);
+    sctx.fill();
+    sctx.beginPath();
+    sctx.ellipse(64, 152, 34, 42, 0, Math.PI, Math.PI * 2);
+    sctx.fill();
+
+    // Framing brackets
+    sctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    sctx.lineWidth = 2;
+    const drawCorner = (x: number, y: number, dx: number, dy: number) => {
+      sctx.beginPath();
+      sctx.moveTo(x + dx * 12, y);
+      sctx.lineTo(x, y);
+      sctx.lineTo(x, y + dy * 12);
+      sctx.stroke();
+    };
+    drawCorner(14, 34, 1, 1);
+    drawCorner(114, 34, -1, 1);
+    drawCorner(14, 166, 1, -1);
+    drawCorner(114, 166, -1, -1);
+
+    // Top REC badge + timer
+    sctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+    sctx.fillRect(28, 12, 72, 16);
+    sctx.fillStyle = '#ef4444';
+    sctx.beginPath();
+    sctx.arc(40, 20, 4, 0, Math.PI * 2);
+    sctx.fill();
+    sctx.fillStyle = '#f8fafc';
+    sctx.font = 'bold 10px sans-serif';
+    sctx.fillText('REC 00:14', 48, 23.5);
+
+    // Bottom camera shutter ring + bar
+    sctx.strokeStyle = '#ffffff';
+    sctx.lineWidth = 3;
+    sctx.beginPath();
+    sctx.arc(64, 194, 14, 0, Math.PI * 2);
+    sctx.stroke();
+    sctx.fillStyle = '#ef4444';
+    sctx.beginPath();
+    sctx.arc(64, 194, 9, 0, Math.PI * 2);
+    sctx.fill();
+
+    // Dynamic notch pill at very top
+    sctx.fillStyle = '#090c12';
+    sctx.fillRect(46, 2, 36, 7);
+  }
+  const phoneScreenTex = new THREE.CanvasTexture(screenCanvas);
+  phoneScreenTex.colorSpace = THREE.SRGBColorSpace;
+  const phoneScreenMat = new THREE.MeshStandardMaterial({
+    map: phoneScreenTex,
+    emissive: 0xffffff,
+    emissiveMap: phoneScreenTex,
+    emissiveIntensity: 0.52,
+    roughness: 0.12,
+    metalness: 0.15,
+  });
+  const phoneScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.104, 0.2), phoneScreenMat);
+  phoneScreen.position.z = 0.0076;
+  phonePivot.add(phoneScreen);
+
+  // Rear triple-camera island + lenses + LED flash
+  const camIsland = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.056, 0.008), phoneIslandMat);
+  camIsland.position.set(-0.022, 0.068, -0.009);
+  phonePivot.add(camIsland);
+
+  const lensRingGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.006, 12);
+  const lensCoreGeo = new THREE.CylinderGeometry(0.0075, 0.0075, 0.007, 10);
+  [
+    [-0.034, 0.08],
+    [-0.034, 0.054],
+    [-0.011, 0.067],
+  ].forEach(([lx, ly]) => {
+    const lRing = new THREE.Mesh(lensRingGeo, mats.chrome);
+    lRing.rotation.x = Math.PI / 2;
+    lRing.position.set(lx, ly, -0.012);
+    phonePivot.add(lRing);
+    const lCore = new THREE.Mesh(lensCoreGeo, lensGlassMat);
+    lCore.rotation.x = Math.PI / 2;
+    lCore.position.set(lx, ly, -0.0125);
+    phonePivot.add(lCore);
+  });
+  const flashDot = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0045, 0.0045, 0.005, 8),
+    new THREE.MeshBasicMaterial({ color: 0xfef9c3 })
   );
-  phoneMount.position.set(0, 1.46, 0.02);
-  creatorGroup.add(phoneMount);
+  flashDot.rotation.x = Math.PI / 2;
+  flashDot.position.set(-0.011, 0.083, -0.011);
+  phonePivot.add(flashDot);
+
   root.add(creatorGroup);
 
   const tiktokSparkles = new THREE.Group();
@@ -3899,9 +4244,10 @@ export function buildHouseWorld(
   );
   shopSignMesh.position.set(0, 3.05, 2.66);
   shopGroup.add(shopSignMesh);
-  const shopLedDome = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.06, 12), houseCeilingLedMat);
-  shopLedDome.position.set(0, 2.78, 0);
-  shopGroup.add(shopLedDome);
+  // Wall-mounted bulbs inside Dream Mart Shop (North, West & East interior walls)
+  addWallSconce(0, 2.38, -2.33, 0, shopGroup);
+  addWallSconce(-2.53, 2.38, 1.15, Math.PI / 2, shopGroup);
+  addWallSconce(2.53, 2.38, -0.55, -Math.PI / 2, shopGroup);
 
   // Outdoor Wooden Fruit & Vegetable Produce Crates flanking entrance
   const produceColors = [0xef4444, 0xf97316, 0xfacc15, 0x22c55e, 0xa855f7];
@@ -4101,9 +4447,10 @@ export function buildHouseWorld(
   );
   officeSignMesh.position.set(0, 3.04, 2.71);
   officeGroup.add(officeSignMesh);
-  const officeLedDome = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.06, 12), houseCeilingLedMat);
-  officeLedDome.position.set(0, 2.78, 0);
-  officeGroup.add(officeLedDome);
+  // Wall-mounted bulbs inside Skyline Office (North, West & East interior walls)
+  addWallSconce(0, 2.42, -2.38, 0, officeGroup);
+  addWallSconce(-2.98, 2.42, 0.2, Math.PI / 2, officeGroup);
+  addWallSconce(2.98, 2.42, 0.2, -Math.PI / 2, officeGroup);
 
   // Office Woven Floor Mat under Desk & Chair
   const officeRug = new THREE.Mesh(
@@ -4502,7 +4849,7 @@ export function buildHouseWorld(
     { minX: 15.82, maxX: 16.38, minZ: 5.74, maxZ: 6.3 }
   );
 
-  // Realistic Multi-Clump Dust & Crumb Piles (6 messy spots across the spacious open living floor!)
+  // Realistic Multi-Layer Dust Bunny, Crumb & Lint Piles (6 organic floor spots across living hall)
   const dirtGroup = new THREE.Group();
   const dirtCoords: [number, number][] = [
     [-1.25, 0.25],
@@ -4512,29 +4859,172 @@ export function buildHouseWorld(
     [-0.85, 1.85],
     [1.15, 1.45],
   ];
-  const dirtMat = new THREE.MeshStandardMaterial({ color: 0x78553a, roughness: 0.95 });
-  const dustFluffMat = new THREE.MeshStandardMaterial({ color: 0xa8a29e, roughness: 0.92 });
-  const crumbMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.85 });
+
+  // Feathered radial canvas dust smudge decal (soft organic edge, zero hard disc rim)
+  const dustSmudgeCanvas = document.createElement('canvas');
+  dustSmudgeCanvas.width = 128;
+  dustSmudgeCanvas.height = 128;
+  const dctx = dustSmudgeCanvas.getContext('2d');
+  if (dctx) {
+    dctx.clearRect(0, 0, 128, 128);
+    const lobes = [
+      [64, 64, 52, 'rgba(116, 102, 88, 0.56)'],
+      [48, 56, 36, 'rgba(148, 136, 122, 0.42)'],
+      [82, 70, 34, 'rgba(98, 86, 74, 0.44)'],
+      [62, 78, 30, 'rgba(130, 118, 104, 0.38)'],
+    ] as const;
+    lobes.forEach(([cx, cy, r, col]) => {
+      const g = dctx.createRadialGradient(cx, cy, 2, cx, cy, r);
+      g.addColorStop(0, col);
+      g.addColorStop(0.55, col.replace(/0\.\d+\)/, '0.22)'));
+      g.addColorStop(1, 'rgba(116, 102, 88, 0)');
+      dctx.fillStyle = g;
+      dctx.beginPath();
+      dctx.arc(cx, cy, r, 0, Math.PI * 2);
+      dctx.fill();
+    });
+    // Fine dusty micro-grain speckles inside the smudge
+    for (let s = 0; s < 140; s++) {
+      const a = (s * 2.39996) % (Math.PI * 2);
+      const dist = Math.sqrt(s / 140) * 50;
+      const px = 64 + Math.cos(a) * dist;
+      const py = 64 + Math.sin(a) * dist;
+      dctx.fillStyle = s % 3 === 0 ? 'rgba(84, 70, 56, 0.48)' : 'rgba(182, 172, 158, 0.42)';
+      const sz = s % 5 === 0 ? 2.2 : 1.3;
+      dctx.fillRect(px, py, sz, sz);
+    }
+  }
+  const dustSmudgeTex = new THREE.CanvasTexture(dustSmudgeCanvas);
+  dustSmudgeTex.colorSpace = THREE.SRGBColorSpace;
+  const dustSmudgeMat = new THREE.MeshStandardMaterial({
+    map: dustSmudgeTex,
+    transparent: true,
+    depthWrite: false,
+    roughness: 1.0,
+    metalness: 0.0,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+
+  const dustLightMat = new THREE.MeshStandardMaterial({ color: 0xc2bbb1, roughness: 0.98 });
+  const dustMidMat = new THREE.MeshStandardMaterial({ color: 0x999187, roughness: 0.98 });
+  const dustDarkMat = new THREE.MeshStandardMaterial({ color: 0x726960, roughness: 0.97 });
+  const crumbLightMat = new THREE.MeshStandardMaterial({ color: 0xe2c18f, roughness: 0.88 });
+  const crumbAmberMat = new THREE.MeshStandardMaterial({ color: 0xc4803a, roughness: 0.86 });
+  const crumbDarkMat = new THREE.MeshStandardMaterial({ color: 0x734625, roughness: 0.92 });
+  const scrapPaperMat = new THREE.MeshStandardMaterial({
+    color: 0xece6da,
+    roughness: 0.96,
+    side: THREE.DoubleSide,
+  });
+  const scrapLintMat = new THREE.MeshStandardMaterial({
+    color: 0xd0c1a6,
+    roughness: 0.96,
+    side: THREE.DoubleSide,
+  });
+  const fiberHairMat = new THREE.MeshStandardMaterial({ color: 0x45372e, roughness: 0.9 });
+
+  const smudgeGeo = new THREE.PlaneGeometry(0.66, 0.66);
+  const puffGeo = new THREE.IcosahedronGeometry(1, 0);
+  const crumbGeo = new THREE.DodecahedronGeometry(1, 0);
+  const scrapGeo = new THREE.PlaneGeometry(1, 0.66);
+  const fiberGeo = new THREE.CylinderGeometry(0.0028, 0.0018, 1, 4);
+  const speckGeo = new THREE.OctahedronGeometry(1, 0);
+
+  const dustMats = [dustLightMat, dustMidMat, dustDarkMat];
+  const crumbMats = [crumbLightMat, crumbAmberMat, crumbDarkMat];
+
   const dirtSpots: THREE.Group[] = [];
   for (let i = 0; i < dirtCoords.length; i++) {
     const [dx, dz] = dirtCoords[i];
     const pile = new THREE.Group();
-    const baseSmudge = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.022, 12), dirtMat);
-    pile.add(baseSmudge);
-    [
-      [-0.09, 0.028, 0.05, 0.065, true],
-      [0.08, 0.032, -0.04, 0.075, true],
-      [0.01, 0.036, 0.02, 0.06, false],
-      [-0.04, 0.022, -0.09, 0.042, false],
-    ].forEach(([cx, cy, cz, cr, isFluff]) => {
-      const bit = new THREE.Mesh(
-        new THREE.SphereGeometry(cr as number, 7, 7),
-        (isFluff as boolean) ? dustFluffMat : crumbMat
-      );
-      bit.scale.y = 0.65;
-      bit.position.set(cx as number, cy as number, cz as number);
-      pile.add(bit);
-    });
+
+    // Deterministic pseudo-random per pile so layout is rich & stable across rebuilds
+    let seed = (i + 1) * 9176 + 1337;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    // Main feathered dust smudge decal + offset secondary lobe for irregular outline
+    const smudgeA = new THREE.Mesh(smudgeGeo, dustSmudgeMat);
+    smudgeA.rotation.x = -Math.PI / 2;
+    smudgeA.rotation.z = rand() * Math.PI * 2;
+    const scA = 0.92 + rand() * 0.24;
+    smudgeA.scale.set(scA, scA * (0.85 + rand() * 0.25), 1);
+    smudgeA.position.y = 0.003;
+    pile.add(smudgeA);
+
+    const smudgeB = new THREE.Mesh(smudgeGeo, dustSmudgeMat);
+    smudgeB.rotation.x = -Math.PI / 2;
+    smudgeB.rotation.z = rand() * Math.PI * 2;
+    smudgeB.scale.set(0.58 + rand() * 0.16, 0.52 + rand() * 0.18, 1);
+    smudgeB.position.set((rand() - 0.5) * 0.22, 0.004, (rand() - 0.5) * 0.22);
+    pile.add(smudgeB);
+
+    // Layered irregular fluffy dust bunnies (clustered in organic sub-tufts)
+    const puffCount = 6 + (i % 3);
+    for (let p = 0; p < puffCount; p++) {
+      const ang = rand() * Math.PI * 2;
+      const dist = p < 2 ? rand() * 0.055 : 0.05 + rand() * 0.135;
+      const r = 0.028 + rand() * 0.036;
+      const puff = new THREE.Mesh(puffGeo, dustMats[p % dustMats.length]);
+      puff.scale.set(r * (0.95 + rand() * 0.55), r * (0.42 + rand() * 0.26), r * (0.85 + rand() * 0.45));
+      puff.rotation.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4);
+      puff.position.set(Math.cos(ang) * dist, r * 0.24, Math.sin(ang) * dist);
+      pile.add(puff);
+    }
+
+    // Angular biscuit/dirt crumbs scattered through & around the dust cluster
+    const crumbCount = 7 + (i % 2);
+    for (let c = 0; c < crumbCount; c++) {
+      const ang = rand() * Math.PI * 2;
+      const dist = 0.03 + rand() * 0.22;
+      const r = 0.011 + rand() * 0.016;
+      const crumb = new THREE.Mesh(crumbGeo, crumbMats[c % crumbMats.length]);
+      crumb.scale.set(r * (0.85 + rand() * 0.6), r * (0.55 + rand() * 0.4), r * (0.8 + rand() * 0.5));
+      crumb.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
+      crumb.position.set(Math.cos(ang) * dist, r * 0.36, Math.sin(ang) * dist);
+      pile.add(crumb);
+    }
+
+    // Curled paper/lint flakes resting flat at slight angles
+    const scrapCount = 3 + (i % 2);
+    for (let f = 0; f < scrapCount; f++) {
+      const ang = rand() * Math.PI * 2;
+      const dist = 0.06 + rand() * 0.19;
+      const w = 0.032 + rand() * 0.028;
+      const scrap = new THREE.Mesh(scrapGeo, f % 2 === 0 ? scrapPaperMat : scrapLintMat);
+      scrap.scale.set(w, w, 1);
+      scrap.rotation.set(-Math.PI / 2 + (rand() - 0.5) * 0.42, (rand() - 0.5) * 0.26, rand() * Math.PI * 2);
+      scrap.position.set(Math.cos(ang) * dist, 0.011 + rand() * 0.01, Math.sin(ang) * dist);
+      pile.add(scrap);
+    }
+
+    // Delicate hair/fiber wisps nestled across the dust bunnies
+    for (let h = 0; h < 3; h++) {
+      const ang = rand() * Math.PI * 2;
+      const dist = rand() * 0.12;
+      const len = 0.09 + rand() * 0.08;
+      const fiber = new THREE.Mesh(fiberGeo, fiberHairMat);
+      fiber.scale.set(1, len, 1);
+      fiber.rotation.set(Math.PI / 2 + (rand() - 0.5) * 0.18, rand() * Math.PI * 2, (rand() - 0.5) * 0.35);
+      fiber.position.set(Math.cos(ang) * dist, 0.016 + rand() * 0.014, Math.sin(ang) * dist);
+      pile.add(fiber);
+    }
+
+    // Micro-grit specks dispersing naturally at the perimeter
+    for (let g = 0; g < 10; g++) {
+      const ang = rand() * Math.PI * 2;
+      const dist = 0.14 + rand() * 0.16;
+      const r = 0.0045 + rand() * 0.0055;
+      const speck = new THREE.Mesh(speckGeo, g % 2 === 0 ? dustDarkMat : crumbDarkMat);
+      speck.scale.set(r, r * 0.6, r);
+      speck.rotation.set(rand() * Math.PI, rand() * Math.PI, 0);
+      speck.position.set(Math.cos(ang) * dist, r * 0.38, Math.sin(ang) * dist);
+      pile.add(speck);
+    }
+
     pile.position.set(dx, 0.165, dz);
     pile.visible = i < dirtSpotsRemaining;
     dirtGroup.add(pile);
@@ -5128,15 +5618,27 @@ export function buildHouseWorld(
   porchWallFlash.position.set(0, 2.91, bounds.maxZ - 0.04);
   houseExteriorGroup.add(porchWallFlash);
 
-  // Twin Symmetric Porch Lanterns + Brass House Nameplate Plaque
+  // Twin Symmetric Wall-Mounted Porch Lantern Sconces + Brass House Nameplate Plaque
   [-0.92, 0.92].forEach((lx) => {
-    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.12, 4), extGutterMat);
+    const extSconce = new THREE.Group();
+    extSconce.position.set(lx, 2.0, bounds.maxZ + 0.09);
+    const backPlate = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.26, 0.04), extGutterMat);
+    extSconce.add(backPlate);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.14, 8), sconceMetalMat);
+    arm.rotation.x = Math.PI / 2;
+    arm.position.set(0, -0.04, 0.07);
+    extSconce.add(arm);
+    const baseCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.05, 8), extGutterMat);
+    baseCollar.position.set(0, -0.1, 0.13);
+    extSconce.add(baseCollar);
+    const lanternBody = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.23, 0.15), porchLanternMat);
+    lanternBody.position.set(0, 0.03, 0.13);
+    extSconce.add(lanternBody);
+    const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.11, 4), extGutterMat);
     lanternCap.rotation.y = Math.PI / 4;
-    lanternCap.position.set(lx, 2.17, bounds.maxZ + 0.16);
-    houseExteriorGroup.add(lanternCap);
-    const lanternBody = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.16), porchLanternMat);
-    lanternBody.position.set(lx, 2.0, bounds.maxZ + 0.16);
-    houseExteriorGroup.add(lanternBody);
+    lanternCap.position.set(0, 0.19, 0.13);
+    extSconce.add(lanternCap);
+    houseExteriorGroup.add(extSconce);
   });
 
   const houseSignCanvas = document.createElement('canvas');

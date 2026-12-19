@@ -2578,9 +2578,9 @@ export default function App() {
         }`}
       >
         {/* Top-Left Status Card */}
-        <div className={`flex flex-col gap-1.5 min-w-0 flex-1 max-w-[202px] sm:max-w-[300px] ${customizingHud ? 'pointer-events-none' : 'pointer-events-auto'}`}>
+        <div className={`flex flex-col gap-1.5 min-w-0 flex-1 max-w-[218px] sm:max-w-[300px] ${customizingHud ? 'pointer-events-none' : 'pointer-events-auto'}`}>
           <div className="relative rounded-xl sm:rounded-2xl bg-slate-900/85 border border-white/15 px-1.5 py-1.5 sm:px-3 sm:py-2 text-white shadow-lg flex flex-col gap-1 sm:gap-1.5">
-            <div className="flex items-center gap-1 sm:gap-2 min-w-0">
+            <div className="flex items-center gap-1 sm:gap-2 min-w-0 overflow-hidden">
               <button
                 onClick={() => {
                   sound.playTap();
@@ -2597,7 +2597,7 @@ export default function App() {
                   <span className="shrink-0">·</span>
                   <span className="truncate">{currentLevelDef.name}</span>
                 </div>
-                <div className="flex items-center gap-1 sm:gap-1.5 text-[10px] sm:text-[11px] font-mono-num text-slate-200 whitespace-nowrap overflow-hidden">
+                <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono-num text-slate-200 whitespace-nowrap overflow-hidden">
                   <span className="shrink-0">D{gameState.day}</span>
                   <span className="shrink-0">·</span>
                   <span className="truncate">{formatGameClock(gameState.timeMinutes)}</span>
@@ -2697,6 +2697,40 @@ export default function App() {
                 className="px-1.5 py-0.5 sm:px-2 sm:py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] sm:text-[11px] font-mono-num font-bold text-amber-200 shrink-0 active:scale-95 transition"
               >
                 {gameState.settings.daySpeed}x
+              </button>
+            </div>
+            <div className="flex sm:hidden items-center justify-between gap-1.5 px-0.5 pt-0.5 text-[10px] font-mono-num text-slate-200 min-w-0 overflow-hidden">
+              <div className="flex items-center gap-1 min-w-0 whitespace-nowrap">
+                <span className="shrink-0 font-semibold text-slate-100">D{gameState.day}</span>
+                <span className="shrink-0 text-white/30">·</span>
+                <span className="truncate">{formatGameClock(gameState.timeMinutes)}</span>
+              </div>
+              <button
+                onClick={() => {
+                  sound.playTap();
+                  setGameState((p) => ({
+                    ...p,
+                    weatherMode:
+                      p.weatherMode === 'auto'
+                        ? 'sunny'
+                        : p.weatherMode === 'sunny'
+                          ? 'rainy'
+                          : 'auto',
+                  }));
+                }}
+                className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 shrink-0 whitespace-nowrap"
+                title="Cycle Weather Mode (Auto / Sunny / Rainy)"
+              >
+                {currentWeather === 'rainy' ? (
+                  <CloudRain className="w-3 h-3" />
+                ) : currentWeather === 'night' ? (
+                  <Moon className="w-3 h-3" />
+                ) : currentWeather === 'sunset' ? (
+                  <Sunrise className="w-3 h-3 text-orange-300" />
+                ) : (
+                  <Sun className="w-3 h-3 text-yellow-300" />
+                )}
+                <span className="capitalize">{currentWeather}</span>
               </button>
             </div>
             <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/10 text-[10px] sm:text-[11px] min-w-0">

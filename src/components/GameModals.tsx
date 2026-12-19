@@ -469,204 +469,328 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
 
   // MAIN MENU
   if (activeModal === 'main_menu') {
+    const levelName = HOUSE_LEVELS[Math.max(0, Math.min(HOUSE_LEVELS.length - 1, gameState.level - 1))].name;
+    const isFestivalLive = getFestivalSchedule(gameState.day).isGrandFestivalDay;
+
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 sm:p-4">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/82 p-3 sm:p-5">
         <div
           onWheel={(e) => e.stopPropagation()}
           onTouchMove={(e) => e.stopPropagation()}
-          className="w-full max-w-lg max-h-[88dvh] flex flex-col rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+          className="w-full max-w-lg max-h-[88dvh] flex flex-col rounded-3xl bg-[#101828] border border-white/12 text-white shadow-2xl overflow-hidden"
         >
-          <div className="bg-gradient-to-r from-orange-500 via-rose-500 to-amber-500 p-5 sm:p-6 text-white shrink-0">
-            <div className="text-xs font-semibold tracking-wide text-amber-100">
-              House Wife · 3D Dream Life Simulator
+          {/* Elevated Atmospheric Header */}
+          <div className="relative px-5 pt-5 pb-4 sm:px-6 sm:pt-6 sm:pb-5 border-b border-white/10 shrink-0 bg-[radial-gradient(ellipse_at_top_left,rgba(245,158,11,0.18),transparent_58%),radial-gradient(ellipse_at_top_right,rgba(16,185,129,0.12),transparent_55%)]">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium tracking-wide text-amber-300/90">
+                  Dream Life Simulator
+                </div>
+                <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-white mt-0.5 leading-tight">
+                  Purnima &amp; Umesh
+                </h1>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1.5 text-xs text-slate-300 tabular-nums">
+                  <span>Day {gameState.day}</span>
+                  <span className="text-white/25" aria-hidden="true">·</span>
+                  <span className="truncate">Lv.{gameState.level} {levelName}</span>
+                  <span className="text-white/25" aria-hidden="true">·</span>
+                  <span className="font-mono font-semibold text-emerald-300">
+                    ${gameState.money.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+              {gameState.started && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    onClose();
+                  }}
+                  aria-label="Resume Game"
+                  className="w-9 h-9 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 flex items-center justify-center text-slate-200 shrink-0 transition active:scale-95"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold mt-1">
-              Purnima &amp; Umesh
-            </h1>
-            <p className="text-sm text-white/90 mt-1">
-              Day {gameState.day} · Level {gameState.level} ({HOUSE_LEVELS[gameState.level - 1].name}) ·{' '}
-              <span className="font-mono-num font-bold">${gameState.money.toLocaleString()}</span>
-            </p>
-          </div>
 
-          <div className="min-h-0 flex-1 p-5 space-y-3 overflow-y-auto overscroll-contain touch-pan-y game-scroll">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {/* Primary CTA */}
+            <div className="mt-4">
               {hasSave && gameState.started ? (
                 <button
+                  type="button"
                   onClick={() => {
                     sound.playTap();
                     onContinueGame();
                   }}
-                  className="sm:col-span-2 py-3.5 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-display font-bold text-base flex items-center justify-center gap-2 shadow-md active:scale-98 transition whitespace-nowrap"
+                  className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:brightness-105 text-slate-950 font-display font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 active:scale-[0.985] transition whitespace-nowrap min-h-[48px]"
                 >
-                  <Play className="w-5 h-5" />
-                  <span>Continue Life (Day {gameState.day})</span>
+                  <Play className="w-4 h-4 fill-slate-950" />
+                  <span>Continue Game</span>
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={() => {
                     sound.playTap();
                     onStartNewGame();
                   }}
-                  className="sm:col-span-2 py-3.5 px-5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-display font-bold text-base flex items-center justify-center gap-2 shadow-md active:scale-98 transition whitespace-nowrap"
+                  className="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:brightness-105 text-slate-950 font-display font-bold text-sm sm:text-base flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 active:scale-[0.985] transition whitespace-nowrap min-h-[48px]"
                 >
-                  <Play className="w-5 h-5" />
+                  <Play className="w-4 h-4 fill-slate-950" />
                   <span>Play Dream Life</span>
                 </button>
               )}
+            </div>
+          </div>
 
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  onOpenShop();
-                }}
-                className="py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-sm flex items-center gap-2.5 min-h-[48px] whitespace-nowrap"
-              >
-                <ShoppingBag className="w-4 h-4 text-orange-500 shrink-0" />
-                <span>Walk to Shop</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  onOpenModal('upgrades');
-                }}
-                className="py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-sm flex items-center gap-2.5 min-h-[48px]"
-              >
-                <Home className="w-4 h-4 text-rose-500" />
-                <span>House Upgrades</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  onOpenModal('finances');
-                }}
-                className="py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-sm flex items-center gap-2.5 min-h-[48px]"
-              >
-                <Wallet className="w-4 h-4 text-emerald-600" />
-                <span>Finances &amp; Inventory</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  onOpenModal('pets');
-                }}
-                className="py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-sm flex items-center gap-2.5 min-h-[48px]"
-              >
-                <PawPrint className="w-4 h-4 text-amber-600" />
-                <span>Pet Management</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  onOpenModal('missions');
-                }}
-                className="py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-sm flex items-center gap-2.5 min-h-[48px]"
-              >
-                <Award className="w-4 h-4 text-violet-600" />
-                <span>Missions &amp; Badges</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  onOpenModal('online');
-                }}
-                className="py-3 px-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-950 font-semibold text-sm flex items-center gap-2.5 min-h-[48px]"
-              >
-                <Globe className="w-4 h-4 text-emerald-600" />
-                <span>Online Valley &amp; Cloud</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  onOpenModal('album');
-                }}
-                className="py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-sm flex items-center gap-2.5 min-h-[48px]"
-              >
-                <Images className="w-4 h-4 text-amber-600" />
-                <span>Photo Album</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  onOpenModal('garden');
-                }}
-                className="py-3 px-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-950 font-semibold text-sm flex items-center gap-2.5 min-h-[48px]"
-              >
-                <Sprout className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Family Garden</span>
-              </button>
-
-              {onOpenFestival && (
+          {/* Scrollable Grouped Navigation */}
+          <div className="min-h-0 flex-1 px-5 py-4 sm:px-6 space-y-5 overflow-y-auto overscroll-contain touch-pan-y game-scroll">
+            {/* Home & Life */}
+            <section className="space-y-2">
+              <div className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase px-0.5">
+                Home &amp; Life
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 <button
+                  type="button"
                   onClick={() => {
                     sound.playTap();
-                    onOpenFestival();
+                    onOpenShop();
                   }}
-                  className="py-3 px-4 rounded-2xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-bold text-sm flex items-center gap-2.5 min-h-[48px]"
+                  className="group p-3 rounded-2xl bg-white/[0.045] hover:bg-white/[0.09] border border-white/[0.07] text-left flex items-center gap-2.5 transition active:scale-[0.98] min-h-[52px]"
                 >
-                  <PartyPopper className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span className="truncate">
-                    {getFestivalSchedule(gameState.day).isGrandFestivalDay
-                      ? 'Festival (2x Live!)'
-                      : 'Neighborhood Festival'}
+                  <span className="w-8 h-8 rounded-xl bg-orange-500/15 text-orange-300 flex items-center justify-center shrink-0">
+                    <ShoppingBag className="w-4 h-4" />
+                  </span>
+                  <span className="text-xs font-semibold text-slate-100 leading-tight truncate">
+                    Shop
                   </span>
                 </button>
-              )}
 
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  onOpenModal('settings');
-                }}
-                className="py-3 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-sm flex items-center gap-2.5 min-h-[48px]"
-              >
-                <Settings className="w-4 h-4 text-slate-600" />
-                <span>Settings</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    onOpenModal('upgrades');
+                  }}
+                  className="group p-3 rounded-2xl bg-white/[0.045] hover:bg-white/[0.09] border border-white/[0.07] text-left flex items-center gap-2.5 transition active:scale-[0.98] min-h-[52px]"
+                >
+                  <span className="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-300 flex items-center justify-center shrink-0">
+                    <Home className="w-4 h-4" />
+                  </span>
+                  <span className="text-xs font-semibold text-slate-100 leading-tight truncate">
+                    Upgrades
+                  </span>
+                </button>
 
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  onOpenHudCustomizer();
-                }}
-                className="sm:col-span-2 py-3 px-4 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-display font-bold text-sm flex items-center justify-center gap-2 shadow-sm min-h-[48px] whitespace-nowrap"
-              >
-                <Move className="w-4 h-4 shrink-0" />
-                <span>Customize All Game Buttons on Live Screen</span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    onOpenModal('finances');
+                  }}
+                  className="group p-3 rounded-2xl bg-white/[0.045] hover:bg-white/[0.09] border border-white/[0.07] text-left flex items-center gap-2.5 transition active:scale-[0.98] min-h-[52px]"
+                >
+                  <span className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
+                    <Wallet className="w-4 h-4" />
+                  </span>
+                  <span className="text-xs font-semibold text-slate-100 leading-tight truncate">
+                    Finances
+                  </span>
+                </button>
 
-            <div className="pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    onOpenModal('garden');
+                  }}
+                  className="group p-3 rounded-2xl bg-white/[0.045] hover:bg-white/[0.09] border border-white/[0.07] text-left flex items-center gap-2.5 transition active:scale-[0.98] min-h-[52px]"
+                >
+                  <span className="w-8 h-8 rounded-xl bg-lime-500/15 text-lime-300 flex items-center justify-center shrink-0">
+                    <Sprout className="w-4 h-4" />
+                  </span>
+                  <span className="text-xs font-semibold text-slate-100 leading-tight truncate">
+                    Garden
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    onOpenModal('pets');
+                  }}
+                  className="group p-3 rounded-2xl bg-white/[0.045] hover:bg-white/[0.09] border border-white/[0.07] text-left flex items-center gap-2.5 transition active:scale-[0.98] min-h-[52px]"
+                >
+                  <span className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center shrink-0">
+                    <PawPrint className="w-4 h-4" />
+                  </span>
+                  <span className="text-xs font-semibold text-slate-100 leading-tight truncate">
+                    Pets
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    onOpenModal('missions');
+                  }}
+                  className="group p-3 rounded-2xl bg-white/[0.045] hover:bg-white/[0.09] border border-white/[0.07] text-left flex items-center gap-2.5 transition active:scale-[0.98] min-h-[52px]"
+                >
+                  <span className="w-8 h-8 rounded-xl bg-violet-500/15 text-violet-300 flex items-center justify-center shrink-0">
+                    <Award className="w-4 h-4" />
+                  </span>
+                  <span className="text-xs font-semibold text-slate-100 leading-tight truncate">
+                    Missions
+                  </span>
+                </button>
+              </div>
+            </section>
+
+            {/* World & Social */}
+            <section className="space-y-2">
+              <div className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase px-0.5">
+                World &amp; Social
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    onOpenModal('online');
+                  }}
+                  className="p-3.5 rounded-2xl bg-emerald-500/12 hover:bg-emerald-500/18 border border-emerald-400/25 text-left flex items-center gap-3 transition active:scale-[0.985] min-h-[58px]"
+                >
+                  <span className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+                    <Globe className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-emerald-100 leading-tight truncate">
+                      Online Valley
+                    </div>
+                    <div className="text-[11px] text-emerald-300/80 truncate mt-0.5">
+                      Rooms, rankings &amp; cloud
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    onOpenModal('album');
+                  }}
+                  className="p-3.5 rounded-2xl bg-white/[0.045] hover:bg-white/[0.09] border border-white/[0.07] text-left flex items-center gap-3 transition active:scale-[0.985] min-h-[58px]"
+                >
+                  <span className="w-9 h-9 rounded-xl bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
+                    <Images className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-100 leading-tight truncate">
+                      Photo Album
+                    </div>
+                    <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                      Saved memories
+                    </div>
+                  </div>
+                </button>
+
+                {onOpenFestival && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.playTap();
+                      onOpenFestival();
+                    }}
+                    className={`sm:col-span-2 p-3.5 rounded-2xl border text-left flex items-center gap-3 transition active:scale-[0.985] min-h-[56px] ${
+                      isFestivalLive
+                        ? 'bg-amber-500/16 hover:bg-amber-500/22 border-amber-400/35'
+                        : 'bg-white/[0.045] hover:bg-white/[0.09] border-white/[0.07]'
+                    }`}
+                  >
+                    <span className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0">
+                      <PartyPopper className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-slate-100 leading-tight truncate">
+                        {isFestivalLive ? 'Neighborhood Festival — Live Now' : 'Neighborhood Festival'}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                        {isFestivalLive
+                          ? 'Double rewards active across the valley'
+                          : 'View upcoming celebration schedule'}
+                      </div>
+                    </div>
+                  </button>
+                )}
+              </div>
+            </section>
+
+            {/* Controls & Settings */}
+            <section className="space-y-2 pt-1 border-t border-white/8">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    onOpenHudCustomizer();
+                  }}
+                  className="w-full py-3 px-4 rounded-2xl bg-amber-500/12 hover:bg-amber-500/20 border border-amber-400/30 text-amber-200 font-semibold text-xs sm:text-sm leading-snug text-center flex items-center justify-center gap-2 transition active:scale-[0.985] min-h-[46px]"
+                >
+                  <Move className="w-4 h-4 shrink-0" />
+                  <span>Customize Buttons</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    onOpenModal('settings');
+                  }}
+                  className="w-full py-3 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-slate-100 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition active:scale-[0.985] min-h-[46px]"
+                >
+                  <Settings className="w-4 h-4 text-slate-300 shrink-0" />
+                  <span>Settings</span>
+                </button>
+              </div>
+            </section>
+
+            {/* Install + Quiet Footer Links */}
+            <div className="pt-2 border-t border-white/8 space-y-2">
               <PWAInstallButton />
+
+              <div className="flex items-center justify-between gap-3 pt-1 text-xs">
+                {onBackToTitle ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.playTap();
+                      onBackToTitle();
+                    }}
+                    className="py-1.5 text-slate-400 hover:text-white font-medium transition"
+                  >
+                    Title Screen
+                  </button>
+                ) : (
+                  <span />
+                )}
+                {gameState.started && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.playTap();
+                      onClose();
+                    }}
+                    className="py-1.5 text-amber-300 hover:text-amber-200 font-semibold transition"
+                  >
+                    Resume 3D World
+                  </button>
+                )}
+              </div>
             </div>
-
-            {onBackToTitle && (
-              <button
-                onClick={() => {
-                  sound.playTap();
-                  onBackToTitle();
-                }}
-                className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700"
-              >
-                Back to Title Screen
-              </button>
-            )}
-
-            {gameState.started && (
-              <button
-                onClick={onClose}
-                className="w-full py-2.5 text-xs font-semibold text-slate-500 hover:text-slate-900"
-              >
-                Resume 3D World
-              </button>
-            )}
           </div>
         </div>
       </div>
@@ -1903,10 +2027,10 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                     sound.playTap();
                     onOpenHudCustomizer();
                   }}
-                  className="px-4 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-display font-bold text-xs shadow-md active:scale-95 transition flex items-center justify-center gap-2 shrink-0 whitespace-nowrap min-h-[44px]"
+                  className="max-w-full px-4 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-display font-bold text-xs leading-snug text-center shadow-md active:scale-95 transition flex items-center justify-center gap-2 shrink-0 sm:whitespace-nowrap min-h-[44px]"
                 >
-                  <Move className="w-4 h-4" />
-                  <span>Customize on Game Screen</span>
+                  <Move className="w-4 h-4 shrink-0" />
+                  <span>Customize on Screen</span>
                 </button>
               </div>
 
@@ -2437,7 +2561,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                     sound.playTap();
                     onOpenHudCustomizer();
                   }}
-                  className="px-3.5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold whitespace-nowrap shadow-sm min-h-[42px]"
+                  className="shrink-0 px-3.5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold whitespace-nowrap shadow-sm min-h-[42px]"
                 >
                   Customize
                 </button>

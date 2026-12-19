@@ -7,7 +7,6 @@ import {
   Flower2,
   Leaf,
   ShoppingBasket,
-  Sparkles,
   Sprout,
   Sun,
   Trash2,
@@ -656,13 +655,12 @@ export const GardenModal: React.FC<GardenModalProps> = ({
                               <button
                                 disabled={!canCompost}
                                 onClick={() => onFertilizePlot(plot.plotIndex)}
-                                className={`w-full py-1.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 min-h-[34px] transition ${
+                                className={`w-full px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center justify-center text-center min-h-[34px] transition ${
                                   canCompost
                                     ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
                                     : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                                 }`}
                               >
-                                <Sparkles className="w-3.5 h-3.5" />
                                 <span>Organic Compost (+40% Speed &amp; Bonus · ${COMPOST_COST})</span>
                               </button>
                             ) : (

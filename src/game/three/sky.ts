@@ -4,9 +4,14 @@ import { WeatherType } from '../types';
 export interface SkyAtmosphereRig {
   group: THREE.Group;
   skyColorOut: THREE.Color;
+  fogColorOut: THREE.Color;
   sunLightColorOut: THREE.Color;
   hemiSkyOut: THREE.Color;
   hemiGroundOut: THREE.Color;
+  rimLightColorOut: THREE.Color;
+  ambientColorOut: THREE.Color;
+  exposureTarget: number;
+  rimIntensityTarget: number;
   update: (
     minutes: number,
     weather: WeatherType,
@@ -144,14 +149,16 @@ function createMoonSurfaceTexture(): THREE.CanvasTexture {
 export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
   const group = new THREE.Group();
 
-  // 1. Atmospheric Gradient Sky Dome (Rayleigh + Horizon + Solar Glow Scattering)
+  // 1. Atmospheric Gradient Sky Dome (Rayleigh + Horizon Haze + Soft Mie Solar Scattering + Anti-Banding)
   const skyUniforms = {
-    uTopColor: { value: new THREE.Color(0x2563eb) },
-    uMidColor: { value: new THREE.Color(0x60a5fa) },
-    uHorizonColor: { value: new THREE.Color(0xe0f2fe) },
+    uTopColor: { value: new THREE.Color(0x1f5bb8) },
+    uMidColor: { value: new THREE.Color(0x5faef2) },
+    uHorizonColor: { value: new THREE.Color(0xd6ecfb) },
+    uHazeBandColor: { value: new THREE.Color(0xf6efe6) },
     uSunDir: { value: new THREE.Vector3(0.4, 0.7, -0.4).normalize() },
-    uSunGlowColor: { value: new THREE.Color(0xfef08a) },
-    uSunGlowStrength: { value: 0.45 },
+    uSunGlowColor: { value: new THREE.Color(0xffe9b5) },
+    uSunGlowStrength: { value: 0.42 },
+    uHazeStrength: { value: 0.22 },
   };
 
   const skyDomeMat = new THREE.ShaderMaterial({
@@ -170,18 +177,30 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
       uniform vec3 uTopColor;
       uniform vec3 uMidColor;
       uniform vec3 uHorizonColor;
+      uniform vec3 uHazeBandColor;
       uniform vec3 uSunDir;
       uniform vec3 uSunGlowColor;
       uniform float uSunGlowStrength;
+      uniform float uHazeStrength;
       varying vec3 vWorldDir;
       void main() {
-        float h = clamp(vWorldDir.y, 0.0, 1.0);
-        vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.28, h));
-        col = mix(col, uTopColor, smoothstep(0.22, 0.85, h));
-        float sunAmt = max(dot(normalize(vWorldDir), normalize(uSunDir)), 0.0);
-        float halo = pow(sunAmt, 7.0) * 0.45 + pow(sunAmt, 42.0) * 0.65;
-        col += uSunGlowColor * halo * uSunGlowStrength;
-        gl_FragColor = vec4(col, 1.0);
+        vec3 dir = normalize(vWorldDir);
+        float h = clamp(dir.y, 0.0, 1.0);
+        // Smooth Rayleigh-style vertical gradient
+        vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.26, h));
+        col = mix(col, uTopColor, smoothstep(0.18, 0.88, h));
+        // Soft atmospheric horizon haze band for depth & cinematic separation
+        float horizonBand = exp(-h * 7.5) * uHazeStrength;
+        col = mix(col, uHazeBandColor, clamp(horizonBand, 0.0, 0.65));
+        // Soft Mie solar halo & horizon wrap glow
+        float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
+        float wideGlow = pow(sunAmt, 4.0) * 0.28 * (0.35 + 0.65 * (1.0 - h));
+        float halo = pow(sunAmt, 10.0) * 0.32 + pow(sunAmt, 48.0) * 0.55;
+        col += uSunGlowColor * (wideGlow + halo) * uSunGlowStrength;
+        // Subtle 1-LSB gradient dither prevents color banding in sunset skies
+        float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.004;
+        col += vec3(dither);
+        gl_FragColor = vec4(max(col, 0.0), 1.0);
       }
     `,
   });
@@ -344,19 +363,28 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
   });
   group.add(cloudGroup);
 
-  const skyColorOut = new THREE.Color(0x7dd3fc);
-  const sunLightColorOut = new THREE.Color(0xfff4d6);
-  const hemiSkyOut = new THREE.Color(0xbbe8ff);
-  const hemiGroundOut = new THREE.Color(0x5c7c48);
+  const skyColorOut = new THREE.Color(0x7abef0);
+  const fogColorOut = new THREE.Color(0xcde5f6);
+  const sunLightColorOut = new THREE.Color(0xfff0d2);
+  const hemiSkyOut = new THREE.Color(0xa6d8ff);
+  const hemiGroundOut = new THREE.Color(0x4f6d4a);
+  const rimLightColorOut = new THREE.Color(0xa5d2ff);
+  const ambientColorOut = new THREE.Color(0xebf2fa);
 
   const _topTarget = new THREE.Color();
   const _midTarget = new THREE.Color();
   const _horTarget = new THREE.Color();
+  const _hazeTarget = new THREE.Color();
   const _sunGlowTarget = new THREE.Color();
   const _cloudTopTarget = new THREE.Color();
   const _cloudBaseTarget = new THREE.Color();
+  const _lerpTmpA = new THREE.Color();
+  const _lerpTmpB = new THREE.Color();
+  const _lerpTmpC = new THREE.Color();
 
-  const _lightningTint = new THREE.Color(0xc7d2fe);
+  const _lightningTint = new THREE.Color(0xd2defc);
+  let exposureTarget = 1.06;
+  let rimIntensityTarget = 0.44;
 
   const update = (
     minutes: number,
@@ -394,101 +422,194 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
 
     skyUniforms.uSunDir.value.set(sunX, Math.max(sunY, -4), sunZ).normalize();
 
-    let sunIntensity = 1.45;
-    let hemiIntensity = 0.74;
+    let sunIntensity = 1.48;
+    let hemiIntensity = 0.78;
     let starOpacity = 0;
-    let sunGlowStrength = 0.42;
+    let sunGlowStrength = 0.4;
+    let hazeStrength = 0.24;
 
     if (isRain) {
-      _topTarget.setHex(0x3b4859).lerp(_lightningTint, flashAmt * 0.52);
-      _midTarget.setHex(0x526275).lerp(_lightningTint, flashAmt * 0.45);
-      _horTarget.setHex(0x7c8ca1).lerp(_lightningTint, flashAmt * 0.35);
-      skyColorOut.setHex(0x5b6b80).lerp(_lightningTint, flashAmt * 0.42);
-      sunLightColorOut.setHex(0xcbd5e1).lerp(_lightningTint, flashAmt * 0.65);
-      hemiSkyOut.setHex(0x8a9bb0).lerp(_lightningTint, flashAmt * 0.5);
-      hemiGroundOut.setHex(0x3f4c5e);
-      _sunGlowTarget.setHex(0x94a3b8);
-      _cloudTopTarget.setHex(0x7c8ca3).lerp(_lightningTint, flashAmt * 0.75);
-      _cloudBaseTarget.setHex(0x475569).lerp(_lightningTint, flashAmt * 0.45);
-      sunIntensity = 0.82 + flashAmt * 2.25;
-      hemiIntensity = 0.68 + flashAmt * 0.95;
-      sunGlowStrength = 0.08 + flashAmt * 0.35;
+      // Moody blue-slate overcast grade with crisp silver-blue rim & lightning pops
+      _topTarget.setHex(0x2f3e52).lerp(_lightningTint, flashAmt * 0.5);
+      _midTarget.setHex(0x46586e).lerp(_lightningTint, flashAmt * 0.42);
+      _horTarget.setHex(0x76889e).lerp(_lightningTint, flashAmt * 0.34);
+      _hazeTarget.setHex(0x8899ad).lerp(_lightningTint, flashAmt * 0.32);
+      skyColorOut.setHex(0x56687f).lerp(_lightningTint, flashAmt * 0.38);
+      fogColorOut.setHex(0x7a8ca3).lerp(_lightningTint, flashAmt * 0.34);
+      sunLightColorOut.setHex(0xc8d8eb).lerp(_lightningTint, flashAmt * 0.65);
+      hemiSkyOut.setHex(0x8ba3bd).lerp(_lightningTint, flashAmt * 0.46);
+      hemiGroundOut.setHex(0x3a495c);
+      rimLightColorOut.setHex(0xa8c5e3).lerp(_lightningTint, flashAmt * 0.6);
+      ambientColorOut.setHex(0xd4e0ed);
+      _sunGlowTarget.setHex(0xa1b5cc);
+      _cloudTopTarget.setHex(0x7e8fa6).lerp(_lightningTint, flashAmt * 0.7);
+      _cloudBaseTarget.setHex(0x415064).lerp(_lightningTint, flashAmt * 0.42);
+      sunIntensity = 0.88 + flashAmt * 2.15;
+      hemiIntensity = 0.74 + flashAmt * 0.88;
+      rimIntensityTarget = 0.46 + flashAmt * 0.75;
+      sunGlowStrength = 0.08 + flashAmt * 0.32;
+      hazeStrength = 0.48;
+      exposureTarget = 1.06 + flashAmt * 0.22;
     } else if (hour >= 20.5 || hour < 5.3) {
-      // Clear starry night
-      _topTarget.setHex(0x060d1f);
-      _midTarget.setHex(0x0f172a);
-      _horTarget.setHex(0x1e293b);
-      skyColorOut.setHex(0x0f172a);
-      sunLightColorOut.setHex(0xbfdbfe);
-      hemiSkyOut.setHex(0x64748b);
-      hemiGroundOut.setHex(0x334155);
-      _sunGlowTarget.setHex(0x93c5fd);
-      _cloudTopTarget.setHex(0x334155);
-      _cloudBaseTarget.setHex(0x1e293b);
-      sunIntensity = 0.78;
-      hemiIntensity = 0.76;
-      starOpacity = 0.78 + Math.sin(elapsed * 2.2) * 0.14;
-      sunGlowStrength = 0.06;
+      // Dreamy midnight sapphire night with luminous silver-blue moonlight
+      _topTarget.setHex(0x071026);
+      _midTarget.setHex(0x112142);
+      _horTarget.setHex(0x233860);
+      _hazeTarget.setHex(0x2e4570);
+      skyColorOut.setHex(0x162647);
+      fogColorOut.setHex(0x1f3156);
+      sunLightColorOut.setHex(0xc2dcff);
+      hemiSkyOut.setHex(0x6d89b8);
+      hemiGroundOut.setHex(0x2c3754);
+      rimLightColorOut.setHex(0x9bc4ff);
+      ambientColorOut.setHex(0xc4d4f2);
+      _sunGlowTarget.setHex(0x9ac3f8);
+      _cloudTopTarget.setHex(0x3a4d70);
+      _cloudBaseTarget.setHex(0x1d2b47);
+      sunIntensity = 0.92;
+      hemiIntensity = 0.8;
+      rimIntensityTarget = 0.56;
+      starOpacity = 0.82 + Math.sin(elapsed * 2.2) * 0.14;
+      sunGlowStrength = 0.07;
+      hazeStrength = 0.34;
+      exposureTarget = 1.12;
     } else if (hour >= 5.3 && hour < 7.3) {
-      // Golden sunrise
+      // Soft pastel dawn: sky blue zenith, rose-gold mid, creamy apricot horizon
       const t = (hour - 5.3) / 2.0;
-      _topTarget.setHex(0x2563eb).lerp(_cloudTopTarget.setHex(0x3b82f6), t);
-      _midTarget.setHex(0xfb923c).lerp(_cloudTopTarget.setHex(0x7dd3fc), t);
-      _horTarget.setHex(0xfdba74).lerp(_cloudTopTarget.setHex(0xfef08a), t * 0.5);
-      skyColorOut.setHex(0xfdba74);
-      sunLightColorOut.setHex(0xfb923c);
-      hemiSkyOut.setHex(0xfde68a);
-      hemiGroundOut.setHex(0x5c7c48);
-      _sunGlowTarget.setHex(0xfdba74);
-      _cloudTopTarget.setHex(0xffedd5);
-      _cloudBaseTarget.setHex(0xfdba74);
-      sunIntensity = 1.3;
-      hemiIntensity = 0.76;
-      starOpacity = Math.max(0, (1 - t) * 0.35);
-      sunGlowStrength = 0.72;
+      const smooth = t * t * (3 - 2 * t);
+      _topTarget.setHex(0x274c8f).lerp(_lerpTmpA.setHex(0x2362c4), smooth);
+      _midTarget.setHex(0xc98ea6).lerp(_lerpTmpB.setHex(0x6db4f2), smooth);
+      _horTarget.setHex(0xf3c29c).lerp(_lerpTmpC.setHex(0xf7dfb8), smooth);
+      _hazeTarget.setHex(0xf8dac1).lerp(_lerpTmpA.setHex(0xeef1e8), smooth);
+      skyColorOut.setHex(0x9ab8df).lerp(_lerpTmpA.setHex(0x76b9ed), smooth);
+      fogColorOut.setHex(0xeccdb8).lerp(_lerpTmpB.setHex(0xd4e8f6), smooth);
+      sunLightColorOut.setHex(0xffc994).lerp(_lerpTmpC.setHex(0xffe9c2), smooth);
+      hemiSkyOut.setHex(0xf0d6cf).lerp(_lerpTmpA.setHex(0xaedbff), smooth);
+      hemiGroundOut.setHex(0x56684f).lerp(_lerpTmpB.setHex(0x4b6e45), smooth);
+      rimLightColorOut.setHex(0xffd0a8).lerp(_lerpTmpC.setHex(0xa6d2ff), smooth);
+      ambientColorOut.setHex(0xf5e6dc).lerp(_lerpTmpA.setHex(0xebf2fa), smooth);
+      _sunGlowTarget.setHex(0xffd2a6);
+      _cloudTopTarget.setHex(0xfff1e3);
+      _cloudBaseTarget.setHex(0xdcb4b0).lerp(_lerpTmpB.setHex(0xc8dcf0), smooth);
+      sunIntensity = THREE.MathUtils.lerp(1.24, 1.56, smooth);
+      hemiIntensity = THREE.MathUtils.lerp(0.76, 0.82, smooth);
+      rimIntensityTarget = THREE.MathUtils.lerp(0.5, 0.44, smooth);
+      starOpacity = Math.max(0, (1 - smooth) * 0.3);
+      sunGlowStrength = THREE.MathUtils.lerp(0.58, 0.42, smooth);
+      hazeStrength = THREE.MathUtils.lerp(0.46, 0.28, smooth);
+      exposureTarget = THREE.MathUtils.lerp(1.06, 1.07, smooth);
     } else if (hour >= 17.5 && hour < 20.5) {
-      // Warm coral-amber sunset into twilight
+      // Cinematic golden-hour sunset -> lavender dusk -> indigo twilight (no harsh red!)
       const t = (hour - 17.5) / 3.0;
-      _topTarget.setHex(0x1e3a8a).lerp(_cloudTopTarget.setHex(0x0f172a), t);
-      _midTarget.setHex(0xf97316).lerp(_cloudTopTarget.setHex(0x312e81), t);
-      _horTarget.setHex(0xfb7185).lerp(_cloudTopTarget.setHex(0x7c2d12), t * 0.7);
-      skyColorOut.setHex(t > 0.68 ? 0x312e81 : 0xf97316);
-      sunLightColorOut.setHex(t > 0.7 ? 0xa5b4fc : 0xfb7185);
-      hemiSkyOut.setHex(0xfda4af);
-      hemiGroundOut.setHex(0x4d5e3c);
-      _sunGlowTarget.setHex(0xfb923c);
-      _cloudTopTarget.setHex(t > 0.65 ? 0x64748b : 0xfed7aa);
-      _cloudBaseTarget.setHex(t > 0.65 ? 0x334155 : 0xfb7185);
-      sunIntensity = THREE.MathUtils.lerp(1.3, 0.78, t);
-      hemiIntensity = THREE.MathUtils.lerp(0.76, 0.72, t);
-      starOpacity = Math.max(0, (t - 0.55) / 0.45) * 0.72;
-      sunGlowStrength = THREE.MathUtils.lerp(0.82, 0.12, t);
+      const e = Math.min(1, t * 1.65); // golden -> mauve-rose
+      const d = Math.max(0, (t - 0.38) / 0.62); // mauve-rose -> twilight indigo
+      const ds = d * d * (3 - 2 * d);
+
+      _topTarget
+        .setHex(0x284e94)
+        .lerp(_lerpTmpA.setHex(0x2a356e), e)
+        .lerp(_lerpTmpB.setHex(0x0c1630), ds);
+      _midTarget
+        .setHex(0x886c9c)
+        .lerp(_lerpTmpA.setHex(0x634f82), e)
+        .lerp(_lerpTmpB.setHex(0x1f2f58), ds);
+      _horTarget
+        .setHex(0xf2b98e)
+        .lerp(_lerpTmpA.setHex(0xd48b84), e)
+        .lerp(_lerpTmpB.setHex(0x3a426e), ds);
+      _hazeTarget
+        .setHex(0xf7cca3)
+        .lerp(_lerpTmpA.setHex(0xe3a896), e)
+        .lerp(_lerpTmpB.setHex(0x464e7a), ds);
+
+      skyColorOut
+        .setHex(0x8e7ea8)
+        .lerp(_lerpTmpA.setHex(0x524c7d), e)
+        .lerp(_lerpTmpB.setHex(0x1d2b50), ds);
+      fogColorOut
+        .setHex(0xe8bca0)
+        .lerp(_lerpTmpA.setHex(0xb88b94), e)
+        .lerp(_lerpTmpB.setHex(0x323b62), ds);
+      sunLightColorOut
+        .setHex(0xffcb96)
+        .lerp(_lerpTmpA.setHex(0xf5a68e), e)
+        .lerp(_lerpTmpB.setHex(0x9fb8f5), ds);
+      hemiSkyOut
+        .setHex(0xdcb8c9)
+        .lerp(_lerpTmpA.setHex(0x958ab8), e)
+        .lerp(_lerpTmpB.setHex(0x697ea8), ds);
+      hemiGroundOut
+        .setHex(0x545d44)
+        .lerp(_lerpTmpA.setHex(0x3e4454), ds);
+      rimLightColorOut
+        .setHex(0xffcfa6)
+        .lerp(_lerpTmpA.setHex(0xa89ce0), e)
+        .lerp(_lerpTmpB.setHex(0x9ec0fa), ds);
+      ambientColorOut
+        .setHex(0xebd8e0)
+        .lerp(_lerpTmpA.setHex(0xc8cde8), ds);
+
+      _sunGlowTarget
+        .setHex(0xffd09a)
+        .lerp(_lerpTmpA.setHex(0xf5a88e), e)
+        .lerp(_lerpTmpB.setHex(0x93b5f0), ds);
+      _cloudTopTarget
+        .setHex(0xfde6d0)
+        .lerp(_lerpTmpA.setHex(0xcfa8b8), e)
+        .lerp(_lerpTmpB.setHex(0x4b587d), ds);
+      _cloudBaseTarget
+        .setHex(0xc98f94)
+        .lerp(_lerpTmpA.setHex(0x6f5a80), e)
+        .lerp(_lerpTmpB.setHex(0x283354), ds);
+
+      sunIntensity = THREE.MathUtils.lerp(1.36, 0.88, t);
+      hemiIntensity = THREE.MathUtils.lerp(0.78, 0.76, t);
+      rimIntensityTarget = THREE.MathUtils.lerp(0.54, 0.56, t);
+      starOpacity = Math.max(0, (t - 0.52) / 0.48) * 0.78;
+      sunGlowStrength = THREE.MathUtils.lerp(0.62, 0.1, t);
+      hazeStrength = THREE.MathUtils.lerp(0.46, 0.34, t);
+      exposureTarget = THREE.MathUtils.lerp(1.06, 1.11, t);
     } else {
-      // Crisp vibrant HD sunny daytime sky
-      _topTarget.setHex(0x1453c6);
-      _midTarget.setHex(0x3b9eff);
-      _horTarget.setHex(0xc7ecff);
-      skyColorOut.setHex(0x5bc0f8);
-      sunLightColorOut.setHex(0xfff1cc);
-      hemiSkyOut.setHex(0x9bd7ff);
-      hemiGroundOut.setHex(0x3f6b32);
-      _sunGlowTarget.setHex(0xfef08a);
-      _cloudTopTarget.setHex(0xffffff);
-      _cloudBaseTarget.setHex(0xcbe1fa);
-      sunIntensity = 1.66;
-      hemiIntensity = 0.82;
-      sunGlowStrength = 0.48;
+      // Crisp cinematic sunlit daytime: Himalayan azure zenith, warm ivory key, cool sky shadow fill
+      _topTarget.setHex(0x1f5bb8);
+      _midTarget.setHex(0x52a2f0);
+      _horTarget.setHex(0xd0e9fa);
+      _hazeTarget.setHex(0xf0f4f7);
+      skyColorOut.setHex(0x6bb8f0);
+      fogColorOut.setHex(0xcce4f5);
+      sunLightColorOut.setHex(0xfff0d2);
+      hemiSkyOut.setHex(0x9cd2ff);
+      hemiGroundOut.setHex(0x486e42);
+      rimLightColorOut.setHex(0x9ccaff);
+      ambientColorOut.setHex(0xe8f1fa);
+      _sunGlowTarget.setHex(0xffeeb5);
+      _cloudTopTarget.setHex(0xfbfcfd);
+      _cloudBaseTarget.setHex(0xc4d9ee);
+      sunIntensity = 1.62;
+      hemiIntensity = 0.84;
+      rimIntensityTarget = 0.42;
+      sunGlowStrength = 0.4;
+      hazeStrength = 0.24;
+      exposureTarget = 1.07;
     }
 
     skyUniforms.uTopColor.value.lerp(_topTarget, 0.08);
     skyUniforms.uMidColor.value.lerp(_midTarget, 0.08);
     skyUniforms.uHorizonColor.value.lerp(_horTarget, 0.08);
+    skyUniforms.uHazeBandColor.value.lerp(_hazeTarget, 0.08);
     skyUniforms.uSunGlowColor.value.lerp(_sunGlowTarget, 0.08);
     skyUniforms.uSunGlowStrength.value = THREE.MathUtils.lerp(
       skyUniforms.uSunGlowStrength.value,
       sunGlowStrength,
       0.08
     );
+    skyUniforms.uHazeStrength.value = THREE.MathUtils.lerp(
+      skyUniforms.uHazeStrength.value,
+      hazeStrength,
+      0.08
+    );
+    rig.exposureTarget = exposureTarget;
+    rig.rimIntensityTarget = rimIntensityTarget;
 
     starMat.opacity = starOpacity;
     stars.visible = starOpacity > 0.02;
@@ -528,12 +649,17 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
     hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, hemiIntensity, 0.08);
   };
 
-  return {
+  const rig: SkyAtmosphereRig = {
     group,
     skyColorOut,
+    fogColorOut,
     sunLightColorOut,
     hemiSkyOut,
     hemiGroundOut,
+    rimLightColorOut,
+    ambientColorOut,
+    exposureTarget,
+    rimIntensityTarget,
     update,
     dispose: () => {
       skyDomeMat.dispose();
@@ -554,4 +680,5 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
       cloudBaseMat.dispose();
     },
   };
+  return rig;
 }

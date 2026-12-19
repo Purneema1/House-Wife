@@ -193,7 +193,7 @@ export function createMaterialLibrary(
       texRes,
       texRes,
       (ctx, w, h) => {
-        ctx.fillStyle = '#3b9635';
+        ctx.fillStyle = '#4a8540';
         ctx.fillRect(0, 0, w, h);
         for (let i = 0; i < 110; i++) {
           const cx = (i * 97 + 31) % w;
@@ -203,12 +203,12 @@ export function createMaterialLibrary(
           grad.addColorStop(
             0,
             i % 3 === 0
-              ? 'rgba(110, 206, 82, 0.28)'
+              ? 'rgba(116, 174, 84, 0.28)'
               : i % 2 === 0
-                ? 'rgba(42, 128, 38, 0.24)'
-                : 'rgba(132, 204, 22, 0.16)'
+                ? 'rgba(54, 112, 48, 0.24)'
+                : 'rgba(154, 178, 86, 0.16)'
           );
-          grad.addColorStop(1, 'rgba(59, 150, 53, 0)');
+          grad.addColorStop(1, 'rgba(74, 133, 64, 0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
           ctx.arc(cx, cy, rad, 0, Math.PI * 2);
@@ -220,10 +220,10 @@ export function createMaterialLibrary(
           const by = (i * 143 + 7) % h;
           ctx.strokeStyle =
             i % 4 === 0
-              ? 'rgba(163, 230, 53, 0.34)'
+              ? 'rgba(164, 198, 92, 0.3)'
               : i % 2 === 0
-                ? 'rgba(104, 204, 82, 0.28)'
-                : 'rgba(29, 98, 28, 0.26)';
+                ? 'rgba(104, 162, 82, 0.26)'
+                : 'rgba(38, 88, 36, 0.24)';
           ctx.lineWidth = 1.8;
           ctx.lineCap = 'round';
           for (let k = -1; k <= 1; k++) {
@@ -237,7 +237,7 @@ export function createMaterialLibrary(
         for (let i = 0; i < 48; i++) {
           const fx = (i * 131 + 29) % w;
           const fy = (i * 179 + 41) % h;
-          ctx.fillStyle = i % 3 === 0 ? 'rgba(254, 249, 195, 0.36)' : 'rgba(187, 247, 208, 0.24)';
+          ctx.fillStyle = i % 3 === 0 ? 'rgba(252, 240, 194, 0.34)' : 'rgba(206, 232, 192, 0.24)';
           ctx.beginPath();
           ctx.arc(fx, fy, 1.8, 0, Math.PI * 2);
           ctx.fill();
@@ -255,14 +255,14 @@ export function createMaterialLibrary(
       texRes,
       texRes,
       (ctx, w, h) => {
-        ctx.fillStyle = '#1f2937';
+        ctx.fillStyle = '#2d343e';
         ctx.fillRect(0, 0, w, h);
         for (let i = 0; i < 240; i++) {
-          ctx.fillStyle = i % 2 === 0 ? '#334155' : '#111827';
+          ctx.fillStyle = i % 3 === 0 ? '#404854' : i % 2 === 0 ? '#373f4a' : '#212730';
           ctx.fillRect((i * 59) % w, (i * 101) % h, 3, 3);
         }
-        // Edge lane shoulder lines
-        ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+        // Warm off-white edge lane shoulder lines
+        ctx.fillStyle = 'rgba(242, 236, 224, 0.72)';
         ctx.fillRect(0, 8, w, 6);
         ctx.fillRect(0, h - 14, w, 6);
       },
@@ -319,16 +319,16 @@ export function createMaterialLibrary(
     new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.84, metalness: 0.04 })
   );
   const wallCream = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xf2be74, roughness: 0.78, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: 0xeed0a2, roughness: 0.78, metalness: 0.02 })
   );
   const wallWarm = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xe68f60, roughness: 0.76, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: 0xe2986e, roughness: 0.76, metalness: 0.02 })
   );
   const wallMint = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x76c7a5, roughness: 0.75, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: 0x7cbda6, roughness: 0.75, metalness: 0.02 })
   );
   const roofTile = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xb83814, roughness: 0.62, metalness: 0.06 })
+    new THREE.MeshStandardMaterial({ color: 0xb64c30, roughness: 0.62, metalness: 0.06 })
   );
   const sidewalkPaver = trackMat(
     new THREE.MeshStandardMaterial({ map: sidewalkTex, roughness: 0.88, metalness: 0.02 })
@@ -366,9 +366,9 @@ export function createMaterialLibrary(
   );
   const waterPool = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x06b6d4,
-      emissive: 0x0e7490,
-      emissiveIntensity: 0.28,
+      color: 0x1ca3b8,
+      emissive: 0x0f6a7d,
+      emissiveIntensity: 0.24,
       roughness: 0.1,
       metalness: 0.16,
       transparent: true,
