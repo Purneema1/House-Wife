@@ -12,15 +12,15 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        includeAssets: ['icon.svg', 'favicon-64.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
           name: 'Purnima & Umesh – Dream Life Simulator',
           short_name: 'DreamLife',
           description:
             'A colorful 3D cartoon life simulation game where Purnima and Umesh grow from a modest cottage to a millionaire dream mansion.',
-          theme_color: '#0f172a',
-          background_color: '#0f172a',
+          theme_color: '#2e1065',
+          background_color: '#2e1065',
           display: 'fullscreen',
           display_override: ['fullscreen', 'standalone'],
           orientation: 'any',

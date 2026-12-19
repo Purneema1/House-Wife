@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
@@ -225,6 +225,7 @@ interface GameSceneProps {
 
 const _camGoal = new THREE.Vector3();
 const _lookTarget = new THREE.Vector3();
+const _lookCurrent = new THREE.Vector3();
 const _carPt = new THREE.Vector3();
 const _carTan = new THREE.Vector3();
 
@@ -833,6 +834,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
   onSceneReady,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const [webglError, setWebglError] = useState<string | null>(null);
+  const [rendererAttempt, setRendererAttempt] = useState(0);
   const stateRef = useRef(gameState);
   stateRef.current = gameState;
 
@@ -912,20 +915,86 @@ export const GameScene: React.FC<GameSceneProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = (() => {
-      const gl = document.createElement('canvas').getContext('webgl2');
-      if (!gl) return true;
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-      const gpu = String(gl.getParameter(param));
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    })();
+    setWebglError(null);
 
     const isTouchDevice =
       typeof window !== 'undefined' &&
       (window.matchMedia?.('(pointer: coarse)').matches ||
         /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
+
+    // Reuse a SINGLE canvas & WebGL context without calling loseContext(),
+    // which can trigger Chromium's "Web page caused context loss and was blocked" guard.
+    const targetCanvas = document.createElement('canvas');
+    targetCanvas.style.display = 'block';
+    targetCanvas.style.width = '100%';
+    targetCanvas.style.height = '100%';
+
+    const tryGetContext = (
+      kind: 'webgl2' | 'webgl' | 'experimental-webgl',
+      attrs: WebGLContextAttributes
+    ): WebGL2RenderingContext | WebGLRenderingContext | null => {
+      try {
+        return targetCanvas.getContext(kind, attrs) as
+          | WebGL2RenderingContext
+          | WebGLRenderingContext
+          | null;
+      } catch {
+        return null;
+      }
+    };
+
+    const acquiredGl =
+      tryGetContext('webgl2', {
+        antialias: true,
+        alpha: false,
+        depth: true,
+        stencil: true,
+        powerPreference: 'default',
+        failIfMajorPerformanceCaveat: true,
+      }) ||
+      tryGetContext('webgl2', {
+        antialias: false,
+        alpha: false,
+        depth: true,
+        stencil: true,
+        powerPreference: 'default',
+        failIfMajorPerformanceCaveat: false,
+      }) ||
+      tryGetContext('webgl', {
+        antialias: false,
+        alpha: false,
+        depth: true,
+        stencil: true,
+        powerPreference: 'default',
+        failIfMajorPerformanceCaveat: false,
+      }) ||
+      tryGetContext('experimental-webgl', {
+        antialias: false,
+        alpha: false,
+        depth: true,
+        stencil: true,
+        powerPreference: 'default',
+      });
+
+    if (!acquiredGl) {
+      setWebglError(
+        '3D graphics (WebGL) could not start because the browser paused or blocked WebGL. Please reload the page or enable hardware acceleration.'
+      );
+      sceneReadyCallbackRef.current?.();
+      return;
+    }
+
+    const isSoftwareGl = (() => {
+      try {
+        const ext = acquiredGl.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : acquiredGl.RENDERER;
+        const gpu = String(acquiredGl.getParameter(param) ?? '');
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      } catch {
+        return false;
+      }
+    })();
+
     const maxTargetDpr = isSoftwareGl
       ? 1
       : isTouchDevice
@@ -944,10 +1013,21 @@ export const GameScene: React.FC<GameSceneProps> = ({
         : Math.min(devDpr, 1.35);
     };
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas: targetCanvas,
+        context: acquiredGl,
+        antialias: !isSoftwareGl,
+        powerPreference: 'default',
+      });
+    } catch {
+      setWebglError(
+        '3D graphics (WebGL) could not initialize in this browser tab. Please reload the page or try again.'
+      );
+      sceneReadyCallbackRef.current?.();
+      return;
+    }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = isTouchDevice ? 1.16 : 1.14;
@@ -1288,13 +1368,24 @@ export const GameScene: React.FC<GameSceneProps> = ({
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
 
+    let contextLostTimer = 0;
     const onWebGLContextLost = (e: Event) => {
       e.preventDefault();
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      window.clearTimeout(contextLostTimer);
+      contextLostTimer = window.setTimeout(() => {
+        if (!disposed) {
+          setWebglError(
+            '3D graphics paused because the browser reset WebGL. Tap Retry or reload the page to continue.'
+          );
+        }
+      }, 2500);
     };
     const onWebGLContextRestored = () => {
+      window.clearTimeout(contextLostTimer);
       if (!disposed) {
+        setWebglError(null);
         lastTime = performance.now();
         frameId = requestAnimationFrame(tick);
       }
@@ -1370,6 +1461,15 @@ export const GameScene: React.FC<GameSceneProps> = ({
     let shadowFrameCounter = 0;
     let wasFarFromHome = false;
     let wasLiveChore = false;
+    let camInitDone = false;
+    let prevCamRoom: RoomId = currentRoom;
+    let prevCamNeighborRig: object | null = null;
+    let prevCamVehMode: 'foot' | 'car' | 'bike' | 'plane' | 'heli' = 'foot';
+    let camEaseElapsed = 99;
+    let camEaseDuration = 0.85;
+    let camEaseLiftAmp = 0;
+    let camFovPunch = 0;
+    let camLastAppliedFov = camera.fov;
     let minimapTimer = 0;
     let ambientAudioTimer = 0;
     let proximityScanTimer = 0;
@@ -1847,16 +1947,21 @@ export const GameScene: React.FC<GameSceneProps> = ({
     }
 
     function afterDraw(cb: () => void) {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
+      const gl = renderer.getContext() as WebGL2RenderingContext | WebGLRenderingContext;
+      if (gl.isContextLost?.() || typeof (gl as WebGL2RenderingContext).fenceSync !== 'function') {
+        frameId = window.setTimeout(cb, 80);
+        return;
+      }
+      const gl2 = gl as WebGL2RenderingContext;
+      const sync = gl2.fenceSync(gl2.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl2.flush();
       const poll = () => {
-        if (disposed) return;
-        const status = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (status === gl.UNSIGNALED) {
+        if (disposed || gl2.isContextLost?.()) return;
+        const status = sync && gl2.getSyncParameter(sync, gl2.SYNC_STATUS);
+        if (status === gl2.UNSIGNALED) {
           frameId = window.setTimeout(poll, 5);
         } else {
-          if (sync) gl.deleteSync(sync);
+          if (sync) gl2.deleteSync(sync);
           frameId = window.setTimeout(cb, 80);
         }
       };
@@ -1976,8 +2081,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
       const wideFovNow = Boolean(gs.settings.wideFov);
       if (lastWideFov !== wideFovNow) {
         lastWideFov = wideFovNow;
-        camera.fov = computeFovForAspect(camera.aspect, wideFovNow);
-        camera.updateProjectionMatrix();
+        camEaseElapsed = Math.min(camEaseElapsed, 0.25);
+        camEaseDuration = 0.65;
       }
 
       const distFromHome = Math.hypot(pPos.x, pPos.z);
@@ -5355,9 +5460,113 @@ export const GameScene: React.FC<GameSceneProps> = ({
         );
       }
 
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, _camGoal.x, 7.5, delta);
-      camera.position.y = THREE.MathUtils.damp(camera.position.y, _camGoal.y, 7.5, delta);
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, _camGoal.z, 7.5, delta);
+      const camVehMode: 'foot' | 'car' | 'bike' | 'plane' | 'heli' = drivenPlane
+        ? 'plane'
+        : drivenHeli
+          ? 'heli'
+          : drivenVehicle
+            ? drivenVehicle.kind === 'car'
+              ? 'car'
+              : 'bike'
+            : 'foot';
+      const curNeighborRig: object | null = activeNeighbor?.rig ?? null;
+
+      if (!camInitDone) {
+        camInitDone = true;
+        prevCamRoom = currentRoom;
+        prevCamNeighborRig = curNeighborRig;
+        prevCamVehMode = camVehMode;
+        camera.position.copy(_camGoal);
+        _lookCurrent.copy(_lookTarget);
+      } else {
+        const vehChanged = camVehMode !== prevCamVehMode;
+        const roomChanged = currentRoom !== prevCamRoom;
+        const neighborChanged = curNeighborRig !== prevCamNeighborRig;
+        if (vehChanged || roomChanged || neighborChanged) {
+          camEaseElapsed = 0;
+          if (vehChanged) {
+            const enteredAir = camVehMode === 'plane' || camVehMode === 'heli';
+            const exitedAir = prevCamVehMode === 'plane' || prevCamVehMode === 'heli';
+            if (enteredAir || exitedAir) {
+              camEaseDuration = 1.05;
+              camEaseLiftAmp = 0.52;
+              camFovPunch = enteredAir ? 3.2 : -1.8;
+            } else {
+              camEaseDuration = 0.8;
+              camEaseLiftAmp = 0.26;
+              camFovPunch = camVehMode !== 'foot' ? 2.4 : -1.3;
+            }
+          } else {
+            const goingOutdoors =
+              currentRoom === 'outdoor' && curNeighborRig === null && (prevCamRoom !== 'outdoor' || prevCamNeighborRig !== null);
+            camEaseDuration = 0.86;
+            camEaseLiftAmp = 0.22;
+            camFovPunch = goingOutdoors ? 2.2 : -1.7;
+          }
+          prevCamRoom = currentRoom;
+          prevCamNeighborRig = curNeighborRig;
+          prevCamVehMode = camVehMode;
+        }
+      }
+
+      camEaseElapsed = Math.min(camEaseElapsed + delta, camEaseDuration + 0.1);
+      const easeRawT = THREE.MathUtils.clamp(camEaseElapsed / Math.max(0.001, camEaseDuration), 0, 1);
+      const easeInOut =
+        easeRawT < 0.5
+          ? 4 * easeRawT * easeRawT * easeRawT
+          : 1 - Math.pow(-2 * easeRawT + 2, 3) / 2;
+      const steadyPosLambda =
+        camVehMode === 'plane' || camVehMode === 'heli'
+          ? 8.2
+          : camVehMode !== 'foot'
+            ? 8.5
+            : 7.8;
+      const posLambda =
+        easeRawT < 1
+          ? THREE.MathUtils.lerp(2.7, steadyPosLambda, easeInOut)
+          : steadyPosLambda;
+      const lookLambda =
+        easeRawT < 1
+          ? THREE.MathUtils.lerp(3.4, 12.2, easeInOut)
+          : 12.2;
+      const camEaseLift =
+        easeRawT < 1 && !isLiveChore
+          ? Math.sin(easeRawT * Math.PI) * camEaseLiftAmp
+          : 0;
+
+      camera.position.x = THREE.MathUtils.damp(camera.position.x, _camGoal.x, posLambda, delta);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, _camGoal.y + camEaseLift, posLambda, delta);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, _camGoal.z, posLambda, delta);
+      _lookCurrent.x = THREE.MathUtils.damp(_lookCurrent.x, _lookTarget.x, lookLambda, delta);
+      _lookCurrent.y = THREE.MathUtils.damp(_lookCurrent.y, _lookTarget.y, lookLambda, delta);
+      _lookCurrent.z = THREE.MathUtils.damp(_lookCurrent.z, _lookTarget.z, lookLambda, delta);
+
+      const contextFovOffset = isLiveChore || wardrobeOpenRef.current
+        ? -2.0
+        : camVehMode === 'plane'
+          ? 6.0
+          : camVehMode === 'heli'
+            ? 4.5
+            : camVehMode === 'car'
+              ? 3.2
+              : camVehMode === 'bike'
+                ? 2.4
+                : currentRoom === 'bathroom' || currentRoom === 'kitchen' || currentRoom === 'bedroom'
+                  ? -2.0
+                  : currentRoom === 'living' || curNeighborRig !== null
+                    ? -0.8
+                    : 0;
+      const fovBreath = easeRawT < 1 ? Math.sin(easeRawT * Math.PI) * camFovPunch : 0;
+      const targetFov = THREE.MathUtils.clamp(
+        computeFovForAspect(camera.aspect, wideFovNow) + contextFovOffset + fovBreath,
+        44,
+        84
+      );
+      camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 4.2, delta);
+      if (Math.abs(camera.fov - camLastAppliedFov) > 0.02) {
+        camLastAppliedFov = camera.fov;
+        camera.updateProjectionMatrix();
+      }
 
       // Keep camera strictly outside parked/landed aircraft shells so near-plane clipping never sees inside
       if (!drivenPlane && !drivenHeli) {
@@ -5378,7 +5587,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         camera.position.y += Math.cos(elapsed * 67) * shakeAmt * 0.72;
         camera.position.z += Math.sin(elapsed * 49 + 1.3) * shakeAmt * 0.65;
       }
-      camera.lookAt(_lookTarget);
+      camera.lookAt(_lookCurrent);
       camera.updateMatrixWorld();
       _cullProjMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       _cullFrustum.setFromProjectionMatrix(_cullProjMat);
@@ -5469,11 +5678,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
       // Dynamic 360-degree camera-aware perimeter wall cutaways (kept solid outdoors when showing full house exterior!)
       const bnd = worldRefs.bounds;
       const camBehindNorth =
-        !showFullHouseExterior && camera.position.z < bnd.minZ + 0.35 && _lookTarget.z > bnd.minZ;
+        !showFullHouseExterior && camera.position.z < bnd.minZ + 0.35 && _lookCurrent.z > bnd.minZ;
       const camOutsideWest =
-        !showFullHouseExterior && camera.position.x < bnd.minX + 0.35 && _lookTarget.x > bnd.minX;
+        !showFullHouseExterior && camera.position.x < bnd.minX + 0.35 && _lookCurrent.x > bnd.minX;
       const camOutsideEast =
-        !showFullHouseExterior && camera.position.x > bnd.maxX - 0.35 && _lookTarget.x < bnd.maxX;
+        !showFullHouseExterior && camera.position.x > bnd.maxX - 0.35 && _lookCurrent.x < bnd.maxX;
       worldRefs.northWall.visible = !camBehindNorth;
       worldRefs.westWall.visible = !camOutsideWest;
       worldRefs.eastWall.visible = !camOutsideEast;
@@ -5642,6 +5851,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       document.removeEventListener('visibilitychange', onDelayedResize);
       window.visualViewport?.removeEventListener('resize', onResize);
       window.clearTimeout(resizeSettleTimer);
+      window.clearTimeout(contextLostTimer);
       window.clearTimeout(accidentHornTimer);
       resizeObserver?.disconnect();
       remotePlayersMgr.dispose();
@@ -5659,18 +5869,53 @@ export const GameScene: React.FC<GameSceneProps> = ({
       splashGeo.dispose();
       splashMat.dispose();
       pmremEnvTexture?.dispose();
-      renderer.dispose();
+      try {
+        renderer.dispose();
+      } catch {
+        // ignore disposal errors after context loss
+      }
       if (canvasEl.parentNode === container) {
         container.removeChild(canvasEl);
       }
     };
-  }, [joystickRef, jumpTriggerRef, autoWalkTargetRef, roomCommandRef, vehicleCommandRef, vehicleControlInputRef, brushBurstRef, pasteProgressRef, liveStepCountRef, liveChoreKindRef, cameraZoomCmdRef, capturePhotoTriggerRef]);
+  }, [joystickRef, jumpTriggerRef, autoWalkTargetRef, roomCommandRef, vehicleCommandRef, vehicleControlInputRef, brushBurstRef, pasteProgressRef, liveStepCountRef, liveChoreKindRef, cameraZoomCmdRef, capturePhotoTriggerRef, rendererAttempt]);
 
   return (
-    <div
-      ref={mountRef}
-      className="absolute inset-0 w-full h-full touch-none-canvas"
-      aria-label="3D Dream Life Simulator World"
-    />
+    <div className="absolute inset-0 w-full h-full">
+      <div
+        ref={mountRef}
+        className="absolute inset-0 w-full h-full touch-none-canvas"
+        aria-label="3D Dream Life Simulator World"
+      />
+      {webglError && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/95 p-6 text-white">
+          <div className="max-w-md w-full rounded-3xl bg-slate-900 border border-white/15 p-6 space-y-4 shadow-2xl text-center">
+            <h2 className="font-display text-xl font-bold text-amber-300">
+              3D Graphics Paused
+            </h2>
+            <p className="text-xs text-slate-300 leading-relaxed">{webglError}</p>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setWebglError(null);
+                  setRendererAttempt((n) => n + 1);
+                }}
+                className="flex-1 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-sm transition"
+              >
+                Retry 3D Graphics
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="flex-1 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-bold text-sm transition"
+              >
+                Reload Game
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 };

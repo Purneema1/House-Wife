@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Home, Sparkles } from 'lucide-react';
 import titleSceneLandscapeImg from '../assets/images/title_scene_landscape.webp';
 import titleScenePortraitImg from '../assets/images/title_scene_portrait.webp';
+import { DreamLifeLogo } from './DreamLifeLogo';
 
 interface LoadingScreenProps {
   visible: boolean;
@@ -71,127 +72,9 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
 
       {/* Full-Screen Scenic Layout: Top Game Logo + Open Center Scene + Clean Bottom Loading Bar */}
       <div className="relative z-10 w-full h-full flex flex-col items-center justify-between pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] landscape:pt-[max(0.45rem,env(safe-area-inset-top))] landscape:pb-[max(0.85rem,env(safe-area-inset-bottom))]">
-        {/* Top Matching Cartoon Golden "DREAM LIFE" Crest + Day Badge */}
-        <div className="flex flex-col items-center w-full max-w-[330px] sm:max-w-[400px] landscape:max-w-[270px] lg:landscape:max-w-[350px] mt-4 sm:mt-6 landscape:mt-2">
-          <svg
-            viewBox="0 0 600 230"
-            className="w-full h-auto overflow-visible drop-shadow-[0_8px_14px_rgba(30,27,75,0.38)]"
-            role="img"
-            aria-label="Dream Life"
-          >
-            <defs>
-              <linearGradient id="loadDreamGold" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#fffbeb" />
-                <stop offset="28%" stopColor="#fde047" />
-                <stop offset="72%" stopColor="#facc15" />
-                <stop offset="100%" stopColor="#ea580c" />
-              </linearGradient>
-              <linearGradient id="loadLifeGold" x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#fef9c3" />
-                <stop offset="32%" stopColor="#fde047" />
-                <stop offset="78%" stopColor="#f59e0b" />
-                <stop offset="100%" stopColor="#ea580c" />
-              </linearGradient>
-              <path id="loadDreamArch" d="M 60 88 Q 300 46 540 88" />
-              <path id="loadLifeArch" d="M 50 174 Q 300 214 550 174" />
-            </defs>
-
-            {/* 3D Extruded Shadow Layer */}
-            <g transform="translate(0, 9)">
-              <text
-                fontFamily="'Outfit', system-ui, sans-serif"
-                fontWeight="900"
-                fontSize="86"
-                letterSpacing="5"
-                fill="#451a03"
-                stroke="#451a03"
-                strokeWidth="22"
-                strokeLinejoin="round"
-              >
-                <textPath href="#loadDreamArch" startOffset="50%" textAnchor="middle">
-                  DREAM
-                </textPath>
-              </text>
-              <text
-                fontFamily="'Outfit', system-ui, sans-serif"
-                fontWeight="900"
-                fontSize="122"
-                letterSpacing="6"
-                fill="#451a03"
-                stroke="#451a03"
-                strokeWidth="26"
-                strokeLinejoin="round"
-              >
-                <textPath href="#loadLifeArch" startOffset="50%" textAnchor="middle">
-                  LIFE
-                </textPath>
-              </text>
-            </g>
-
-            {/* Warm Inner Bevel Layer */}
-            <g transform="translate(0, 4)">
-              <text
-                fontFamily="'Outfit', system-ui, sans-serif"
-                fontWeight="900"
-                fontSize="86"
-                letterSpacing="5"
-                fill="#c2410c"
-                stroke="#7c2d12"
-                strokeWidth="17"
-                strokeLinejoin="round"
-              >
-                <textPath href="#loadDreamArch" startOffset="50%" textAnchor="middle">
-                  DREAM
-                </textPath>
-              </text>
-              <text
-                fontFamily="'Outfit', system-ui, sans-serif"
-                fontWeight="900"
-                fontSize="122"
-                letterSpacing="6"
-                fill="#c2410c"
-                stroke="#7c2d12"
-                strokeWidth="21"
-                strokeLinejoin="round"
-              >
-                <textPath href="#loadLifeArch" startOffset="50%" textAnchor="middle">
-                  LIFE
-                </textPath>
-              </text>
-            </g>
-
-            {/* Main Glossy Golden Face */}
-            <text
-              fontFamily="'Outfit', system-ui, sans-serif"
-              fontWeight="900"
-              fontSize="86"
-              letterSpacing="5"
-              fill="url(#loadDreamGold)"
-              stroke="#78350f"
-              strokeWidth="10"
-              strokeLinejoin="round"
-              paintOrder="stroke fill"
-            >
-              <textPath href="#loadDreamArch" startOffset="50%" textAnchor="middle">
-                DREAM
-              </textPath>
-            </text>
-            <text
-              fontFamily="'Outfit', system-ui, sans-serif"
-              fontWeight="900"
-              fontSize="122"
-              letterSpacing="6"
-              fill="url(#loadLifeGold)"
-              stroke="#78350f"
-              strokeWidth="12"
-              strokeLinejoin="round"
-              paintOrder="stroke fill"
-            >
-              <textPath href="#loadLifeArch" startOffset="50%" textAnchor="middle">
-                LIFE
-              </textPath>
-            </text>
-          </svg>
+        {/* Top Matching Sculpted 3D "DREAM LIFE" Crest + Day Badge */}
+        <div className="flex flex-col items-center w-full max-w-[350px] sm:max-w-[430px] landscape:max-w-[290px] lg:landscape:max-w-[380px] mt-3 sm:mt-5 landscape:mt-1.5">
+          <DreamLifeLogo compact className="w-full" />
 
           <div className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 border-2 border-amber-950 shadow-[0_3px_0_#78350f] px-3.5 py-1 text-amber-950 font-display font-extrabold text-xs tracking-wide">
             <Sparkles className="w-3.5 h-3.5 shrink-0" />

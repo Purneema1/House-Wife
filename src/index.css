@@ -265,6 +265,93 @@
   animation: titleMetaFade 0.45s ease-out 0.3s both;
 }
 
+@keyframes titleLogo3DFloat {
+  0%,
+  100% {
+    transform: perspective(950px) translate3d(0, -3px, 0) rotateX(4deg) rotateY(-2.4deg) rotate(-0.6deg);
+  }
+  50% {
+    transform: perspective(950px) translate3d(0, 4px, 0) rotateX(-2deg) rotateY(2.6deg) rotate(0.6deg);
+  }
+}
+
+@keyframes titleLogo3DSubtle {
+  0%,
+  100% {
+    transform: perspective(950px) translate3d(0, -2px, 0) rotateX(3deg);
+  }
+  50% {
+    transform: perspective(950px) translate3d(0, 3px, 0) rotateX(-1.5deg);
+  }
+}
+
+@keyframes titleLogoSheenBar {
+  0% {
+    transform: translate3d(0, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  34% {
+    transform: translate3d(960px, 0, 0) skewX(-24deg);
+    opacity: 1;
+  }
+  38%,
+  100% {
+    transform: translate3d(960px, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes titleGlintTwinkle {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+.title-logo-3d-wrap {
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.title-logo-3d-float {
+  animation: titleLogo3DFloat 4.6s ease-in-out 0.35s infinite;
+}
+
+.title-logo-3d-subtle {
+  animation: titleLogo3DSubtle 3.8s ease-in-out infinite;
+}
+
+.title-logo-sheen-bar {
+  animation: titleLogoSheenBar 4.4s ease-in-out 0.8s infinite;
+  will-change: transform, opacity;
+}
+
+.title-glint-a {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: titleGlintTwinkle 2.8s ease-in-out infinite;
+}
+
+.title-glint-b {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: titleGlintTwinkle 3.4s ease-in-out 0.9s infinite;
+}
+
+.title-glint-c {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: titleGlintTwinkle 2.4s ease-in-out 1.5s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .title-sun-glow,
   .title-sparkle-a,
@@ -273,6 +360,12 @@
   .title-sparkle-d,
   .title-logo-enter,
   .title-logo-float,
+  .title-logo-3d-float,
+  .title-logo-3d-subtle,
+  .title-logo-sheen-bar,
+  .title-glint-a,
+  .title-glint-b,
+  .title-glint-c,
   .title-btn-enter-1,
   .title-btn-enter-2,
   .title-btn-enter-3,

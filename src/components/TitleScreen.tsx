@@ -6,6 +6,7 @@ import { HOUSE_LEVELS } from '../game/catalog';
 import { sound } from '../game/sound';
 import { GameState } from '../game/types';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { DreamLifeLogo } from './DreamLifeLogo';
 
 interface TitleScreenProps {
   gameState: GameState;
@@ -89,129 +90,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       {/* Title Logo (top sky) + Center Scene Window + Play/Settings Controls (bottom grass) */}
       <div className="relative z-10 w-full h-full flex flex-col items-center justify-between pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] landscape:pt-[max(0.5rem,env(safe-area-inset-top))] landscape:pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-events-none">
-        {/* Arched 3D Cartoon Golden "DREAM LIFE" Logo (bigger letters, placed slightly lower) */}
-        <div className="w-full max-w-[370px] sm:max-w-[460px] landscape:max-w-[310px] lg:landscape:max-w-[410px] mt-7 sm:mt-10 landscape:mt-3 lg:landscape:mt-6 title-logo-enter">
-          <div className="title-logo-float">
-            <svg
-              viewBox="0 0 600 230"
-              className="w-full h-auto overflow-visible drop-shadow-[0_8px_14px_rgba(30,27,75,0.35)]"
-              role="img"
-              aria-label="Dream Life"
-            >
-              <defs>
-                <linearGradient id="houseGoldGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#fffbeb" />
-                  <stop offset="28%" stopColor="#fde047" />
-                  <stop offset="72%" stopColor="#facc15" />
-                  <stop offset="100%" stopColor="#ea580c" />
-                </linearGradient>
-                <linearGradient id="wifeGoldGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#fef9c3" />
-                  <stop offset="32%" stopColor="#fde047" />
-                  <stop offset="78%" stopColor="#f59e0b" />
-                  <stop offset="100%" stopColor="#ea580c" />
-                </linearGradient>
-                <path id="houseArchPath" d="M 60 88 Q 300 46 540 88" />
-                <path id="wifeArchPath" d="M 50 174 Q 300 214 550 174" />
-              </defs>
-
-              {/* 3D Extruded Shadow Layer */}
-              <g transform="translate(0, 9)">
-                <text
-                  fontFamily="'Outfit', system-ui, sans-serif"
-                  fontWeight="900"
-                  fontSize="86"
-                  letterSpacing="5"
-                  fill="#451a03"
-                  stroke="#451a03"
-                  strokeWidth="22"
-                  strokeLinejoin="round"
-                >
-                  <textPath href="#houseArchPath" startOffset="50%" textAnchor="middle">
-                    DREAM
-                  </textPath>
-                </text>
-                <text
-                  fontFamily="'Outfit', system-ui, sans-serif"
-                  fontWeight="900"
-                  fontSize="122"
-                  letterSpacing="6"
-                  fill="#451a03"
-                  stroke="#451a03"
-                  strokeWidth="26"
-                  strokeLinejoin="round"
-                >
-                  <textPath href="#wifeArchPath" startOffset="50%" textAnchor="middle">
-                    LIFE
-                  </textPath>
-                </text>
-              </g>
-
-              {/* Warm Inner Bevel Layer */}
-              <g transform="translate(0, 4)">
-                <text
-                  fontFamily="'Outfit', system-ui, sans-serif"
-                  fontWeight="900"
-                  fontSize="86"
-                  letterSpacing="5"
-                  fill="#c2410c"
-                  stroke="#7c2d12"
-                  strokeWidth="17"
-                  strokeLinejoin="round"
-                >
-                  <textPath href="#houseArchPath" startOffset="50%" textAnchor="middle">
-                    DREAM
-                  </textPath>
-                </text>
-                <text
-                  fontFamily="'Outfit', system-ui, sans-serif"
-                  fontWeight="900"
-                  fontSize="122"
-                  letterSpacing="6"
-                  fill="#c2410c"
-                  stroke="#7c2d12"
-                  strokeWidth="21"
-                  strokeLinejoin="round"
-                >
-                  <textPath href="#wifeArchPath" startOffset="50%" textAnchor="middle">
-                    LIFE
-                  </textPath>
-                </text>
-              </g>
-
-              {/* Main Glossy Golden Face */}
-              <text
-                fontFamily="'Outfit', system-ui, sans-serif"
-                fontWeight="900"
-                fontSize="86"
-                letterSpacing="5"
-                fill="url(#houseGoldGrad)"
-                stroke="#78350f"
-                strokeWidth="10"
-                strokeLinejoin="round"
-                paintOrder="stroke fill"
-              >
-                <textPath href="#houseArchPath" startOffset="50%" textAnchor="middle">
-                  DREAM
-                </textPath>
-              </text>
-              <text
-                fontFamily="'Outfit', system-ui, sans-serif"
-                fontWeight="900"
-                fontSize="122"
-                letterSpacing="6"
-                fill="url(#wifeGoldGrad)"
-                stroke="#78350f"
-                strokeWidth="12"
-                strokeLinejoin="round"
-                paintOrder="stroke fill"
-              >
-                <textPath href="#wifeArchPath" startOffset="50%" textAnchor="middle">
-                  LIFE
-                </textPath>
-              </text>
-            </svg>
-          </div>
+        {/* Sculpted 3D "DREAM LIFE" Game Logo Crest */}
+        <div className="w-full max-w-[390px] sm:max-w-[500px] landscape:max-w-[330px] lg:landscape:max-w-[440px] mt-5 sm:mt-8 landscape:mt-2 lg:landscape:mt-5 title-logo-enter">
+          <DreamLifeLogo interactive />
         </div>
 
         {/* Open Center Window so House, Purnima & Umesh shine unobstructed */}
