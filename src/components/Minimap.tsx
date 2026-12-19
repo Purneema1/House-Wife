@@ -62,7 +62,7 @@ const NEIGHBORHOOD_LANDMARKS: Array<{
   { label: 'West Dhadha Hill', x: -82.0, z: -28.0, room: 'outdoor', color: 'bg-emerald-500' },
   { label: 'East Dhadha Peak', x: 86.0, z: -28.0, room: 'outdoor', color: 'bg-green-600' },
   { label: 'Tribhuvan Airport', x: 136.0, z: 21.0, room: 'outdoor', color: 'bg-sky-600' },
-  { label: 'Helipad (H)', x: 148.0, z: 19.4, room: 'outdoor', color: 'bg-rose-600' },
+  { label: 'Helipad (H)', x: 140.0, z: 42.8, room: 'outdoor', color: 'bg-rose-600' },
 ];
 
 const DEFAULT_SNAPSHOT: MinimapSnapshot = {
@@ -616,8 +616,8 @@ const WorldBackdropLayer = React.memo<{
         strokeDasharray="4 3"
       />
       <circle
-        cx={toMapX(148)}
-        cy={toMapY(19.4)}
+        cx={toMapX(140)}
+        cy={toMapY(42.8)}
         r={Math.max(3, 3.2 * scale)}
         fill="#dc2626"
         fillOpacity="0.88"

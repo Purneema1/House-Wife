@@ -367,7 +367,7 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
   const fogColorOut = new THREE.Color(0xcde5f6);
   const sunLightColorOut = new THREE.Color(0xfff0d2);
   const hemiSkyOut = new THREE.Color(0xa6d8ff);
-  const hemiGroundOut = new THREE.Color(0x4f6d4a);
+  const hemiGroundOut = new THREE.Color(0x525654);
   const rimLightColorOut = new THREE.Color(0xa5d2ff);
   const ambientColorOut = new THREE.Color(0xebf2fa);
 
@@ -485,7 +485,7 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
       fogColorOut.setHex(0xeccdb8).lerp(_lerpTmpB.setHex(0xd4e8f6), smooth);
       sunLightColorOut.setHex(0xffc994).lerp(_lerpTmpC.setHex(0xffe9c2), smooth);
       hemiSkyOut.setHex(0xf0d6cf).lerp(_lerpTmpA.setHex(0xaedbff), smooth);
-      hemiGroundOut.setHex(0x56684f).lerp(_lerpTmpB.setHex(0x4b6e45), smooth);
+      hemiGroundOut.setHex(0x585b55).lerp(_lerpTmpB.setHex(0x525754), smooth);
       rimLightColorOut.setHex(0xffd0a8).lerp(_lerpTmpC.setHex(0xa6d2ff), smooth);
       ambientColorOut.setHex(0xf5e6dc).lerp(_lerpTmpA.setHex(0xebf2fa), smooth);
       _sunGlowTarget.setHex(0xffd2a6);
@@ -539,7 +539,7 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
         .lerp(_lerpTmpA.setHex(0x958ab8), e)
         .lerp(_lerpTmpB.setHex(0x697ea8), ds);
       hemiGroundOut
-        .setHex(0x545d44)
+        .setHex(0x545452)
         .lerp(_lerpTmpA.setHex(0x3e4454), ds);
       rimLightColorOut
         .setHex(0xffcfa6)
@@ -579,7 +579,7 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
       fogColorOut.setHex(0xcce4f5);
       sunLightColorOut.setHex(0xfff0d2);
       hemiSkyOut.setHex(0x9cd2ff);
-      hemiGroundOut.setHex(0x486e42);
+      hemiGroundOut.setHex(0x525754);
       rimLightColorOut.setHex(0x9ccaff);
       ambientColorOut.setHex(0xe8f1fa);
       _sunGlowTarget.setHex(0xffeeb5);

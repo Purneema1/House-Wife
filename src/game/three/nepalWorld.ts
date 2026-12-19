@@ -4,6 +4,7 @@ import {
   CityWorldRig,
   ROUNDABOUT_CENTERS,
   createCityWorld,
+  createDetailedNepaliBoat,
   getCityBridgeFloorY,
   getCityHillClearMask,
   isInPhewaLake,
@@ -56,13 +57,13 @@ export function getNepalRiverCenterX(z: number): number {
 }
 
 export function isInNepalRiverWater(x: number, z: number): boolean {
-  if (z < -145 || z > 134) return false;
+  if (z < -220 || z > 210) return false;
   // Clear on Arched Road Bridge + Bridge Sidewalks (main z: 9.95..17.65, North z: -39..-33, South z: 53..59) & Jholunge Bridge (z: 21.48..23.52)
   if (z >= 9.95 && z <= 17.65) return false;
   if (z >= 21.48 && z <= 23.52) return false;
   if (z >= -39.0 && z <= -33.0) return false;
   if (z >= 53.0 && z <= 59.0) return false;
-  return Math.abs(x - getNepalRiverCenterX(z)) < 3.05;
+  return Math.abs(x - getNepalRiverCenterX(z)) < 3.15;
 }
 
 function smoothHillDome(
@@ -108,39 +109,39 @@ export function getNepalHillHeight(x: number, z: number): number {
     smoothHillDome(x, z, -82, -28, 34, 24, 7.6), // West Dhadha Peak
     smoothHillDome(x, z, -8, -46, 36, 18, 8.0), // North Himal Stupa Ridge
     smoothHillDome(x, z, 86, -28, 34, 24, 7.8), // East Dhadha Peak
-    smoothHillDome(x, z, -84, 44, 32, 20, 4.0), // South-West Jungle Hill
-    smoothHillDome(x, z, 88, 44, 32, 20, 4.2), // South-East Surya Jungle Hill
+    smoothHillDome(x, z, -72, 74, 24, 16, 4.0), // South-West Jungle Hill (clear of Lalitpur & ring road)
+    smoothHillDome(x, z, 186, 102, 38, 22, 5.4), // South-East Valley Ridge (moved clear of Surya Nagar & Airport!)
     smoothHillDome(x, z, -168, -44, 38, 26, 8.2), // Far West Valley Ridge
-    smoothHillDome(x, z, -172, 58, 36, 24, 5.4), // Far South-West Jungle Ridge
+    smoothHillDome(x, z, -196, 98, 36, 22, 5.8), // Far South-West Jungle Ridge
     smoothHillDome(x, z, -20, -96, 52, 22, 9.0), // Far North Alpine Foothill
-    smoothHillDome(x, z, 25, 86, 56, 24, 5.2), // Far South Meadow Rise
-    smoothHillDome(x, z, 262, -40, 36, 24, 7.6), // Far East Pine Ridge
-    smoothHillDome(x, z, 264, 58, 36, 24, 5.0) // Far South-East Hill
+    smoothHillDome(x, z, 6, 104, 48, 24, 5.4), // Far South Meadow Rise (clear of river bank!)
+    smoothHillDome(x, z, 274, -66, 36, 24, 7.6), // Far East Pine Ridge (clear of Birat Metro)
+    smoothHillDome(x, z, 276, 100, 36, 22, 5.6) // Far South-East Hill (clear of Birat Metro)
   );
   if (rawH <= 0.001) return 0;
 
-  // 1. Keep entire extended East-West Highway + both sidewalks 100% flat (z: 6.8..20.4)
+  // 1. Keep entire extended East-West Highway + both sidewalks 100% flat (z: 6.2..21.0)
   let roadMask = 1;
-  if (z >= 6.8 && z <= 20.4) {
+  if (z >= 6.2 && z <= 21.0) {
     return 0;
-  } else if (z < 6.8 && z > 2.0) {
-    roadMask = THREE.MathUtils.smoothstep(6.8 - z, 0, 4.8);
-  } else if (z > 20.4 && z < 25.2) {
-    roadMask = THREE.MathUtils.smoothstep(z - 20.4, 0, 4.8);
+  } else if (z < 6.2 && z > 0.2) {
+    roadMask = THREE.MathUtils.smoothstep(6.2 - z, 0, 6.0);
+  } else if (z > 21.0 && z < 27.0) {
+    roadMask = THREE.MathUtils.smoothstep(z - 21.0, 0, 6.0);
   }
 
-  // 2. Keep Khola river channel and banks flat
+  // 2. Keep Khola river channel and sandy banks completely flat and scenic
   const riverDist = Math.abs(x - getNepalRiverCenterX(z));
-  const riverMask = THREE.MathUtils.smoothstep(riverDist, 6.2, 10.6);
+  const riverMask = THREE.MathUtils.smoothstep(riverDist, 7.6, 13.8);
 
   // 3. Keep Village compound, Dream Mart, Office, Neighbors, Mandir & Stupa flat
-  const villageMask = boxClearMask(x, z, -46, 52, -23, 38, 6.5);
+  const villageMask = boxClearMask(x, z, -48, 54, -25, 40, 8.5);
   // 4. Keep West Tea Plaza, East Chautari/Gazebo & Tribhuvan Airport complex flat
-  const westPlazaMask = boxClearMask(x, z, -55, -42, -1, 11, 4.0);
-  const eastPlazaMask = boxClearMask(x, z, 48, 66, 1, 28, 4.5);
-  const airportMask = boxClearMask(x, z, 114, 244, -22, 52, 6.0);
+  const westPlazaMask = boxClearMask(x, z, -57, -40, -3, 13, 6.0);
+  const eastPlazaMask = boxClearMask(x, z, 46, 68, -1, 30, 6.5);
+  const airportMask = boxClearMask(x, z, 112, 246, -24, 54, 8.5);
 
-  return (
+  const finalH =
     rawH *
     roadMask *
     riverMask *
@@ -148,8 +149,8 @@ export function getNepalHillHeight(x: number, z: number): number {
     westPlazaMask *
     eastPlazaMask *
     airportMask *
-    getCityHillClearMask(x, z)
-  );
+    getCityHillClearMask(x, z);
+  return finalH < 0.01 ? 0 : finalH;
 }
 
 export function getNepalSurfaceFloorY(x: number, z: number): number {
@@ -183,40 +184,40 @@ function createHimalayanWaterTexture(): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
+    // Clear shallow turquoise-teal edges graduating to deep glacial Himalayan blue center
     const grad = ctx.createLinearGradient(0, 0, size, 0);
-    grad.addColorStop(0, '#0c4a6e');
-    grad.addColorStop(0.18, '#0284c7');
-    grad.addColorStop(0.5, '#0ea5e9');
-    grad.addColorStop(0.82, '#0284c7');
-    grad.addColorStop(1, '#0c4a6e');
+    grad.addColorStop(0, 'rgba(13, 148, 136, 0.58)');
+    grad.addColorStop(0.14, 'rgba(14, 165, 233, 0.68)');
+    grad.addColorStop(0.5, 'rgba(2, 132, 199, 0.80)');
+    grad.addColorStop(0.86, 'rgba(14, 165, 233, 0.68)');
+    grad.addColorStop(1, 'rgba(13, 148, 136, 0.58)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle glacial current ripples & bright sunlit surface threads
-    for (let i = 0; i < 160; i++) {
-      const rx = ((i * 73) % (size - 40)) + 20;
+    // Organic silky flowing glacial current threads & bright sunlit foam lines
+    for (let i = 0; i < 200; i++) {
+      const rx = ((i * 73) % (size - 32)) + 16;
       const ry = (i * 41) % size;
-      const len = 36 + (i % 5) * 22;
-      const w = 1.5 + (i % 3) * 1.4;
+      const len = 42 + (i % 5) * 26;
+      const w = 1.4 + (i % 3) * 1.5;
       ctx.strokeStyle =
-        i % 3 === 0
-          ? 'rgba(224, 242, 254, 0.42)'
+        i % 4 === 0
+          ? 'rgba(240, 249, 255, 0.52)'
           : i % 2 === 0
-            ? 'rgba(125, 211, 252, 0.34)'
-            : 'rgba(186, 230, 253, 0.25)';
+            ? 'rgba(125, 211, 252, 0.36)'
+            : 'rgba(165, 243, 252, 0.28)';
       ctx.lineWidth = w;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(rx, ry);
-      ctx.quadraticCurveTo(rx + ((i % 2 === 0 ? 1 : -1) * 10), ry + len * 0.5, rx, ry + len);
+      ctx.quadraticCurveTo(rx + (i % 2 === 0 ? 1 : -1) * 14, ry + len * 0.5, rx, ry + len);
       ctx.stroke();
 
-      // Tile vertically across seam
       if (ry + len > size) {
         ctx.beginPath();
         ctx.moveTo(rx, ry - size);
         ctx.quadraticCurveTo(
-          rx + ((i % 2 === 0 ? 1 : -1) * 10),
+          rx + (i % 2 === 0 ? 1 : -1) * 14,
           ry - size + len * 0.5,
           rx,
           ry - size + len
@@ -229,7 +230,99 @@ function createHimalayanWaterTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 14);
+  tex.repeat.set(1, 22);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createRiverBedPebbleTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Sandy-olive shallow shores graduating to cool dark mossy pebble channel
+    const bg = ctx.createLinearGradient(0, 0, size, 0);
+    bg.addColorStop(0, '#9c8a6b');
+    bg.addColorStop(0.14, '#6b6556');
+    bg.addColorStop(0.32, '#2d4a53');
+    bg.addColorStop(0.5, '#173747');
+    bg.addColorStop(0.68, '#2d4a53');
+    bg.addColorStop(0.86, '#6b6556');
+    bg.addColorStop(1, '#9c8a6b');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, size, size);
+
+    const pebbleCols = ['#94a3b8', '#78716c', '#a8a29e', '#57534e', '#64748b', '#b8a98f', '#475569'];
+    for (let i = 0; i < 650; i++) {
+      const px = ((i * 97 + (i % 13) * 19) % size);
+      const py = ((i * 61 + (i % 7) * 29) % size);
+      const rx = 5 + (i % 7) * 2.4;
+      const ry = 4 + ((i * 3) % 5) * 2.0;
+      const rot = (i * 0.7) % Math.PI;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(rot);
+      ctx.fillStyle = pebbleCols[i % pebbleCols.length];
+      ctx.globalAlpha = 0.48 + (i % 4) * 0.1;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.beginPath();
+      ctx.ellipse(-rx * 0.25, -ry * 0.25, rx * 0.42, ry * 0.36, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 28);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createWaterCausticsTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.5)';
+    ctx.lineWidth = 2.0;
+    for (let i = 0; i < 42; i++) {
+      const cx = (i * 67 + 19) % size;
+      const cy = (i * 43 + 31) % size;
+      const r = 14 + (i % 5) * 8;
+      ctx.globalAlpha = 0.24 + (i % 3) * 0.12;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, r * 0.72, r * 1.15, (i % 5) * 0.3, 0, Math.PI * 2);
+      ctx.stroke();
+      // Tile seamlessly
+      if (cy - r * 1.2 < 0) {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + size, r * 0.72, r * 1.15, (i % 5) * 0.3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (cy + r * 1.2 > size) {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy - size, r * 0.72, r * 1.15, (i % 5) * 0.3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 32);
   tex.needsUpdate = true;
   return tex;
 }
@@ -647,13 +740,13 @@ export function createNepalSurroundings(
     himalBackdropGroup.add(mesh);
   });
 
-  // Ring B: Distant Scenic Foothill Backdrop ("Pahad") pushed cleanly outside cities & walkable bounds
+  // Ring B: Distant Scenic Foothill Backdrop ("Pahad") pushed cleanly outside cities & river gorge vista
   const terracedHillSpecs: { x: number; z: number; rx: number; rz: number; h: number; seed: number }[] = [
     { x: -165, z: -120, rx: 32, rz: 20, h: 17.5, seed: 1.1 },
     { x: -95, z: -126, rx: 32, rz: 20, h: 18.5, seed: 2.4 },
-    { x: -22, z: -128, rx: 34, rz: 20, h: 20.0, seed: 3.7 },
-    { x: 52, z: -126, rx: 32, rz: 20, h: 18.5, seed: 4.9 },
-    { x: 128, z: -122, rx: 32, rz: 20, h: 17.5, seed: 6.2 },
+    { x: -14, z: -134, rx: 34, rz: 20, h: 20.0, seed: 3.7 },
+    { x: 90, z: -134, rx: 32, rz: 20, h: 18.5, seed: 4.9 }, // Opens clear canyon vista for far-reaching Khola river!
+    { x: 146, z: -124, rx: 32, rz: 20, h: 17.5, seed: 6.2 },
     { x: -236, z: -44, rx: 24, rz: 24, h: 15.0, seed: 7.4 },
     { x: -232, z: 72, rx: 24, rz: 24, h: 14.0, seed: 8.6 },
     { x: 215, z: -118, rx: 30, rz: 20, h: 17.0, seed: 9.8 },
@@ -668,9 +761,9 @@ export function createNepalSurroundings(
   });
 
   // Ring C: Continuous Walkable & Drivable 3D Dhadha Hills & Jungle Terrain Heightfield!
-  const terrainW = 590;
-  const terrainD = 360;
-  const terrainGeo = track(new THREE.PlaneGeometry(terrainW, terrainD, 156, 94));
+  const terrainW = 620;
+  const terrainD = 480;
+  const terrainGeo = track(new THREE.PlaneGeometry(terrainW, terrainD, 200, 140));
   terrainGeo.rotateX(-Math.PI / 2);
   terrainGeo.translate(42, 0, 0);
   const tPos = terrainGeo.attributes.position as THREE.BufferAttribute;
@@ -695,7 +788,7 @@ export function createNepalSurroundings(
     const wx = tPos.getX(i);
     const wz = tPos.getZ(i);
     const hy = getNepalHillHeight(wx, wz);
-    tPos.setY(i, hy <= 0.002 ? -0.028 : hy);
+    tPos.setY(i, hy <= 0.008 ? -0.032 : hy);
 
     const onWestTrail = distToSeg(wx, wz, -64, 9.5, -82, -28) < 2.25;
     const onEastTrail = distToSeg(wx, wz, 68, 9.5, 86, -28) < 2.25;
@@ -1578,12 +1671,15 @@ export function createNepalSurroundings(
   // 3. FLOWING 3D HIMALAYAN KHOLA RIVER + STONES + ROAD BRIDGE + JHOLUNGE PUL
   // =========================================================================
   const riverGroup = new THREE.Group();
-  const zMin = -148;
-  const zMax = 136;
-  const zSegs = 210;
-  const riverHalfW = 3.15;
+  const zMin = -225;
+  const zMax = 215;
+  const zSegs = 260;
+  const riverHalfW = 3.25;
 
-  // Build curved ribbon geometry for both dark riverbed and animated water surface
+  const riverBedTex = track(createRiverBedPebbleTexture());
+  const waterCausticTex = track(createWaterCausticsTexture());
+
+  // Build curved ribbon geometry for sandy banks, pebbled riverbed & dual-layer animated water surface
   const buildRiverRibbon = (yOffset: number, halfWidth: number): THREE.BufferGeometry => {
     const positions: number[] = [];
     const uvs: number[] = [];
@@ -1593,7 +1689,7 @@ export function createNepalSurroundings(
       const t = i / zSegs;
       const z = THREE.MathUtils.lerp(zMin, zMax, t);
       const cx = getNepalRiverCenterX(z);
-      const hw = halfWidth + Math.sin(z * 0.14) * 0.28;
+      const hw = halfWidth + Math.sin(z * 0.14) * 0.3 + Math.cos(z * 0.055) * 0.18;
 
       positions.push(cx - hw, yOffset, z);
       positions.push(cx, yOffset, z);
@@ -1621,35 +1717,112 @@ export function createNepalSurroundings(
     return geo;
   };
 
-  // Correct triangle winding on outer strip
-  const riverBedGeo = track(buildRiverRibbon(0.028, riverHalfW + 0.55));
-  const riverBedMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x0f293a, roughness: 0.92 })
-  );
-  const riverBedMesh = new THREE.Mesh(riverBedGeo, riverBedMat);
-  riverBedMesh.receiveShadow = true;
-  riverGroup.add(riverBedMesh);
-
-  const waterGeo = track(buildRiverRibbon(0.09, riverHalfW));
-  const waterMat = track(
+  // Warm wet sandy-gravel outer bank shelf framing the Khola smoothly into the valley grass
+  const riverBankGeo = track(buildRiverRibbon(0.008, riverHalfW + 1.45));
+  const riverBankMat = track(
     new THREE.MeshStandardMaterial({
-      map: waterTexture,
-      color: 0x7dd3fc,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.14,
-      roughness: 0.12,
-      metalness: 0.28,
-      transparent: true,
-      opacity: 0.86,
+      color: 0xa8987a,
+      roughness: 0.92,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
   );
+  const riverBankMesh = new THREE.Mesh(riverBankGeo, riverBankMat);
+  riverBankMesh.receiveShadow = true;
+  riverGroup.add(riverBankMesh);
+
+  // Textured multi-stone river pebble bed visible beneath clear water!
+  const riverBedGeo = track(buildRiverRibbon(0.028, riverHalfW + 0.55));
+  const riverBedMat = track(
+    new THREE.MeshStandardMaterial({
+      map: riverBedTex,
+      roughness: 0.86,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+  const riverBedMesh = new THREE.Mesh(riverBedGeo, riverBedMat);
+  riverBedMesh.receiveShadow = true;
+  riverGroup.add(riverBedMesh);
+
+  // Crystal-clear Himalayan glacial water surface (transparent enough to admire swimming fish & pebbles!)
+  const waterGeo = track(buildRiverRibbon(0.095, riverHalfW));
+  const waterMat = track(
+    new THREE.MeshStandardMaterial({
+      map: waterTexture,
+      color: 0x7dd3fc,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.12,
+      roughness: 0.1,
+      metalness: 0.34,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+    })
+  );
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+  waterMesh.renderOrder = 2;
   riverGroup.add(waterMesh);
 
-  // Riverbank pebbles & smooth rounded granite boulders along both banks + mid-stream rapids
+  // Secondary sunlit caustic shimmer layer drifting at a different speed for genuine flowing-water depth!
+  const causticGeo = track(buildRiverRibbon(0.102, riverHalfW - 0.12));
+  const causticMat = track(
+    new THREE.MeshBasicMaterial({
+      map: waterCausticTex,
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    })
+  );
+  const causticMesh = new THREE.Mesh(causticGeo, causticMat);
+  causticMesh.renderOrder = 3;
+  riverGroup.add(causticMesh);
+
+  // Distant Far-North Himalayan Headwater Waterfall Cascade (z ≈ -184) feeding the Khola!
+  const wfGroup = new THREE.Group();
+  const wfCx = getNepalRiverCenterX(-184);
+  wfGroup.position.set(wfCx, 0, -184);
+  const cliffMat = track(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9, flatShading: true }));
+  const mossCliffMat = track(new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.92 }));
+  const fallCurtainMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xe0f2fe,
+      emissive: 0x7dd3fc,
+      emissiveIntensity: 0.35,
+      transparent: true,
+      opacity: 0.78,
+      roughness: 0.18,
+    })
+  );
+  [-4.6, 4.6].forEach((ox, idx) => {
+    const flank = new THREE.Mesh(track(new THREE.DodecahedronGeometry(3.8 + idx * 0.4, 1)), cliffMat);
+    flank.scale.set(1.1, 2.8, 1.3);
+    flank.position.set(ox, 4.8, -1.6);
+    wfGroup.add(flank);
+    const mossCap = new THREE.Mesh(track(new THREE.DodecahedronGeometry(2.6, 0)), mossCliffMat);
+    mossCap.scale.set(1.2, 0.55, 1.1);
+    mossCap.position.set(ox, 9.2, -1.2);
+    wfGroup.add(mossCap);
+  });
+  const backLedge = new THREE.Mesh(track(new THREE.BoxGeometry(10.5, 12.0, 4.0)), cliffMat);
+  backLedge.position.set(0, 5.6, -4.5);
+  wfGroup.add(backLedge);
+  const fallCurtain = new THREE.Mesh(track(new THREE.PlaneGeometry(5.6, 11.4)), fallCurtainMat);
+  fallCurtain.position.set(0, 5.5, -1.9);
+  fallCurtain.rotation.x = -0.14;
+  wfGroup.add(fallCurtain);
+  const wfMist = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(3.8, 4.5, 0.45, 18)),
+    track(new THREE.MeshBasicMaterial({ color: 0xf0f9ff, transparent: true, opacity: 0.48, depthWrite: false }))
+  );
+  wfMist.position.set(0, 0.32, 0.4);
+  wfGroup.add(wfMist);
+  riverGroup.add(wfGroup);
+
+  // Riverbank pebbles & smooth rounded granite boulders along both banks + mid-stream rapids (extended -205..195)
   const boulderGeo = track(new THREE.DodecahedronGeometry(1, 1));
   const boulderMat = track(
     new THREE.MeshStandardMaterial({
@@ -1658,12 +1831,12 @@ export function createNepalSurroundings(
     })
   );
   const bankRocks: { x: number; y: number; z: number; sx: number; sy: number; sz: number; rot: number; col: number }[] = [];
-  const rockTints = [0x94a3b8, 0x64748b, 0xa8a29e, 0x78716c, 0xcbd5e1];
+  const rockTints = [0x94a3b8, 0x64748b, 0xa8a29e, 0x78716c, 0xcbd5e1, 0x8a9a5b];
 
-  for (let rz = -120; rz <= 110; rz += 2.2) {
+  for (let rz = -205; rz <= 195; rz += 2.3) {
     // Keep Road Bridges (main z: 9.4..18.2, North z: -39.5..-32.5, South z: 52.5..59.5) and Ghat steps clear
     const cx = getNepalRiverCenterX(rz);
-    const bankW = riverHalfW + 0.25 + Math.sin(rz * 0.14) * 0.28;
+    const bankW = riverHalfW + 0.35 + Math.sin(rz * 0.14) * 0.3;
 
     const onBridgeGap =
       (rz >= 9.4 && rz <= 18.2) ||
@@ -1672,43 +1845,43 @@ export function createNepalSurroundings(
     if (!onBridgeGap) {
       if (!(rz >= 19.4 && rz <= 25.6)) {
         bankRocks.push({
-          x: cx - bankW - ((Math.abs(rz * 7) % 5) * 0.08),
+          x: cx - bankW - ((Math.abs(rz * 7) % 5) * 0.1),
           y: 0.08,
           z: rz,
-          sx: 0.45 + (Math.abs(rz) % 3) * 0.18,
-          sy: 0.24 + (Math.abs(rz) % 2) * 0.1,
-          sz: 0.48 + (Math.abs(rz * 3) % 3) * 0.16,
+          sx: 0.46 + (Math.abs(rz) % 3) * 0.2,
+          sy: 0.24 + (Math.abs(rz) % 2) * 0.12,
+          sz: 0.5 + (Math.abs(rz * 3) % 3) * 0.18,
           rot: rz * 0.7,
           col: rockTints[Math.abs(Math.floor(rz)) % rockTints.length],
         });
       }
       bankRocks.push({
-        x: cx + bankW + ((Math.abs(rz * 11) % 5) * 0.08),
+        x: cx + bankW + ((Math.abs(rz * 11) % 5) * 0.1),
         y: 0.08,
         z: rz + 0.45,
-        sx: 0.48 + (Math.abs(rz * 2) % 3) * 0.18,
-        sy: 0.25 + (Math.abs(rz) % 2) * 0.1,
-        sz: 0.5,
+        sx: 0.48 + (Math.abs(rz * 2) % 3) * 0.2,
+        sy: 0.25 + (Math.abs(rz) % 2) * 0.12,
+        sz: 0.52,
         rot: -rz * 0.5,
         col: rockTints[Math.abs(Math.floor(rz) + 2) % rockTints.length],
       });
     }
   }
 
-  // Mid-stream river boulders with whitewater foam rings!
+  // Mid-stream river boulders with animated whitewater foam rings!
   const foamMat = track(
     new THREE.MeshBasicMaterial({
       color: 0xe0f2fe,
       transparent: true,
-      opacity: 0.58,
+      opacity: 0.6,
       depthWrite: false,
     })
   );
-  const foamRingGeo = track(new THREE.RingGeometry(0.42, 0.72, 18));
+  const foamRingGeo = track(new THREE.RingGeometry(0.42, 0.74, 18));
   foamRingGeo.rotateX(-Math.PI / 2);
 
-  [-26, -12, 2.5, 8.2, 19.2, 28.5, 39.0].forEach((rz, idx) => {
-    const cx = getNepalRiverCenterX(rz) + (idx % 2 === 0 ? -0.95 : 0.85);
+  [-142, -108, -76, -52, -26, -12, 2.5, 8.2, 19.2, 28.5, 39.0, 68, 92, 122, 152].forEach((rz, idx) => {
+    const cx = getNepalRiverCenterX(rz) + (idx % 2 === 0 ? -1.0 : 0.9);
     bankRocks.push({
       x: cx,
       y: 0.09,
@@ -1720,8 +1893,9 @@ export function createNepalSurroundings(
       col: 0x64748b,
     });
     const foam = new THREE.Mesh(foamRingGeo, foamMat);
-    foam.position.set(cx, 0.105, rz);
+    foam.position.set(cx, 0.108, rz);
     foam.userData.phase = idx * 1.4;
+    foam.renderOrder = 4;
     riverGroup.add(foam);
     foamRings.push(foam);
   });
@@ -1970,24 +2144,537 @@ export function createNepalSurroundings(
 
   const ghatLight = new THREE.PointLight(0xfbbf24, 0.0, 11, 1.8);
 
-  // Wooden Nepali Khola Dunga Boat moored near the Ghat steps
-  const dungaBoat = new THREE.Group();
+  // Detailed Lofted Wooden Nepali Khola Dunga Boat moored near the Ghat steps
+  const dungaBoat = createDetailedNepaliBoat(track, {
+    hullColor: 0x7c2d12,
+    accentColor: 0xfbbf24,
+    woodColor: 0x5c2c16,
+    canopy: false,
+    label: 'KHOLA · 07',
+    hasBasket: true,
+    length: 3.15,
+    beam: 0.98,
+  });
   dungaBoat.position.set(40.15, 0.14, 24.8);
   dungaBoat.rotation.y = 0.12;
   obstacles.push({ minX: 39.6, maxX: 40.75, minZ: 23.3, maxZ: 26.2 });
-  const boatHull = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.24, 2.45), newariWoodMat);
-  dungaBoat.add(boatHull);
-  const boatBow = new THREE.Mesh(new THREE.ConeGeometry(0.44, 0.8, 4), newariWoodMat);
-  boatBow.rotation.x = Math.PI / 2;
-  boatBow.rotation.y = Math.PI / 4;
-  boatBow.position.z = 1.48;
-  dungaBoat.add(boatBow);
-  const boatBench = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.06, 0.28), copperTrimMat);
-  boatBench.position.set(0, 0.12, 0.15);
-  dungaBoat.add(boatBench);
+
+  // Long bamboo punting pole laid diagonally across the gunwales
+  const bambooPole = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.022, 0.026, 2.85, 8)),
+    track(new THREE.MeshStandardMaterial({ color: 0xa3a33e, roughness: 0.65 }))
+  );
+  bambooPole.rotation.set(Math.PI / 2 - 0.04, 0, 0.18);
+  bambooPole.position.set(-0.22, 0.34, 0.12);
+  dungaBoat.add(bambooPole);
+
+  // Curved mooring rope linking Dunga bow ring to the Ghat Aarti lamp pillar
+  const moorCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(40.3, 0.54, 26.15),
+    new THREE.Vector3(38.2, 0.24, 25.85),
+    new THREE.Vector3(36.2, 0.42, 25.1),
+  ]);
+  ghatGroup.add(
+    new THREE.Mesh(
+      track(new THREE.TubeGeometry(moorCurve, 16, 0.018, 6, false)),
+      track(new THREE.MeshStandardMaterial({ color: 0xd6b98b, roughness: 0.92 }))
+    )
+  );
   ghatGroup.add(dungaBoat);
 
   riverGroup.add(ghatGroup);
+
+  // =========================================================================
+  // 3D. RICH KHOLA FLORA & REALISTIC AQUATIC WILDLIFE
+  // (Swaying Cattails, Lotus Lily Pads, Underwater Grass, 20 River Fish + Leaping Trout,
+  //  5 Freshwater Turtles, 6 Swimming Mallard Ducks, 2 White Egrets & 4 Lily-Pad Frogs!)
+  // =========================================================================
+
+  // --- 3D-1. Riverbank Cattail Reeds (Typha) & Underwater Swaying River Grass ---
+  const reedStalkGeo = track(new THREE.CylinderGeometry(0.018, 0.028, 1.0, 6));
+  reedStalkGeo.translate(0, 0.5, 0);
+  const reedHeadGeo = track(new THREE.CylinderGeometry(0.044, 0.042, 0.22, 8));
+  const reedLeafGeo = track(new THREE.BoxGeometry(0.04, 0.72, 0.015));
+  reedLeafGeo.translate(0, 0.36, 0);
+  const reedStalkMat = track(new THREE.MeshStandardMaterial({ color: 0x3f7d20, roughness: 0.78 }));
+  const reedHeadMat = track(new THREE.MeshStandardMaterial({ color: 0x5c3416, roughness: 0.92 }));
+  const reedLeafMat = track(new THREE.MeshStandardMaterial({ color: 0x4d9327, roughness: 0.72 }));
+
+  const reedSpots: { x: number; z: number; h: number; tilt: number; yaw: number }[] = [];
+  for (let rz = -168; rz <= 156; rz += 6.2) {
+    const onGap =
+      (rz >= 8.4 && rz <= 18.8) ||
+      (rz >= 19.2 && rz <= 26.0) ||
+      (rz >= -40.2 && rz <= -31.8) ||
+      (rz >= 51.8 && rz <= 60.2);
+    if (onGap) continue;
+    const cx = getNepalRiverCenterX(rz);
+    const side = Math.floor(Math.abs(rz * 1.3)) % 2 === 0 ? -1 : 1;
+    const baseOff = side * (riverHalfW + 0.12);
+    for (let k = 0; k < 4; k++) {
+      reedSpots.push({
+        x: cx + baseOff + (k - 1.5) * 0.22,
+        z: rz + ((k % 2) * 0.36 - 0.18),
+        h: 0.78 + ((k * 3 + Math.abs(Math.floor(rz))) % 5) * 0.13,
+        tilt: (k - 1.5) * 0.07,
+        yaw: k * 1.4 + rz * 0.3,
+      });
+    }
+  }
+  if (reedSpots.length > 0) {
+    const stalksIM = new THREE.InstancedMesh(reedStalkGeo, reedStalkMat, reedSpots.length);
+    const headsIM = new THREE.InstancedMesh(reedHeadGeo, reedHeadMat, reedSpots.length);
+    const leavesIM = new THREE.InstancedMesh(reedLeafGeo, reedLeafMat, reedSpots.length);
+    reedSpots.forEach((rs, idx) => {
+      dummy.position.set(rs.x, 0.02, rs.z);
+      dummy.rotation.set(rs.tilt, rs.yaw, rs.tilt * 0.6);
+      dummy.scale.set(1, rs.h, 1);
+      dummy.updateMatrix();
+      stalksIM.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(rs.x + Math.sin(rs.tilt) * 0.1, 0.02 + rs.h * 0.88, rs.z);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      headsIM.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(rs.x + 0.06, 0.02, rs.z);
+      dummy.rotation.set(0.24 + rs.tilt, rs.yaw + 0.8, 0.18);
+      dummy.scale.set(1, rs.h * 0.9, 1);
+      dummy.updateMatrix();
+      leavesIM.setMatrixAt(idx, dummy.matrix);
+    });
+    stalksIM.instanceMatrix.needsUpdate = true;
+    headsIM.instanceMatrix.needsUpdate = true;
+    leavesIM.instanceMatrix.needsUpdate = true;
+    stalksIM.computeBoundingSphere();
+    headsIM.computeBoundingSphere();
+    leavesIM.computeBoundingSphere();
+    riverGroup.add(stalksIM, headsIM, leavesIM);
+  }
+
+  // --- 3D-2. Floating Lily Pads & Blooming Pink/White Lotus Flowers (plus Frog Perches!) ---
+  const lilyPadGeo = track(new THREE.CylinderGeometry(0.28, 0.28, 0.02, 14, 1, false, 0.3, Math.PI * 1.84));
+  const lilyPadMat = track(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.62 }));
+  const lotusPinkMat = track(new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.45 }));
+  const lotusWhiteMat = track(new THREE.MeshStandardMaterial({ color: 0xfef9f5, roughness: 0.42 }));
+  const lotusCenterMat = track(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 }));
+  const lotusPetalGeo = track(new THREE.ConeGeometry(0.055, 0.14, 5));
+
+  const lilyPadAnchors: { x: number; z: number; hasFrog: boolean; phase: number }[] = [];
+  const frogClusters: { grp: THREE.Group; phase: number; baseY: number }[] = [];
+  const frogBodyMat = track(new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.34, metalness: 0.06 }));
+  const frogDarkMat = track(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.42 }));
+  const animalEyeMat = track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1, metalness: 0.3 }));
+  const frogEyeRingMat = track(new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.25 }));
+
+  const padZones = [-88, -62, -46, -18, 1.8, 26.8, 34.5, 44.5, 65.5, 84, 118];
+  let frogSpawned = 0;
+  padZones.forEach((pz, zIdx) => {
+    const cx = getNepalRiverCenterX(pz);
+    const side = zIdx % 2 === 0 ? -1 : 1;
+    for (let p = 0; p < 3; p++) {
+      const lx = cx + side * (1.75 + p * 0.42) + (p === 1 ? -side * 0.22 : 0);
+      const lz = pz + (p - 1) * 0.68;
+      const pad = new THREE.Mesh(lilyPadGeo, lilyPadMat);
+      const sc = 0.8 + ((zIdx + p) % 3) * 0.22;
+      pad.scale.setScalar(sc);
+      pad.position.set(lx, 0.106, lz);
+      pad.rotation.y = (zIdx * 1.1 + p * 2.1) % (Math.PI * 2);
+      riverGroup.add(pad);
+
+      if (p === 0 && zIdx % 2 === 0) {
+        const flower = new THREE.Group();
+        flower.position.set(lx, 0.12, lz);
+        const pMat = zIdx % 4 === 0 ? lotusPinkMat : lotusWhiteMat;
+        for (let pt = 0; pt < 6; pt++) {
+          const ang = (pt / 6) * Math.PI * 2;
+          const petal = new THREE.Mesh(lotusPetalGeo, pMat);
+          petal.position.set(Math.cos(ang) * 0.06, 0.03, Math.sin(ang) * 0.06);
+          petal.rotation.z = -Math.cos(ang) * 0.58;
+          petal.rotation.x = Math.sin(ang) * 0.58;
+          flower.add(petal);
+        }
+        const core = new THREE.Mesh(track(new THREE.SphereGeometry(0.045, 7, 7)), lotusCenterMat);
+        core.position.y = 0.04;
+        flower.add(core);
+        riverGroup.add(flower);
+      }
+
+      const wantFrog = p === 1 && frogSpawned < 4 && (zIdx === 3 || zIdx === 4 || zIdx === 5 || zIdx === 6);
+      if (wantFrog) {
+        frogSpawned++;
+        const frog = new THREE.Group();
+        frog.position.set(lx, 0.118, lz);
+        frog.rotation.y = -side * 1.2 + zIdx * 0.4;
+        const fBody = new THREE.Mesh(track(new THREE.SphereGeometry(0.085, 10, 8)), frogBodyMat);
+        fBody.scale.set(0.9, 0.65, 1.22);
+        fBody.position.y = 0.048;
+        frog.add(fBody);
+        const fHead = new THREE.Mesh(track(new THREE.SphereGeometry(0.062, 10, 8)), frogBodyMat);
+        fHead.scale.set(1.0, 0.72, 0.95);
+        fHead.position.set(0, 0.065, 0.095);
+        frog.add(fHead);
+        [-0.036, 0.036].forEach((ex) => {
+          const eBulb = new THREE.Mesh(track(new THREE.SphereGeometry(0.024, 7, 7)), frogEyeRingMat);
+          eBulb.position.set(ex, 0.105, 0.11);
+          frog.add(eBulb);
+          const pupil = new THREE.Mesh(track(new THREE.SphereGeometry(0.012, 6, 6)), animalEyeMat);
+          pupil.position.set(ex * 1.05, 0.11, 0.128);
+          frog.add(pupil);
+        });
+        // Folded hind thighs & front legs
+        [-0.075, 0.075].forEach((hx) => {
+          const hLeg = new THREE.Mesh(track(new THREE.SphereGeometry(0.048, 7, 6)), frogDarkMat);
+          hLeg.scale.set(0.75, 0.55, 1.35);
+          hLeg.position.set(hx, 0.035, -0.04);
+          frog.add(hLeg);
+          const fLeg = new THREE.Mesh(track(new THREE.CylinderGeometry(0.012, 0.015, 0.08, 6)), frogDarkMat);
+          fLeg.position.set(hx * 0.75, 0.032, 0.065);
+          fLeg.rotation.z = hx > 0 ? -0.35 : 0.35;
+          frog.add(fLeg);
+        });
+        riverGroup.add(frog);
+        frogClusters.push({ grp: frog, phase: zIdx * 1.7, baseY: 0.118 });
+      }
+      lilyPadAnchors.push({ x: lx, z: lz, hasFrog: wantFrog, phase: zIdx * 0.9 + p });
+    }
+  });
+
+  // --- 3D-3. Detailed Swimming Himalayan River Fish (Golden Mahseer, Rainbow Trout, Koi Carp!) ---
+  const riverFishPts = [
+    new THREE.Vector2(0.0, -0.24),
+    new THREE.Vector2(0.032, -0.18),
+    new THREE.Vector2(0.068, -0.07),
+    new THREE.Vector2(0.086, 0.04),
+    new THREE.Vector2(0.076, 0.14),
+    new THREE.Vector2(0.042, 0.21),
+    new THREE.Vector2(0.0, 0.25),
+  ];
+  const riverFishBodyGeo = track(new THREE.LatheGeometry(riverFishPts, 12));
+  riverFishBodyGeo.rotateX(Math.PI / 2); // +Z forward swimming nose
+  riverFishBodyGeo.scale(0.46, 0.95, 1.0); // Sleek laterally-flattened profile
+
+  const fishTailShape = new THREE.Shape();
+  fishTailShape.moveTo(0, 0);
+  fishTailShape.lineTo(0.11, -0.13);
+  fishTailShape.lineTo(0.04, -0.1);
+  fishTailShape.lineTo(0, -0.15);
+  fishTailShape.lineTo(-0.04, -0.1);
+  fishTailShape.lineTo(-0.11, -0.13);
+  fishTailShape.closePath();
+  const riverFishTailGeo = track(new THREE.ShapeGeometry(fishTailShape));
+  riverFishTailGeo.rotateY(Math.PI / 2);
+  riverFishTailGeo.rotateX(Math.PI / 2); // Fork extends backward along -Z
+
+  const riverDorsalGeo = track(new THREE.BoxGeometry(0.012, 0.085, 0.14));
+  const riverPecGeo = track(new THREE.BoxGeometry(0.085, 0.008, 0.045));
+  const riverFishEyeGeo = track(new THREE.SphereGeometry(0.014, 7, 7));
+
+  const fishSpeciesMats = [
+    // Golden Mahseer (Sahar — iconic amber-gold Himalayan river fish)
+    {
+      body: track(new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0x92400e, emissiveIntensity: 0.16, roughness: 0.2, metalness: 0.65 })),
+      fin: track(new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.35, side: THREE.DoubleSide })),
+    },
+    // Himalayan Rainbow Trout (silver-cyan shimmer with rosy flank)
+    {
+      body: track(new THREE.MeshStandardMaterial({ color: 0x94a3b8, emissive: 0x0ea5e9, emissiveIntensity: 0.14, roughness: 0.18, metalness: 0.72 })),
+      fin: track(new THREE.MeshStandardMaterial({ color: 0xfb7185, roughness: 0.36, side: THREE.DoubleSide })),
+    },
+    // Bright Red-Gold Koi / Carp
+    {
+      body: track(new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xb91c1c, emissiveIntensity: 0.18, roughness: 0.22, metalness: 0.45 })),
+      fin: track(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.35, side: THREE.DoubleSide })),
+    },
+  ];
+
+  interface RiverFishEntry {
+    root: THREE.Group;
+    tailPivot: THREE.Group;
+    baseZ: number;
+    laneOff: number;
+    speed: number;
+    dir: number;
+    phase: number;
+    leaper: boolean;
+    splashRing?: THREE.Mesh;
+    scale: number;
+  }
+  const riverFishList: RiverFishEntry[] = [];
+  const splashRippleGeo = track(new THREE.RingGeometry(0.14, 0.24, 16));
+  splashRippleGeo.rotateX(-Math.PI / 2);
+  const splashRippleMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72, depthWrite: false })
+  );
+
+  const fishCount = isSoftwareGl ? 14 : 20;
+  for (let i = 0; i < fishCount; i++) {
+    const sp = fishSpeciesMats[i % fishSpeciesMats.length];
+    const fishGrp = new THREE.Group();
+    const sc = 1.05 + (i % 4) * 0.22;
+    fishGrp.scale.setScalar(sc);
+
+    const body = new THREE.Mesh(riverFishBodyGeo, sp.body);
+    fishGrp.add(body);
+
+    const dorsal = new THREE.Mesh(riverDorsalGeo, sp.fin);
+    dorsal.position.set(0, 0.088, -0.02);
+    dorsal.rotation.x = -0.35;
+    fishGrp.add(dorsal);
+
+    [-0.048, 0.048].forEach((px) => {
+      const pec = new THREE.Mesh(riverPecGeo, sp.fin);
+      pec.position.set(px, -0.02, 0.05);
+      pec.rotation.y = px > 0 ? -0.45 : 0.45;
+      fishGrp.add(pec);
+    });
+
+    [-0.028, 0.028].forEach((ex) => {
+      const eye = new THREE.Mesh(riverFishEyeGeo, animalEyeMat);
+      eye.position.set(ex, 0.024, 0.165);
+      fishGrp.add(eye);
+    });
+
+    const tailPivot = new THREE.Group();
+    tailPivot.position.set(0, 0, -0.2);
+    const tailFin = new THREE.Mesh(riverFishTailGeo, sp.fin);
+    tailPivot.add(tailFin);
+    fishGrp.add(tailPivot);
+
+    const baseZ = -105 + (i / fishCount) * 205;
+    const leaper = i === 3 || i === 10 || i === 15;
+    let splashRing: THREE.Mesh | undefined;
+    if (leaper) {
+      splashRing = new THREE.Mesh(splashRippleGeo, splashRippleMat);
+      splashRing.position.set(getNepalRiverCenterX(baseZ), 0.108, baseZ);
+      splashRing.visible = false;
+      riverGroup.add(splashRing);
+    }
+
+    riverGroup.add(fishGrp);
+    riverFishList.push({
+      root: fishGrp,
+      tailPivot,
+      baseZ,
+      laneOff: ((i * 1.37) % 3.6) - 1.8,
+      speed: 0.72 + (i % 5) * 0.24,
+      dir: i % 2 === 0 ? 1 : -1,
+      phase: i * 1.13,
+      leaper,
+      splashRing,
+      scale: sc,
+    });
+  }
+
+  // --- 3D-4. Freshwater River Turtles ("Kachhuwa") — 3 swimming + 2 basking on flat bank rocks ---
+  const turtleShellMat = track(new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.46, metalness: 0.08 }));
+  const turtleRimMat = track(new THREE.MeshStandardMaterial({ color: 0x84cc16, roughness: 0.58 }));
+  const turtleSkinMat = track(new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.65 }));
+
+  interface TurtleEntry {
+    grp: THREE.Group;
+    flippers: THREE.Mesh[];
+    swimming: boolean;
+    baseZ: number;
+    laneOff: number;
+    phase: number;
+    dir: number;
+  }
+  const turtleList: TurtleEntry[] = [];
+  const turtleSpecs = [
+    { z: -6, lane: -1.4, swim: true, dir: 1 },
+    { z: 27.5, lane: 1.35, swim: true, dir: -1 },
+    { z: 46.5, lane: -0.95, swim: true, dir: 1 },
+    { z: 6.2, lane: -3.25, swim: false, dir: 1 }, // Basking on sunlit rock near main bridge bank
+    { z: 31.2, lane: 3.15, swim: false, dir: -1 }, // Basking on east bank sun-rock
+  ];
+  turtleSpecs.forEach((ts, idx) => {
+    const tGrp = new THREE.Group();
+    const shellDome = new THREE.Mesh(
+      track(new THREE.SphereGeometry(0.24, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55)),
+      turtleShellMat
+    );
+    shellDome.scale.set(0.9, 0.58, 1.18);
+    shellDome.position.y = 0.03;
+    tGrp.add(shellDome);
+    const shellRim = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.25, 0.04, 12)), turtleRimMat);
+    shellRim.scale.set(0.92, 1, 1.18);
+    shellRim.position.y = 0.03;
+    tGrp.add(shellRim);
+    const head = new THREE.Mesh(track(new THREE.SphereGeometry(0.068, 8, 8)), turtleSkinMat);
+    head.scale.set(0.9, 0.78, 1.25);
+    head.position.set(0, 0.058, 0.31);
+    tGrp.add(head);
+    [-0.035, 0.035].forEach((ex) => {
+      const eye = new THREE.Mesh(track(new THREE.SphereGeometry(0.013, 6, 6)), animalEyeMat);
+      eye.position.set(ex, 0.075, 0.355);
+      tGrp.add(eye);
+    });
+    const tTail = new THREE.Mesh(track(new THREE.ConeGeometry(0.025, 0.12, 6)), turtleSkinMat);
+    tTail.rotation.x = -Math.PI / 2;
+    tTail.position.set(0, 0.04, -0.32);
+    tGrp.add(tTail);
+
+    const flippers: THREE.Mesh[] = [];
+    [
+      [-0.2, 0.13],
+      [0.2, 0.13],
+      [-0.18, -0.15],
+      [0.18, -0.15],
+    ].forEach(([fx, fz]) => {
+      const flip = new THREE.Mesh(track(new THREE.BoxGeometry(0.16, 0.026, 0.075)), turtleSkinMat);
+      flip.position.set(fx, 0.032, fz);
+      flip.rotation.y = fx > 0 ? -0.35 : 0.35;
+      tGrp.add(flip);
+      flippers.push(flip);
+    });
+
+    if (!ts.swim) {
+      tGrp.position.set(getNepalRiverCenterX(ts.z) + ts.lane, 0.16, ts.z);
+      tGrp.rotation.y = ts.lane < 0 ? 1.15 : -1.25;
+      const sunRock = new THREE.Mesh(track(new THREE.DodecahedronGeometry(0.45, 0)), boulderMat);
+      sunRock.scale.set(1.25, 0.38, 1.0);
+      sunRock.position.set(getNepalRiverCenterX(ts.z) + ts.lane, 0.06, ts.z);
+      riverGroup.add(sunRock);
+    }
+    riverGroup.add(tGrp);
+    turtleList.push({
+      grp: tGrp,
+      flippers,
+      swimming: ts.swim,
+      baseZ: ts.z,
+      laneOff: ts.lane,
+      phase: idx * 1.9,
+      dir: ts.dir,
+    });
+  });
+
+  // --- 3D-5. Detailed Himalayan Mallard Ducks swimming in pairs with trailing V-wake ripples ---
+  const duckDrakeHeadMat = track(new THREE.MeshStandardMaterial({ color: 0x047857, roughness: 0.25, metalness: 0.35 }));
+  const duckDrakeBodyMat = track(new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.65 }));
+  const duckHenBodyMat = track(new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.72 }));
+  const duckWingMat = track(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.58 }));
+  const duckBillMat = track(new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 }));
+  const duckCollarMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 }));
+  const wakeMat = track(new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.42, depthWrite: false }));
+
+  interface DuckEntry {
+    grp: THREE.Group;
+    baseZ: number;
+    laneOff: number;
+    speed: number;
+    dir: number;
+    phase: number;
+  }
+  const duckList: DuckEntry[] = [];
+  const duckPairs = [
+    { z: -22, lane: -0.9, dir: 1, isDrake: true },
+    { z: -20.8, lane: -0.15, dir: 1, isDrake: false },
+    { z: 29.2, lane: 0.7, dir: -1, isDrake: true },
+    { z: 30.6, lane: 1.45, dir: -1, isDrake: false },
+    { z: 68, lane: -0.6, dir: 1, isDrake: true },
+    { z: 69.3, lane: 0.2, dir: 1, isDrake: false },
+  ];
+  duckPairs.forEach((dp, idx) => {
+    const dGrp = new THREE.Group();
+    const bMat = dp.isDrake ? duckDrakeBodyMat : duckHenBodyMat;
+    const hMat = dp.isDrake ? duckDrakeHeadMat : duckHenBodyMat;
+
+    const body = new THREE.Mesh(track(new THREE.SphereGeometry(0.19, 10, 8)), bMat);
+    body.scale.set(0.85, 0.68, 1.38);
+    body.position.y = 0.08;
+    dGrp.add(body);
+    const tailUp = new THREE.Mesh(track(new THREE.ConeGeometry(0.08, 0.16, 6)), duckWingMat);
+    tailUp.rotation.x = -1.15;
+    tailUp.position.set(0, 0.14, -0.25);
+    dGrp.add(tailUp);
+    [-0.145, 0.145].forEach((wx) => {
+      const wing = new THREE.Mesh(track(new THREE.SphereGeometry(0.11, 8, 6)), duckWingMat);
+      wing.scale.set(0.38, 0.52, 1.35);
+      wing.position.set(wx, 0.11, -0.02);
+      dGrp.add(wing);
+    });
+    const neck = new THREE.Mesh(track(new THREE.CylinderGeometry(0.055, 0.072, 0.19, 8)), hMat);
+    neck.position.set(0, 0.21, 0.16);
+    neck.rotation.x = 0.18;
+    dGrp.add(neck);
+    if (dp.isDrake) {
+      const collar = new THREE.Mesh(track(new THREE.TorusGeometry(0.062, 0.014, 6, 12)), duckCollarMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(0, 0.16, 0.15);
+      dGrp.add(collar);
+    }
+    const head = new THREE.Mesh(track(new THREE.SphereGeometry(0.078, 9, 8)), hMat);
+    head.position.set(0, 0.31, 0.19);
+    dGrp.add(head);
+    const bill = new THREE.Mesh(track(new THREE.BoxGeometry(0.062, 0.024, 0.11)), duckBillMat);
+    bill.position.set(0, 0.295, 0.285);
+    dGrp.add(bill);
+    [-0.056, 0.056].forEach((ex) => {
+      const eye = new THREE.Mesh(track(new THREE.SphereGeometry(0.012, 6, 6)), animalEyeMat);
+      eye.position.set(ex, 0.325, 0.22);
+      dGrp.add(eye);
+    });
+    // Subtle V-shaped water wake ripple behind swimming duck
+    [-0.24, 0.24].forEach((wx) => {
+      const wake = new THREE.Mesh(track(new THREE.BoxGeometry(0.032, 0.008, 0.56)), wakeMat);
+      wake.position.set(wx, 0.008, -0.34);
+      wake.rotation.y = wx > 0 ? 0.42 : -0.42;
+      dGrp.add(wake);
+    });
+
+    riverGroup.add(dGrp);
+    duckList.push({
+      grp: dGrp,
+      baseZ: dp.z,
+      laneOff: dp.lane,
+      speed: 0.42 + (idx % 3) * 0.08,
+      dir: dp.dir,
+      phase: idx * 1.5,
+    });
+  });
+
+  // --- 3D-6. Graceful White Wading Egrets / Herons standing in shallow shore edges ---
+  const egretWhiteMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 }));
+  const egretLegMat = track(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 }));
+  const egretNeckGroups: { neckPivot: THREE.Group; phase: number }[] = [];
+  [
+    { z: 3.4, side: 1 },
+    { z: 35.8, side: -1 },
+  ].forEach((es, idx) => {
+    const eg = new THREE.Group();
+    const ex = getNepalRiverCenterX(es.z) + es.side * (riverHalfW - 0.35);
+    eg.position.set(ex, 0.05, es.z);
+    eg.rotation.y = es.side > 0 ? -Math.PI * 0.65 : Math.PI * 0.58;
+    [-0.075, 0.075].forEach((lx) => {
+      const leg = new THREE.Mesh(track(new THREE.CylinderGeometry(0.015, 0.012, 0.58, 6)), egretLegMat);
+      leg.position.set(lx, 0.29, 0);
+      eg.add(leg);
+    });
+    const torso = new THREE.Mesh(track(new THREE.SphereGeometry(0.18, 10, 8)), egretWhiteMat);
+    torso.scale.set(0.82, 0.75, 1.48);
+    torso.position.set(0, 0.62, 0);
+    torso.rotation.x = -0.22;
+    eg.add(torso);
+    const neckPivot = new THREE.Group();
+    neckPivot.position.set(0, 0.68, 0.19);
+    const neckCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 0.22, -0.04),
+      new THREE.Vector3(0, 0.44, 0.12),
+    ]);
+    neckPivot.add(new THREE.Mesh(track(new THREE.TubeGeometry(neckCurve, 10, 0.042, 7, false)), egretWhiteMat));
+    const head = new THREE.Mesh(track(new THREE.SphereGeometry(0.068, 8, 8)), egretWhiteMat);
+    head.position.set(0, 0.47, 0.14);
+    neckPivot.add(head);
+    const beak = new THREE.Mesh(track(new THREE.ConeGeometry(0.025, 0.22, 6)), duckBillMat);
+    beak.rotation.x = Math.PI / 2 + 0.12;
+    beak.position.set(0, 0.455, 0.28);
+    neckPivot.add(beak);
+    eg.add(neckPivot);
+    riverGroup.add(eg);
+    egretNeckGroups.push({ neckPivot, phase: idx * 2.1 });
+  });
 
   group.add(riverGroup);
 
@@ -2930,9 +3617,9 @@ export function createNepalSurroundings(
     { id: 'west_forest', group: westForestGroup, x: -78, z: 10, radius: 52, hideWhenEnclosed: true },
     { id: 'east_forest', group: eastForestGroup, x: 78, z: 12, radius: 52, hideWhenEnclosed: true },
     { id: 'airport_static', group: airport.staticGroup, x: 178, z: 18, radius: 74, hideWhenEnclosed: true },
-    { id: 'river', group: riverGroup, x: 42.5, z: 6, radius: 152, hideWhenEnclosed: true },
-    { id: 'himal_terrain', group: himalGroup, detailGroup: himalDetailGroup, x: 42, z: 0, radius: 360, hideWhenEnclosed: true },
-    { id: 'himal_backdrop', group: himalBackdropGroup, x: 40, z: -40, radius: 320, hideWhenEnclosed: true },
+    { id: 'river', group: riverGroup, x: 42.5, z: 0, radius: 265, hideWhenEnclosed: true },
+    { id: 'himal_terrain', group: himalGroup, detailGroup: himalDetailGroup, x: 42, z: 0, radius: 410, hideWhenEnclosed: true },
+    { id: 'himal_backdrop', group: himalBackdropGroup, x: 40, z: -40, radius: 340, hideWhenEnclosed: true },
   ];
 
   // Bell oscillation physics state
@@ -2955,11 +3642,13 @@ export function createNepalSurroundings(
     camY = 6
   ) => {
     if (riverGroup.visible) {
-      // 1. Continuous downstream Himalayan Khola water animation
-      waterTexture.offset.y -= delta * 0.42;
+      // 1. Continuous downstream Himalayan Khola water & dual-layer caustic animation
+      waterTexture.offset.y -= delta * 0.44;
+      waterCausticTex.offset.y -= delta * 0.28;
+      waterCausticTex.offset.x += delta * 0.04;
 
-      // 2. Whitewater boulder foam pulse (only when highDetail & low altitude)
-      if (highDetail && camY < 26) {
+      // 2. Whitewater boulder foam pulse, waterfall mist & gently bobbing Dunga boat
+      if (highDetail && camY < 32) {
         for (let i = 0; i < foamRings.length; i++) {
           const fm = foamRings[i];
           const ph = (fm.userData.phase as number) || 0;
@@ -2968,6 +3657,77 @@ export function createNepalSurroundings(
         }
         dungaBoat.position.y = 0.14 + Math.sin(elapsed * 2.1) * 0.035;
         dungaBoat.rotation.z = Math.sin(elapsed * 1.6) * 0.045;
+        wfMist.scale.set(1 + Math.sin(elapsed * 3.2) * 0.08, 1, 1 + Math.cos(elapsed * 2.8) * 0.08);
+
+        // 2b. Animate 20 detailed swimming Himalayan fish (+ 3 leaping trout with splash ripples!)
+        for (let i = 0; i < riverFishList.length; i++) {
+          const f = riverFishList[i];
+          const travel = ((elapsed * f.speed + f.phase * 4.5) % 42) - 21;
+          const fz = f.baseZ + f.dir * travel;
+          const fx = getNepalRiverCenterX(fz) + f.laneOff + Math.sin(elapsed * 1.6 + f.phase) * 0.34;
+          const dxSlope = Math.cos(fz * 0.065) * 1.15 * 0.065;
+          const swimYaw = Math.atan2(dxSlope * f.dir, f.dir);
+
+          let fy = 0.062 + Math.sin(elapsed * 2.6 + f.phase) * 0.008;
+          let pitchX = 0;
+          if (f.leaper) {
+            const leapCycle = (elapsed * 0.42 + f.phase) % 1;
+            if (leapCycle < 0.24) {
+              const lt = leapCycle / 0.24;
+              const arc = Math.sin(lt * Math.PI);
+              fy = 0.062 + arc * 0.62;
+              pitchX = -Math.cos(lt * Math.PI) * 0.65;
+              if (f.splashRing) {
+                f.splashRing.visible = lt > 0.06;
+                f.splashRing.position.set(fx, 0.108, fz);
+                const rSc = 0.8 + lt * 2.4;
+                f.splashRing.scale.set(rSc, rSc, 1);
+              }
+            } else if (f.splashRing) {
+              f.splashRing.visible = false;
+            }
+          }
+          f.root.position.set(fx, fy, fz);
+          f.root.rotation.set(pitchX, swimYaw, 0);
+          f.tailPivot.rotation.y = Math.sin(elapsed * (9.5 + f.speed * 4.0) + f.phase) * 0.44;
+        }
+
+        // 2c. Animate freshwater river turtles (swimming & gentle basking breath)
+        for (let i = 0; i < turtleList.length; i++) {
+          const t = turtleList[i];
+          if (t.swimming) {
+            const travel = ((elapsed * 0.34 + t.phase * 3.0) % 24) - 12;
+            const tz = t.baseZ + t.dir * travel;
+            const tx = getNepalRiverCenterX(tz) + t.laneOff + Math.sin(elapsed * 0.8 + t.phase) * 0.22;
+            t.grp.position.set(tx, 0.072 + Math.sin(elapsed * 1.9 + t.phase) * 0.01, tz);
+            t.grp.rotation.y = t.dir > 0 ? 0 : Math.PI;
+            const stroke = Math.sin(elapsed * 4.2 + t.phase) * 0.34;
+            t.flippers[0].rotation.y = -0.35 + stroke;
+            t.flippers[1].rotation.y = 0.35 - stroke;
+            t.flippers[2].rotation.y = -0.25 - stroke * 0.6;
+            t.flippers[3].rotation.y = 0.25 + stroke * 0.6;
+          }
+        }
+
+        // 2d. Animate cruising Mallard Ducks gently bobbing along calm river stretches
+        for (let i = 0; i < duckList.length; i++) {
+          const d = duckList[i];
+          const travel = ((elapsed * d.speed + d.phase * 3.2) % 34) - 17;
+          const dz = d.baseZ + d.dir * travel;
+          const dx = getNepalRiverCenterX(dz) + d.laneOff + Math.sin(elapsed * 0.7 + d.phase) * 0.25;
+          d.grp.position.set(dx, 0.085 + Math.sin(elapsed * 3.1 + d.phase) * 0.016, dz);
+          d.grp.rotation.set(Math.sin(elapsed * 2.4 + d.phase) * 0.03, d.dir > 0 ? 0 : Math.PI, Math.cos(elapsed * 2.1 + d.phase) * 0.035);
+        }
+
+        // 2e. Subtle Egret neck fishing bob & Frog breathing on floating lily pads
+        for (let i = 0; i < egretNeckGroups.length; i++) {
+          const e = egretNeckGroups[i];
+          e.neckPivot.rotation.x = Math.sin(elapsed * 1.15 + e.phase) * 0.14;
+        }
+        for (let i = 0; i < frogClusters.length; i++) {
+          const fg = frogClusters[i];
+          fg.grp.position.y = fg.baseY + Math.sin(elapsed * 2.4 + fg.phase) * 0.008;
+        }
       }
 
       ghatLight.intensity = isNightOrDusk ? 2.35 + Math.sin(elapsed * 7) * 0.18 : 0;

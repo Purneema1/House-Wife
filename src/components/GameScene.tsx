@@ -1077,7 +1077,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     const ambientFill = new THREE.AmbientLight(0xfff7ed, isTouchDevice ? 0.3 : 0.24);
     scene.add(ambientFill);
 
-    const hemiLight = new THREE.HemisphereLight(0xbbe8ff, 0x4f7736, isTouchDevice ? 0.9 : 0.88);
+    const hemiLight = new THREE.HemisphereLight(0xbbe8ff, 0x525754, isTouchDevice ? 0.9 : 0.88);
     scene.add(hemiLight);
 
     const sunLight = new THREE.DirectionalLight(0xfff1d6, 1.65);

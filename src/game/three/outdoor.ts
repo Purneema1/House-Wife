@@ -237,10 +237,10 @@ function createWarmLightPoolTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
-    grad.addColorStop(0, 'rgba(255, 247, 204, 0.95)');
-    grad.addColorStop(0.32, 'rgba(253, 224, 71, 0.52)');
-    grad.addColorStop(0.7, 'rgba(251, 191, 36, 0.16)');
-    grad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    grad.addColorStop(0, 'rgba(255, 232, 196, 0.78)');
+    grad.addColorStop(0.38, 'rgba(255, 200, 138, 0.36)');
+    grad.addColorStop(0.72, 'rgba(245, 168, 92, 0.10)');
+    grad.addColorStop(1, 'rgba(245, 168, 92, 0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
   }
@@ -1602,8 +1602,6 @@ export function buildGardenAndStreetWorld(
       Math.abs(dx - -56) < 4.0 ||
       Math.abs(dx - -42) < 4.0 ||
       Math.abs(dx - 106) < 4.2 ||
-      Math.abs(dx - 120) < 3.8 ||
-      Math.abs(dx - 152) < 3.8 ||
       Math.abs(dx - 274) < 4.0
     ) {
       continue;
@@ -1676,7 +1674,8 @@ export function buildGardenAndStreetWorld(
     !(lx > -146.0 && lx < -137.0) &&
     !(lx > -61.0 && lx < -52.0) &&
     !(lx > -46.5 && lx < -38.0) &&
-    !(lx > 101.5 && lx < 111.0);
+    !(lx > 101.5 && lx < 111.0) &&
+    !(lx > 127.0 && lx < 136.5);
   const lampSpecs: { x: number; z: number; yaw: number }[] = [
     ...[
       -178.0, -160.0, -144.0, -129.0, -114.0, -98.0, -82.0, -56.0, -45.5,
@@ -1711,7 +1710,7 @@ export function buildGardenAndStreetWorld(
 
     const poolMat = new THREE.MeshBasicMaterial({
       map: lampPoolTex,
-      color: 0xfde68a,
+      color: 0xffcda0,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -1737,9 +1736,9 @@ export function buildGardenAndStreetWorld(
     root.add(lamp);
   });
 
-  // 2 pooled dynamic PointLights moved at runtime to the 2 nearest streetlamps for real-life shadowless street glow
+  // 2 pooled dynamic PointLights moved at runtime to the 2 nearest streetlamps with smooth distance fade
   for (let i = 0; i < 2; i++) {
-    const sl = new THREE.PointLight(0xffcf75, 0, 15, 1.5);
+    const sl = new THREE.PointLight(0xffd2a1, 0, 22, 1.4);
     sl.userData.pooledExterior = true;
     sl.visible = false;
     sl.position.set(i === 0 ? -2.6 : 11.5, 3.05, 11.4);
@@ -4353,7 +4352,7 @@ export function updateOutdoorWorld(
     const poolVis = d < maxLampPoolDist;
     item.poolMesh.visible = poolVis;
     if (poolVis) {
-      item.poolMat.opacity = 0.48;
+      item.poolMat.opacity = 0.24 * Math.max(0.25, 1 - d / maxLampPoolDist);
     }
     if (d < nearestD1) {
       nearestD2 = nearestD1;
@@ -4366,12 +4365,15 @@ export function updateOutdoorWorld(
     }
   }
   const nearestIndices = [nearestIdx1, nearestIdx2];
+  const nearestDists = [nearestD1, nearestD2];
   for (let i = 0; i < rig.streetLampLights.length; i++) {
     const l = rig.streetLampLights[i];
     const idx = nearestIndices[i];
-    if (showLamps && idx >= 0 && rig.streetLampPools[idx]) {
-      l.position.set(rig.streetLampPools[idx].bulbX, 3.05, rig.streetLampPools[idx].bulbZ);
-      l.intensity = 2.95;
+    const dist = nearestDists[i];
+    const fade = THREE.MathUtils.clamp(1 - (dist - 8) / 18, 0, 1);
+    if (showLamps && idx >= 0 && rig.streetLampPools[idx] && fade > 0.02) {
+      l.position.set(rig.streetLampPools[idx].bulbX, 3.35, rig.streetLampPools[idx].bulbZ);
+      l.intensity = 1.15 * fade;
       l.visible = true;
     } else {
       l.intensity = 0;

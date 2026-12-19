@@ -416,7 +416,8 @@ export function getCityHillClearMask(x: number, z: number): number {
 
   for (let i = 0; i < CITY_DISTRICTS.length; i++) {
     const c = CITY_DISTRICTS[i];
-    const m = boxClearMask2D(x, z, c.minX, c.maxX, c.minZ, c.maxZ, 6.5);
+    // 4.0m flat apron outside every city district edge + 9.0m smooth feather prevents coarse terrain triangles from ramping into plazas/planters
+    const m = boxClearMask2D(x, z, c.minX - 4.0, c.maxX + 4.0, c.minZ - 4.0, c.maxZ + 4.0, 9.0);
     if (m <= 0) return 0;
     mask *= m;
   }
@@ -424,9 +425,9 @@ export function getCityHillClearMask(x: number, z: number): number {
   for (let i = 0; i < ROUNDABOUT_CENTERS.length; i++) {
     const rb = ROUNDABOUT_CENTERS[i];
     const d = Math.hypot(x - rb.x, z - rb.z);
-    if (d <= rb.outerR + 2.5) return 0;
-    if (d < rb.outerR + 7.5) {
-      mask *= THREE.MathUtils.smoothstep(d, rb.outerR + 2.5, rb.outerR + 7.5);
+    if (d <= rb.outerR + 4.0) return 0;
+    if (d < rb.outerR + 11.5) {
+      mask *= THREE.MathUtils.smoothstep(d, rb.outerR + 4.0, rb.outerR + 11.5);
     }
   }
 
@@ -439,9 +440,9 @@ export function getCityHillClearMask(x: number, z: number): number {
     }
   }
   const roadDist = Math.sqrt(minRoadDistSq);
-  if (roadDist <= 4.6) return 0;
-  if (roadDist < 9.2) {
-    mask *= THREE.MathUtils.smoothstep(roadDist, 4.6, 9.2);
+  if (roadDist <= 5.6) return 0;
+  if (roadDist < 12.0) {
+    mask *= THREE.MathUtils.smoothstep(roadDist, 5.6, 12.0);
   }
 
   return mask;
@@ -482,6 +483,449 @@ export function getCityBridgeFloorY(x: number, z: number): number | null {
     return Math.sin(t * Math.PI) * 0.44;
   }
   return null;
+}
+
+export interface NepaliBoatOptions {
+  hullColor: number;
+  accentColor: number;
+  woodColor: number;
+  canopy: boolean;
+  canopyStripeColor?: number;
+  canopyCreamColor?: number;
+  label?: string;
+  hasBasket?: boolean;
+  length?: number;
+  beam?: number;
+}
+
+/**
+ * Builds a realistic lofted double-ended Nepali wooden Doonga / tourist rowboat
+ * (hollow curved plank hull, keel, inner frame ribs, slatted floorboards, sheer gunwales,
+ *  carved brass-capped bow/stern stems, cushioned benches, oars + oarlocks, lifebuoy,
+ *  coiled mooring rope, optional curved striped awning canopy & warm bow lantern).
+ */
+export function createDetailedNepaliBoat(
+  track: <T extends { dispose: () => void }>(item: T) => T,
+  opts: NepaliBoatOptions
+): THREE.Group {
+  const grp = new THREE.Group();
+  const L = opts.length ?? 3.25;
+  const B = opts.beam ?? 1.04;
+  const halfL = L * 0.5;
+  const halfB = B * 0.5;
+  const hullDepth = 0.36;
+
+  // 1. Procedural painted lapstrake plank & waterline boot-stripe hull texture
+  const hullCanvas = document.createElement('canvas');
+  hullCanvas.width = 256;
+  hullCanvas.height = 128;
+  const hctx = hullCanvas.getContext('2d');
+  const hexCss = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
+  if (hctx) {
+    const mainHex = hexCss(opts.hullColor);
+    const accHex = hexCss(opts.accentColor);
+    // Upper painted topsides
+    hctx.fillStyle = mainHex;
+    hctx.fillRect(0, 0, 256, 128);
+    // Plank seam shading lines
+    hctx.fillStyle = 'rgba(0,0,0,0.16)';
+    for (let y = 14; y < 128; y += 16) {
+      hctx.fillRect(0, y, 256, 2);
+    }
+    // Crisp cream + accent gold sheer pinstripe along upper hull band (both starboard & port sides symmetrically!)
+    hctx.fillStyle = '#fef3c7';
+    hctx.fillRect(0, 18, 256, 5);
+    hctx.fillRect(0, 105, 256, 5);
+    hctx.fillStyle = accHex;
+    hctx.fillRect(0, 24, 256, 5);
+    hctx.fillRect(0, 99, 256, 5);
+    // Dark anti-fouling lower bilge/keel strip near waterline (center of V cross-section!)
+    hctx.fillStyle = '#1e293b';
+    hctx.fillRect(0, 52, 256, 24);
+    hctx.fillStyle = '#fef3c7';
+    hctx.fillRect(0, 48, 256, 4);
+    hctx.fillRect(0, 76, 256, 4);
+  }
+  const hullTex = track(new THREE.CanvasTexture(hullCanvas));
+  hullTex.colorSpace = THREE.SRGBColorSpace;
+  hullTex.needsUpdate = true;
+
+  // Inner teak/cedar plank texture
+  const teakCanvas = document.createElement('canvas');
+  teakCanvas.width = 256;
+  teakCanvas.height = 128;
+  const tctx = teakCanvas.getContext('2d');
+  if (tctx) {
+    tctx.fillStyle = hexCss(opts.woodColor);
+    tctx.fillRect(0, 0, 256, 128);
+    for (let y = 0; y < 128; y += 16) {
+      tctx.fillStyle = y % 32 === 0 ? 'rgba(255,235,200,0.08)' : 'rgba(0,0,0,0.14)';
+      tctx.fillRect(0, y, 256, 8);
+      tctx.fillStyle = 'rgba(0,0,0,0.28)';
+      tctx.fillRect(0, y + 14, 256, 2);
+    }
+  }
+  const teakTex = track(new THREE.CanvasTexture(teakCanvas));
+  teakTex.colorSpace = THREE.SRGBColorSpace;
+  teakTex.needsUpdate = true;
+
+  const outerHullMat = track(new THREE.MeshStandardMaterial({ map: hullTex, roughness: 0.34, metalness: 0.08 }));
+  const innerHullMat = track(new THREE.MeshStandardMaterial({ map: teakTex, roughness: 0.62, side: THREE.DoubleSide }));
+  const darkWoodMat = track(new THREE.MeshStandardMaterial({ color: 0x3f2314, roughness: 0.68 }));
+  const trimWoodMat = track(new THREE.MeshStandardMaterial({ color: 0x7c4522, roughness: 0.56 }));
+  const brassMat = track(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.24, metalness: 0.88 }));
+  const ropeMat = track(new THREE.MeshStandardMaterial({ color: 0xd6b98b, roughness: 0.94 }));
+  const cushionMat = track(new THREE.MeshStandardMaterial({ color: opts.hullColor, roughness: 0.78 }));
+  const creamMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 }));
+  const buoyRedMat = track(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 }));
+
+  // Cross-section beam & sheer height profile helper along normalized length t ∈ [0..1] (stern->bow)
+  const sampleHull = (t: number) => {
+    const s = Math.sin(t * Math.PI);
+    const beamFactor = Math.pow(s, 0.68); // Smoothly tapered double-ended Doonga silhouette
+    const endRise = Math.pow(Math.abs(t * 2 - 1), 2.3);
+    const sheerY = 0.28 + endRise * 0.26; // Graceful curved upward bow & stern rocker!
+    const keelY = -0.07 + endRise * 0.24; // Curved bottom rising cleanly to stems
+    const hw = Math.max(0.02, halfB * beamFactor);
+    const z = (t - 0.5) * L;
+    return { z, hw, sheerY, keelY };
+  };
+
+  // Build lofted outer & slightly-inset inner curved hull shells
+  const buildBoatShell = (inset: number): THREE.BufferGeometry => {
+    const zSegs = 22;
+    const uSegs = 12;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+
+    for (let i = 0; i <= zSegs; i++) {
+      const t = i / zSegs;
+      const st = sampleHull(t);
+      const effHW = Math.max(0.012, st.hw - inset);
+      const effKeel = st.keelY + inset * 0.65;
+      const effSheer = st.sheerY - inset * 0.12;
+      for (let j = 0; j <= uSegs; j++) {
+        const v = j / uSegs; // 0 = port sheer, 0.5 = keel, 1 = starboard sheer
+        const ang = (v - 0.5) * Math.PI; // -pi/2..+pi/2
+        const x = Math.sin(ang) * effHW;
+        // Flared flat-ish bottom bilge curving smoothly up into rounded chines
+        const yNorm = 1 - Math.pow(Math.cos(ang), 0.72);
+        const y = THREE.MathUtils.lerp(effKeel, effSheer, yNorm);
+        pos.push(x, y, st.z);
+        uv.push(t, v);
+      }
+    }
+    const stride = uSegs + 1;
+    for (let i = 0; i < zSegs; i++) {
+      for (let j = 0; j < uSegs; j++) {
+        const a = i * stride + j;
+        const b = a + stride;
+        const c = a + 1;
+        const d = b + 1;
+        idx.push(a, c, b, c, d, b);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  const outerHull = new THREE.Mesh(track(buildBoatShell(0)), outerHullMat);
+  outerHull.castShadow = true;
+  outerHull.receiveShadow = true;
+  grp.add(outerHull);
+
+  const innerHull = new THREE.Mesh(track(buildBoatShell(0.042)), innerHullMat);
+  innerHull.receiveShadow = true;
+  grp.add(innerHull);
+
+  // 2. Curved Sheer Gunwale Rails (Port & Starboard) + External Keel Skeg + Brass Stem Caps
+  [-1, 1].forEach((side) => {
+    const gunPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 20; i++) {
+      const st = sampleHull(i / 20);
+      gunPts.push(new THREE.Vector3(side * st.hw, st.sheerY + 0.012, st.z));
+    }
+    const gunTube = new THREE.Mesh(
+      track(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(gunPts), 24, 0.032, 8, false)),
+      darkWoodMat
+    );
+    gunTube.castShadow = true;
+    grp.add(gunTube);
+  });
+
+  const keelPts: THREE.Vector3[] = [];
+  for (let i = 0; i <= 16; i++) {
+    const st = sampleHull(i / 16);
+    keelPts.push(new THREE.Vector3(0, st.keelY - 0.015, st.z));
+  }
+  grp.add(
+    new THREE.Mesh(track(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(keelPts), 18, 0.028, 7, false)), darkWoodMat)
+  );
+
+  // Raised curved Nepali bow & stern finial posts with gleaming brass caps
+  [-1, 1].forEach((endDir) => {
+    const st = sampleHull(endDir > 0 ? 1 : 0);
+    const post = new THREE.Mesh(track(new THREE.CylinderGeometry(0.032, 0.044, 0.28, 8)), darkWoodMat);
+    post.position.set(0, st.sheerY + 0.07, st.z + endDir * 0.02);
+    post.rotation.x = endDir * 0.22;
+    grp.add(post);
+    const cap = new THREE.Mesh(track(new THREE.SphereGeometry(0.042, 10, 8)), brassMat);
+    cap.position.set(0, st.sheerY + 0.22, st.z + endDir * 0.055);
+    grp.add(cap);
+  });
+
+  // 3. Exposed Inner Curved Wooden Frame Ribs + Slatted Teak Floorboards
+  for (let r = 1; r <= 7; r++) {
+    const rt = r / 8;
+    const st = sampleHull(rt);
+    const ribPts: THREE.Vector3[] = [];
+    for (let j = 0; j <= 8; j++) {
+      const ang = (j / 8 - 0.5) * Math.PI;
+      const rx = Math.sin(ang) * Math.max(0.02, st.hw - 0.048);
+      const ry = THREE.MathUtils.lerp(st.keelY + 0.038, st.sheerY - 0.02, 1 - Math.pow(Math.cos(ang), 0.72));
+      ribPts.push(new THREE.Vector3(rx, ry, st.z));
+    }
+    grp.add(
+      new THREE.Mesh(track(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ribPts), 10, 0.017, 6, false)), darkWoodMat)
+    );
+  }
+  // Longitudinal slatted duckboard planks inside bilge floor
+  [-0.14, 0, 0.14].forEach((fx) => {
+    const plank = new THREE.Mesh(track(new THREE.BoxGeometry(0.095, 0.02, L * 0.54)), trimWoodMat);
+    plank.position.set(fx, 0.01, 0);
+    plank.receiveShadow = true;
+    grp.add(plank);
+  });
+
+  // 4. Triangular Foredeck, Stern Deck & 3 Cushioned Thwart Benches
+  const deckGeo = track(new THREE.BoxGeometry(B * 0.62, 0.036, 0.34));
+  const foreDeck = new THREE.Mesh(deckGeo, trimWoodMat);
+  foreDeck.position.set(0, 0.33, halfL * 0.66);
+  grp.add(foreDeck);
+  const aftDeck = new THREE.Mesh(deckGeo, trimWoodMat);
+  aftDeck.position.set(0, 0.33, -halfL * 0.66);
+  grp.add(aftDeck);
+
+  [-0.56, 0.0, 0.56].forEach((bz) => {
+    const st = sampleHull(bz / L + 0.5);
+    const benchW = Math.max(0.45, st.hw * 1.78);
+    const bench = new THREE.Mesh(track(new THREE.BoxGeometry(benchW, 0.042, 0.28)), trimWoodMat);
+    bench.position.set(0, 0.225, bz);
+    bench.castShadow = true;
+    bench.receiveShadow = true;
+    grp.add(bench);
+    const cush = new THREE.Mesh(track(new THREE.BoxGeometry(benchW * 0.86, 0.046, 0.24)), cushionMat);
+    cush.position.set(0, 0.262, bz);
+    grp.add(cush);
+  });
+
+  // 5. Bow Brass Nameplate Board (if labeled)
+  if (opts.label) {
+    const nc = document.createElement('canvas');
+    nc.width = 256;
+    nc.height = 64;
+    const nctx = nc.getContext('2d');
+    if (nctx) {
+      nctx.fillStyle = '#0f172a';
+      nctx.fillRect(0, 0, 256, 64);
+      nctx.strokeStyle = '#fbbf24';
+      nctx.lineWidth = 5;
+      nctx.strokeRect(4, 4, 248, 56);
+      nctx.fillStyle = '#fef3c7';
+      nctx.font = 'bold 28px Georgia, serif';
+      nctx.textAlign = 'center';
+      nctx.textBaseline = 'middle';
+      nctx.fillText(opts.label, 128, 33);
+    }
+    const nTex = track(new THREE.CanvasTexture(nc));
+    nTex.colorSpace = THREE.SRGBColorSpace;
+    const nMat = track(new THREE.MeshStandardMaterial({ map: nTex, roughness: 0.35 }));
+    const signGeo = track(new THREE.PlaneGeometry(0.56, 0.14));
+    [-1, 1].forEach((side) => {
+      const sign = new THREE.Mesh(signGeo, nMat);
+      sign.position.set(side * (halfB * 0.72), 0.22, halfL * 0.44);
+      sign.rotation.y = side * (Math.PI / 2 - 0.34);
+      grp.add(sign);
+    });
+  }
+
+  // 6. Brass Oarlocks + Pair of Carved Wooden Oars with Painted Blades
+  [-1, 1].forEach((side) => {
+    const oarlockPost = new THREE.Mesh(track(new THREE.CylinderGeometry(0.014, 0.016, 0.085, 6)), brassMat);
+    oarlockPost.position.set(side * (halfB - 0.02), 0.32, 0.1);
+    grp.add(oarlockPost);
+    const oarlockU = new THREE.Mesh(track(new THREE.TorusGeometry(0.032, 0.008, 6, 10, Math.PI)), brassMat);
+    oarlockU.rotation.z = Math.PI;
+    oarlockU.position.set(side * (halfB - 0.02), 0.37, 0.1);
+    grp.add(oarlockU);
+
+    // Oar resting diagonally along gunwale / inside cockpit
+    const oarGrp = new THREE.Group();
+    oarGrp.position.set(side * (halfB * 0.72), 0.32, -0.08);
+    oarGrp.rotation.set(0.08, side * 0.22, side * 0.12);
+    const shaft = new THREE.Mesh(track(new THREE.CylinderGeometry(0.016, 0.02, 1.52, 8)), trimWoodMat);
+    shaft.rotation.x = Math.PI / 2;
+    oarGrp.add(shaft);
+    const grip = new THREE.Mesh(track(new THREE.CylinderGeometry(0.021, 0.021, 0.16, 8)), darkWoodMat);
+    grip.rotation.x = Math.PI / 2;
+    grip.position.z = 0.72;
+    oarGrp.add(grip);
+    const blade = new THREE.Mesh(track(new THREE.BoxGeometry(0.115, 0.018, 0.38)), cushionMat);
+    blade.position.z = -0.86;
+    oarGrp.add(blade);
+    const bladeTip = new THREE.Mesh(track(new THREE.BoxGeometry(0.118, 0.02, 0.055)), brassMat);
+    bladeTip.position.z = -1.03;
+    oarGrp.add(bladeTip);
+    grp.add(oarGrp);
+  });
+
+  // 7. Classic Red-and-White Life Buoy Ring + Coiled Hemp Mooring Rope on Foredeck
+  const buoyGrp = new THREE.Group();
+  buoyGrp.position.set(halfB * 0.85, 0.26, -halfL * 0.38);
+  buoyGrp.rotation.y = Math.PI / 2 - 0.25;
+  const buoyMain = new THREE.Mesh(track(new THREE.TorusGeometry(0.145, 0.044, 8, 18)), creamMat);
+  buoyGrp.add(buoyMain);
+  for (let q = 0; q < 4; q++) {
+    const band = new THREE.Mesh(track(new THREE.TorusGeometry(0.145, 0.047, 7, 6, 0.42)), buoyRedMat);
+    band.rotation.z = (q * Math.PI) / 2 - 0.21;
+    buoyGrp.add(band);
+  }
+  grp.add(buoyGrp);
+
+  const ropeCoil = new THREE.Mesh(track(new THREE.TorusGeometry(0.095, 0.026, 7, 14)), ropeMat);
+  ropeCoil.rotation.x = Math.PI / 2;
+  ropeCoil.position.set(-0.08, 0.365, halfL * 0.64);
+  grp.add(ropeCoil);
+  const bowRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.045, 0.01, 6, 10)), brassMat);
+  bowRing.position.set(0, 0.41, halfL * 0.88);
+  grp.add(bowRing);
+
+  // Optional Traditional Woven Bamboo Basket (for Khola river fishing Dunga!)
+  if (opts.hasBasket) {
+    const basket = new THREE.Mesh(track(new THREE.CylinderGeometry(0.17, 0.12, 0.22, 10)), ropeMat);
+    basket.position.set(0.14, 0.15, -0.32);
+    grp.add(basket);
+    const bRim = new THREE.Mesh(track(new THREE.TorusGeometry(0.17, 0.018, 6, 12)), darkWoodMat);
+    bRim.rotation.x = Math.PI / 2;
+    bRim.position.set(0.14, 0.26, -0.32);
+    grp.add(bRim);
+  }
+
+  // 8. Optional Curved Arched Striped Tourist Sun-Canopy + Brass Finials + Hanging Bow Lantern!
+  if (opts.canopy) {
+    const cLen = L * 0.5;
+    const cW = B * 0.96;
+    const cTopY = 1.08;
+    const cSideY = 0.82;
+    const stripeHex = hexCss(opts.canopyStripeColor ?? opts.hullColor);
+    const creamHex = hexCss(opts.canopyCreamColor ?? 0xfef3c7);
+
+    const awningCanvas = document.createElement('canvas');
+    awningCanvas.width = 256;
+    awningCanvas.height = 128;
+    const actx = awningCanvas.getContext('2d');
+    if (actx) {
+      for (let i = 0; i < 8; i++) {
+        actx.fillStyle = i % 2 === 0 ? stripeHex : creamHex;
+        actx.fillRect(i * 32, 0, 32, 128);
+      }
+      actx.fillStyle = hexCss(opts.accentColor);
+      actx.fillRect(0, 0, 256, 8);
+      actx.fillRect(0, 120, 256, 8);
+    }
+    const awnTex = track(new THREE.CanvasTexture(awningCanvas));
+    awnTex.colorSpace = THREE.SRGBColorSpace;
+    awnTex.needsUpdate = true;
+    const awnMat = track(new THREE.MeshStandardMaterial({ map: awnTex, roughness: 0.72, side: THREE.DoubleSide }));
+
+    // Sweeping arched canopy roof geometry (real barrel arch, zero boxy slabs!)
+    const archPts: number[] = [];
+    const archUvs: number[] = [];
+    const archIdx: number[] = [];
+    const wSegs = 12;
+    const lSegs = 4;
+    for (let i = 0; i <= lSegs; i++) {
+      const tz = i / lSegs;
+      const z = (tz - 0.5) * cLen;
+      for (let j = 0; j <= wSegs; j++) {
+        const tv = j / wSegs;
+        const x = (tv - 0.5) * cW;
+        const arch = Math.sin(tv * Math.PI);
+        const y = cSideY + arch * (cTopY - cSideY);
+        archPts.push(x, y, z);
+        archUvs.push(tz, tv);
+      }
+    }
+    const rowS = wSegs + 1;
+    for (let i = 0; i < lSegs; i++) {
+      for (let j = 0; j < wSegs; j++) {
+        const a = i * rowS + j;
+        const b = a + rowS;
+        const c = a + 1;
+        const d = b + 1;
+        archIdx.push(a, b, c, c, b, d);
+      }
+    }
+    const awnGeo = new THREE.BufferGeometry();
+    awnGeo.setAttribute('position', new THREE.Float32BufferAttribute(archPts, 3));
+    awnGeo.setAttribute('uv', new THREE.Float32BufferAttribute(archUvs, 2));
+    awnGeo.setIndex(archIdx);
+    awnGeo.computeVertexNormals();
+    const awnMesh = new THREE.Mesh(track(awnGeo), awnMat);
+    awnMesh.castShadow = true;
+    grp.add(awnMesh);
+
+    // 4 curved wooden canopy hoops & 4 vertical brass-collared stanchion posts
+    [-cLen * 0.48, -cLen * 0.16, cLen * 0.16, cLen * 0.48].forEach((rz, ri) => {
+      const hPts: THREE.Vector3[] = [];
+      for (let j = 0; j <= 10; j++) {
+        const tv = j / 10;
+        const x = (tv - 0.5) * cW;
+        const y = cSideY - 0.01 + Math.sin(tv * Math.PI) * (cTopY - cSideY);
+        hPts.push(new THREE.Vector3(x, y, rz));
+      }
+      grp.add(
+        new THREE.Mesh(track(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hPts), 12, 0.016, 6, false)), darkWoodMat)
+      );
+      if (ri === 0 || ri === 3) {
+        [-1, 1].forEach((side) => {
+          const post = new THREE.Mesh(track(new THREE.CylinderGeometry(0.02, 0.024, cSideY - 0.28, 7)), darkWoodMat);
+          post.position.set(side * (cW * 0.48), (cSideY + 0.28) * 0.5, rz);
+          grp.add(post);
+          const collar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.028, 0.028, 0.05, 8)), brassMat);
+          collar.position.set(side * (cW * 0.48), cSideY - 0.02, rz);
+          grp.add(collar);
+        });
+      }
+    });
+    // Small hanging brass bow lantern glowing gently
+    const lant = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.045, 0.036, 0.095, 8)),
+      track(new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.55, roughness: 0.2 }))
+    );
+    lant.position.set(0, cTopY - 0.09, cLen * 0.48);
+    grp.add(lant);
+  }
+
+  // 9. Soft Waterline Contact Ripple Ring around the hull
+  const rippleGeo = track(new THREE.RingGeometry(halfB * 0.88, halfB * 1.16, 26));
+  rippleGeo.rotateX(-Math.PI / 2);
+  rippleGeo.scale(1.0, 1.0, L / B);
+  const rippleMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.34, depthWrite: false })
+  );
+  const ripple = new THREE.Mesh(rippleGeo, rippleMat);
+  ripple.position.y = -0.02;
+  grp.add(ripple);
+
+  // Subtle unused safeguard
+  void hullDepth;
+  return grp;
 }
 
 function createNeonSignTexture(
@@ -937,6 +1381,8 @@ export function createCityWorld(
   const juncGeo = track(new THREE.CircleGeometry(3.65, 22));
   const juncCurbGeo = track(new THREE.CircleGeometry(4.35, 22));
   JUNCTION_CENTERS.forEach(([jx, jz], jIdx) => {
+    // Keep straight south road edge & brick sidewalk crisp along the airport frontage (north-only loop merges)
+    if (jz === 13.8 && (jx === 120 || jx === 152)) return;
     const jCurb = new THREE.Mesh(juncCurbGeo, roadShoulderMat);
     jCurb.rotation.x = -Math.PI / 2;
     jCurb.position.set(jx, 0.019 + jIdx * 0.0001, jz);
@@ -1206,39 +1652,27 @@ export function createCityWorld(
     });
   });
 
-  // Two moored colorful tourist rowboats gently bobbing in Phewa Lake
+  // Three moored realistic lofted Nepali tourist Doonga boats gently bobbing in Phewa Lake
   const lakeBoats: { group: THREE.Group; baseY: number; phase: number }[] = [];
   [
-    { bx: 8.5, bz: -4.2, col: 0xef4444, ph: 0.3 },
-    { bx: 5.5, bz: 2.8, col: 0xfacc15, ph: 2.1 },
-    { bx: -5.5, bz: -3.0, col: 0x10b981, ph: 3.8 },
+    { bx: 8.5, bz: -4.2, col: 0xdc2626, stripe: 0xfef3c7, name: 'PHEWA · 01', ph: 0.3 },
+    { bx: 5.5, bz: 2.8, col: 0xd97706, stripe: 0xfef9c3, name: 'MACHHA · 02', ph: 2.1 },
+    { bx: -5.5, bz: -3.0, col: 0x0f766e, stripe: 0xe0f2fe, name: 'TAAL · 03', ph: 3.8 },
   ].forEach((bt) => {
-    const bGrp = new THREE.Group();
+    const bGrp = createDetailedNepaliBoat(track, {
+      hullColor: bt.col,
+      accentColor: 0xfbbf24,
+      woodColor: 0x6b3b1e,
+      canopy: true,
+      canopyStripeColor: bt.col,
+      canopyCreamColor: bt.stripe,
+      label: bt.name,
+      hasBasket: false,
+      length: 3.35,
+      beam: 1.08,
+    });
     bGrp.position.set(bt.bx, 0.13, bt.bz);
     bGrp.rotation.y = bt.ph * 0.4;
-    const hull = new THREE.Mesh(
-      track(new THREE.BoxGeometry(0.95, 0.26, 2.7)),
-      track(new THREE.MeshStandardMaterial({ color: bt.col, roughness: 0.52 }))
-    );
-    bGrp.add(hull);
-    const prow = new THREE.Mesh(track(new THREE.ConeGeometry(0.48, 0.85, 4)), woodMat);
-    prow.rotation.x = Math.PI / 2;
-    prow.rotation.y = Math.PI / 4;
-    prow.position.z = 1.65;
-    bGrp.add(prow);
-    const canopy = new THREE.Mesh(
-      track(new THREE.BoxGeometry(0.9, 0.06, 1.35)),
-      track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 }))
-    );
-    canopy.position.set(0, 0.95, -0.1);
-    bGrp.add(canopy);
-    [-0.4, 0.4].forEach((cx) => {
-      [-0.55, 0.45].forEach((cz) => {
-        const pole = new THREE.Mesh(track(new THREE.CylinderGeometry(0.025, 0.025, 0.88, 6)), woodMat);
-        pole.position.set(cx, 0.52, cz);
-        bGrp.add(pole);
-      });
-    });
     lakeGroup.add(bGrp);
     lakeBoats.push({ group: bGrp, baseY: 0.13, phase: bt.ph });
   });
@@ -2276,9 +2710,9 @@ export function createCityWorld(
     const pCtx = poolCanvas.getContext('2d');
     if (pCtx) {
       const grad = pCtx.createRadialGradient(32, 32, 2, 32, 32, 32);
-      grad.addColorStop(0, 'rgba(255, 244, 196, 0.92)');
-      grad.addColorStop(0.45, 'rgba(253, 224, 71, 0.42)');
-      grad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      grad.addColorStop(0, 'rgba(255, 232, 196, 0.78)');
+      grad.addColorStop(0.45, 'rgba(255, 200, 138, 0.34)');
+      grad.addColorStop(1, 'rgba(245, 168, 92, 0)');
       pCtx.fillStyle = grad;
       pCtx.fillRect(0, 0, 64, 64);
     }
@@ -2287,9 +2721,9 @@ export function createCityWorld(
     const poolMat = track(
       new THREE.MeshBasicMaterial({
         map: poolTex,
-        color: 0xfde68a,
+        color: 0xffcda0,
         transparent: true,
-        opacity: 0.48,
+        opacity: 0.24,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         polygonOffset: true,

@@ -2199,7 +2199,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                       {Math.round(joystickScale * 100)}%
                     </span>
                   </div>
-                  <div className="grid grid-cols-5 gap-1.5">
+                  <div className="flex flex-wrap sm:grid sm:grid-cols-5 gap-1.5">
                     {(
                       [
                         { val: 0.78, label: 'Small' },
@@ -2220,7 +2220,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                               joystickCustomized: true,
                             });
                           }}
-                          className={`py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                          className={`flex-1 min-w-[68px] sm:min-w-0 px-2 py-2 sm:py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition ${
                             activeScale
                               ? 'bg-orange-500 text-white'
                               : 'bg-white border border-slate-200 text-slate-700'
@@ -2293,9 +2293,9 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-slate-200">
                   <span className="text-xs font-bold text-slate-800">Knob Color</span>
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {(
                       [
                         { id: 'amber', label: 'Amber', dot: 'bg-amber-400' },
@@ -2310,13 +2310,13 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                           sound.playTap();
                           onUpdateSettings({ joystickColor: c.id, joystickCustomized: true });
                         }}
-                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap ${
+                        className={`flex-1 sm:flex-none justify-center px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap ${
                           joystickColor === c.id
                             ? 'bg-slate-900 text-white'
                             : 'bg-white border border-slate-200 text-slate-700'
                         }`}
                       >
-                        <span className={`w-2.5 h-2.5 rounded-full ${c.dot}`} />
+                        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${c.dot}`} />
                         <span>{c.label}</span>
                       </button>
                     ))}
@@ -2337,7 +2337,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                       {Math.round(actionButtonsScale * 100)}%
                     </span>
                   </div>
-                  <div className="grid grid-cols-5 gap-1.5">
+                  <div className="flex flex-wrap sm:grid sm:grid-cols-5 gap-1.5">
                     {(
                       [
                         { val: 0.8, label: 'Small' },
@@ -2353,7 +2353,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                           sound.playTap();
                           onUpdateSettings({ actionButtonsScale: preset.val });
                         }}
-                        className={`py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                        className={`flex-1 min-w-[68px] sm:min-w-0 px-2 py-2 sm:py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition ${
                           Math.abs(actionButtonsScale - preset.val) < 0.05
                             ? 'bg-orange-500 text-white'
                             : 'bg-white border border-slate-200 text-slate-700'
@@ -2483,7 +2483,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                             sound.playTap();
                             onUpdateSettings({ shortcutsScale: p.val });
                           }}
-                          className={`py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                          className={`px-2 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap min-w-0 ${
                             Math.abs(shortcutsScale - p.val) < 0.06
                               ? 'bg-orange-500 text-white'
                               : 'bg-white border border-slate-200 text-slate-700'

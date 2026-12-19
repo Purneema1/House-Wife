@@ -313,10 +313,24 @@ export function createMaterialLibrary(
     new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.3, metalness: 0.06 })
   );
   const grassGround = trackMat(
-    new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.9, metalness: 0.0 })
+    new THREE.MeshStandardMaterial({
+      map: grassTex,
+      roughness: 0.9,
+      metalness: 0.0,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 2,
+    })
   );
   const roadAsphalt = trackMat(
-    new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.84, metalness: 0.04 })
+    new THREE.MeshStandardMaterial({
+      map: roadTex,
+      roughness: 0.84,
+      metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
   );
   const wallCream = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xeed0a2, roughness: 0.78, metalness: 0.02 })
