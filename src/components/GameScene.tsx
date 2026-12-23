@@ -7,10 +7,10 @@ import {
   animateUmesh,
   applyPurnimaAccessories,
   applyPurnimaOutfit,
-  createPurnimaRig,
-  createUmeshRig,
+  createCharacterRigForPreset,
   setUmeshOutfit,
 } from '../game/three/characters';
+import { resolveCharacterPair } from '../game/characterPresets';
 import {
   HOUSE_ROOMS,
   HouseWorldRefs,
@@ -29,7 +29,13 @@ import {
   updateNeighborNightLights,
   worldToNeighborLocal,
 } from '../game/three/neighbors';
-import { isInPhewaLake } from '../game/three/cityWorld';
+import {
+  PHEWA_LAKE,
+  PhewaBoatRig,
+  TAL_BARAHI_ISLAND,
+  clampToPhewaLakeWater,
+  isInPhewaLake,
+} from '../game/three/cityWorld';
 import {
   getNepalRiverCenterX,
   getNepalSurfaceFloorY,
@@ -50,6 +56,7 @@ import {
   animatePetFeedingStation,
 } from '../game/three/pets';
 import { createSkyAtmosphere } from '../game/three/sky';
+import { createSnowWeatherSystem } from '../game/three/snowSystem';
 import {
   GameState,
   InteractiveStation,
@@ -145,7 +152,7 @@ export interface RoomDoorsState {
 }
 
 export interface DrivingHudInfo {
-  drivingKind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter' | null;
+  drivingKind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter' | 'boat' | null;
   drivingLabel?: string;
   speedKmh: number;
   altitudeM?: number;
@@ -153,7 +160,7 @@ export interface DrivingHudInfo {
   wantedSecondsLeft?: number;
   nearbyVehicle: {
     id: number;
-    kind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter';
+    kind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter' | 'boat';
     label: string;
   } | null;
 }
@@ -998,19 +1005,19 @@ export const GameScene: React.FC<GameSceneProps> = ({
     const maxTargetDpr = isSoftwareGl
       ? 1
       : isTouchDevice
-        ? 1.75
-        : 2.0;
+        ? 2.0
+        : 2.25;
     const getCrispDpr = (quality: 'high' | 'standard', adaptiveLow = false) => {
       if (isSoftwareGl) return 1;
       const devDpr = window.devicePixelRatio || 1.25;
       if (isTouchDevice) {
         return quality === 'high'
-          ? Math.min(devDpr, adaptiveLow ? 1.35 : maxTargetDpr)
-          : Math.min(devDpr, 1.3);
+          ? Math.min(devDpr, adaptiveLow ? 1.55 : maxTargetDpr)
+          : Math.min(devDpr, 1.4);
       }
       return quality === 'high'
-        ? Math.min(devDpr, adaptiveLow ? 1.5 : maxTargetDpr)
-        : Math.min(devDpr, 1.35);
+        ? Math.min(devDpr, adaptiveLow ? 1.7 : maxTargetDpr)
+        : Math.min(devDpr, 1.45);
     };
 
     let renderer: THREE.WebGLRenderer;
@@ -1032,7 +1039,9 @@ export const GameScene: React.FC<GameSceneProps> = ({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = isTouchDevice ? 1.09 : 1.07;
     renderer.setPixelRatio(getCrispDpr(stateRef.current.settings.displayQuality));
-    renderer.setSize(container.clientWidth, container.clientHeight);
+    const initWidth = Math.max(1, container.clientWidth || window.innerWidth || 360);
+    const initHeight = Math.max(1, container.clientHeight || window.innerHeight || 640);
+    renderer.setSize(initWidth, initHeight);
     renderer.shadowMap.enabled =
       !isSoftwareGl && stateRef.current.settings.displayQuality === 'high';
     renderer.shadowMap.autoUpdate = false;
@@ -1046,22 +1055,19 @@ export const GameScene: React.FC<GameSceneProps> = ({
     scene.background = new THREE.Color(0x6bb8f0);
     scene.fog = new THREE.Fog(
       0xcce4f5,
-      isTouchDevice ? 74 : 105,
-      isTouchDevice ? 195 : 265
+      isTouchDevice ? 128 : 165,
+      isTouchDevice ? 300 : 390
     );
 
     let pmremEnvTexture: THREE.Texture | null = null;
-    if (!isSoftwareGl) {
-      const pmremGenerator = new THREE.PMREMGenerator(renderer);
-      pmremEnvTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-      if (stateRef.current.settings.displayQuality === 'high') {
-        scene.environment = pmremEnvTexture;
-      }
-      scene.environmentIntensity = isTouchDevice ? 0.44 : 0.46;
-      pmremGenerator.dispose();
-    }
+    let skyAtmosphere: ReturnType<typeof createSkyAtmosphere>;
+    let mats: ReturnType<typeof createMaterialLibrary>;
+    let worldRefs: HouseWorldRefs;
+    let purnima: ReturnType<typeof createCharacterRigForPreset>;
+    let umesh: ReturnType<typeof createCharacterRigForPreset>;
+    let remotePlayersMgr: ReturnType<typeof createRemotePlayerManager>;
 
-    const initAspect = container.clientWidth / Math.max(1, container.clientHeight);
+    const initAspect = initWidth / initHeight;
     const computeFovForAspect = (asp: number, wide = false) => {
       const base = asp < 1.0 ? THREE.MathUtils.clamp(54 + (1.0 - asp) * 28, 54, 69) : 54;
       return wide ? Math.min(78, base + 10) : base;
@@ -1084,10 +1090,10 @@ export const GameScene: React.FC<GameSceneProps> = ({
     sunLight.position.set(18, 26, 16);
     sunLight.castShadow = !isSoftwareGl && stateRef.current.settings.displayQuality === 'high';
     const shadowRes = isSoftwareGl ? 512 : isTouchDevice ? 1024 : 2048;
-    const shadowSpan = isTouchDevice ? 18 : 26;
+    const shadowSpan = isTouchDevice ? 22 : 30;
     sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = isTouchDevice ? 72 : 96;
+    sunLight.shadow.camera.far = isTouchDevice ? 84 : 112;
     sunLight.shadow.camera.left = -shadowSpan;
     sunLight.shadow.camera.right = shadowSpan;
     sunLight.shadow.camera.top = shadowSpan;
@@ -1101,41 +1107,72 @@ export const GameScene: React.FC<GameSceneProps> = ({
     rimLight.position.set(-16, 12, -18);
     scene.add(rimLight);
 
-    loadProgressCallbackRef.current?.(32, 'Preparing sky & lighting...');
-    const skyAtmosphere = createSkyAtmosphere(isSoftwareGl);
-    scene.add(skyAtmosphere.group);
+    try {
+      if (!isSoftwareGl) {
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        pmremEnvTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+        if (stateRef.current.settings.displayQuality === 'high') {
+          scene.environment = pmremEnvTexture;
+        }
+        scene.environmentIntensity = isTouchDevice ? 0.44 : 0.46;
+        pmremGenerator.dispose();
+      }
 
-    loadProgressCallbackRef.current?.(50, 'Building dream house & city...');
-    const mats = createMaterialLibrary(
-      renderer.capabilities.getMaxAnisotropy(),
-      isSoftwareGl,
-      isTouchDevice
-    );
-    let worldRefs: HouseWorldRefs = buildHouseWorld(
-      stateRef.current.level,
-      stateRef.current.ownedItems,
-      stateRef.current.dirtSpotsRemaining,
-      mats,
-      isSoftwareGl
-    );
-    scene.add(worldRefs.root);
+      loadProgressCallbackRef.current?.(32, 'Preparing sky & lighting...');
+      skyAtmosphere = createSkyAtmosphere(isSoftwareGl);
+      scene.add(skyAtmosphere.group);
 
-    loadProgressCallbackRef.current?.(74, 'Getting Purnima & Umesh ready...');
-    const purnima = createPurnimaRig();
-    purnima.root.position.set(0, 0.14, 1.4);
-    applyPurnimaOutfit(purnima, stateRef.current.equippedOutfit);
-    applyPurnimaAccessories(
-      purnima,
-      stateRef.current.equippedShoes,
-      stateRef.current.equippedSunglasses
-    );
-    scene.add(purnima.root);
+      loadProgressCallbackRef.current?.(50, 'Building dream house & city...');
+      mats = createMaterialLibrary(
+        renderer.capabilities.getMaxAnisotropy(),
+        isSoftwareGl,
+        isTouchDevice
+      );
+      worldRefs = buildHouseWorld(
+        stateRef.current.level,
+        stateRef.current.ownedItems,
+        stateRef.current.dirtSpotsRemaining,
+        mats,
+        isSoftwareGl
+      );
+      scene.add(worldRefs.root);
 
-    const umesh = createUmeshRig();
-    umesh.root.position.set(2.2, 0.14, 1.35);
-    scene.add(umesh.root);
+      const initPair = resolveCharacterPair(
+        stateRef.current.playerCharacterId,
+        stateRef.current.partnerCharacterId
+      );
+      loadProgressCallbackRef.current?.(74, `Getting ${initPair.player.name} & ${initPair.partner.name} ready...`);
+      purnima = createCharacterRigForPreset(initPair.player, false);
+      purnima.root.position.set(0, 0.14, 1.4);
+      applyPurnimaOutfit(purnima, stateRef.current.equippedOutfit);
+      applyPurnimaAccessories(
+        purnima,
+        stateRef.current.equippedShoes,
+        stateRef.current.equippedSunglasses
+      );
+      scene.add(purnima.root);
 
-    const remotePlayersMgr = createRemotePlayerManager(scene);
+      umesh = createCharacterRigForPreset(initPair.partner, true);
+      umesh.root.position.set(2.2, 0.14, 1.35);
+      scene.add(umesh.root);
+
+      remotePlayersMgr = createRemotePlayerManager(scene);
+    } catch (initErr) {
+      console.error('3D world initialization failed:', initErr);
+      pmremEnvTexture?.dispose();
+      try {
+        renderer.dispose();
+      } catch {
+        // ignore
+      }
+      if (targetCanvas.parentNode === container) {
+        container.removeChild(targetCanvas);
+      }
+      const errDetail = initErr instanceof Error ? initErr.message : 'Unexpected 3D error';
+      setWebglError(`3D world could not load (${errDetail}). Tap Retry or Reload Game.`);
+      sceneReadyCallbackRef.current?.();
+      return;
+    }
 
     const shadowDiscMat = new THREE.MeshBasicMaterial({
       color: 0x0f172a,
@@ -1248,6 +1285,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     scene.add(rainSplashMesh);
 
     let wetFactor = 0;
+    let snowFactor = 0;
     let lightningFlash = 0;
     let lightningEchoTimer = 0;
     let lightningEchoMag = 0;
@@ -1255,6 +1293,26 @@ export const GameScene: React.FC<GameSceneProps> = ({
       lightningFlash = Math.max(lightningFlash, Math.min(1, intensity * 0.95));
       lightningEchoTimer = 0.095;
       lightningEchoMag = Math.min(0.85, intensity * 0.72);
+    });
+
+    const snowSystem = createSnowWeatherSystem({
+      scene,
+      mats,
+      isSoftwareGl,
+      isTouchDevice,
+      getSkipObjects: () => [
+        purnima.root,
+        umesh.root,
+        worldRefs.cat.group,
+        worldRefs.dog.group,
+        ...(worldRefs.diamondCat ? [worldRefs.diamondCat.group] : []),
+        ...(worldRefs.diamondDog ? [worldRefs.diamondDog.group] : []),
+        ...worldRefs.outdoor.vehicles.map((v) => v.group),
+        ...worldRefs.outdoor.pedestrians.map((p) => p.root),
+        ...worldRefs.nepalWorld.cityWorld.phewaBoats.map((b) => b.group),
+        worldRefs.nepalWorld.airport.plane.group,
+        worldRefs.nepalWorld.airport.helicopter.group,
+      ],
     });
 
     loadProgressCallbackRef.current?.(88, 'Finishing 3D shaders...');
@@ -1450,6 +1508,12 @@ export const GameScene: React.FC<GameSceneProps> = ({
     let brushAnimPhase = 0;
     let lastNearId: string | null = null;
     let lastOutfit = stateRef.current.equippedOutfit;
+    const initPairIds = resolveCharacterPair(
+      stateRef.current.playerCharacterId,
+      stateRef.current.partnerCharacterId
+    );
+    let lastPlayerCharId = initPairIds.player.id;
+    let lastPartnerCharId = initPairIds.partner.id;
     let lastShoes = stateRef.current.equippedShoes;
     let lastSunglasses = stateRef.current.equippedSunglasses;
     let lastQuality = stateRef.current.settings.displayQuality;
@@ -1464,7 +1528,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     let camInitDone = false;
     let prevCamRoom: RoomId = currentRoom;
     let prevCamNeighborRig: object | null = null;
-    let prevCamVehMode: 'foot' | 'car' | 'bike' | 'plane' | 'heli' = 'foot';
+    let prevCamVehMode: 'foot' | 'car' | 'bike' | 'plane' | 'heli' | 'boat' = 'foot';
     let camEaseElapsed = 99;
     let camEaseDuration = 0.85;
     let camEaseLiftAmp = 0;
@@ -1480,7 +1544,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     let cachedGuideTarget: InteractiveStation | null = null;
     let cachedNearbyVeh: {
       id: number;
-      kind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter';
+      kind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter' | 'boat';
       label: string;
       x: number;
       z: number;
@@ -1505,6 +1569,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
     let drivenVehicle: StreetVehicleRig | null = null;
     let drivenPlane: PlaneRig | null = null;
     let drivenHeli: HelicopterRig | null = null;
+    let drivenBoat: PhewaBoatRig | null = null;
     let playerStumbleTimer = 0;
     let playerKnockVX = 0;
     let playerKnockVZ = 0;
@@ -1997,9 +2062,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
         drivenVehicle = null;
         drivenPlane = null;
         drivenHeli = null;
+        drivenBoat = null;
         const reusedExt: ReusedExteriorContext = worldRefs.detachExterior();
         worldRefs.dispose(true);
         scene.remove(worldRefs.root);
+        snowSystem.resetSnapshots();
         worldRefs = buildHouseWorld(
           gs.level,
           gs.ownedItems,
@@ -2013,6 +2080,37 @@ export const GameScene: React.FC<GameSceneProps> = ({
         syncItemsFlagRef.current = false;
         wasFarFromHome = false;
         worldRefs.syncOwnedItems(gs.ownedItems);
+      }
+
+      const livePair = resolveCharacterPair(gs.playerCharacterId, gs.partnerCharacterId);
+      if (livePair.player.id !== lastPlayerCharId || livePair.partner.id !== lastPartnerCharId) {
+        if (livePair.player.id !== lastPlayerCharId) {
+          const prevPos = purnima.root.position.clone();
+          const prevRotY = purnima.root.rotation.y;
+          const prevVis = purnima.root.visible;
+          scene.remove(purnima.root);
+          purnima = createCharacterRigForPreset(livePair.player, false);
+          purnima.root.position.copy(prevPos);
+          purnima.root.rotation.y = prevRotY;
+          purnima.root.visible = prevVis;
+          applyPurnimaOutfit(purnima, gs.equippedOutfit);
+          applyPurnimaAccessories(purnima, gs.equippedShoes, gs.equippedSunglasses);
+          scene.add(purnima.root);
+          lastPlayerCharId = livePair.player.id;
+        }
+        if (livePair.partner.id !== lastPartnerCharId) {
+          const prevPos = umesh.root.position.clone();
+          const prevRotY = umesh.root.rotation.y;
+          const prevVis = umesh.root.visible;
+          scene.remove(umesh.root);
+          umesh = createCharacterRigForPreset(livePair.partner, true);
+          umesh.root.position.copy(prevPos);
+          umesh.root.rotation.y = prevRotY;
+          umesh.root.visible = prevVis;
+          scene.add(umesh.root);
+          lastPartnerCharId = livePair.partner.id;
+        }
+        snowSystem.resetSnapshots();
       }
 
       if (lastOutfit !== gs.equippedOutfit) {
@@ -2105,6 +2203,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
         worldRefs.aquarium.group.visible = false;
         worldRefs.cat.group.visible = false;
         worldRefs.dog.group.visible = false;
+        if (worldRefs.diamondCat) worldRefs.diamondCat.group.visible = false;
+        if (worldRefs.diamondDog) worldRefs.diamondDog.group.visible = false;
         worldRefs.catFeeding.group.visible = false;
         worldRefs.dogFeeding.group.visible = false;
         worldRefs.petTower.group.visible = false;
@@ -2258,6 +2358,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
           !drivenVehicle &&
           !drivenPlane &&
           !drivenHeli &&
+          !drivenBoat &&
           !isLiveChore &&
           currentRoom === 'outdoor'
         ) {
@@ -2285,7 +2386,32 @@ export const GameScene: React.FC<GameSceneProps> = ({
           const planeDist = Math.hypot(jet.x - pPos.x, jet.z - pPos.z);
           const nearJet = planeDist < 7.6 && jet.y < 2.2;
 
-          if (nearHeli && (!nearJet || heliDist <= planeDist) && (!bestVeh || heliDist < bestDist + 1.2)) {
+          let bestBoat: PhewaBoatRig | null = null;
+          let bestBoatDist = 5.4;
+          const lakeBoats = worldRefs.nepalWorld.cityWorld.phewaBoats;
+          for (let bi = 0; bi < lakeBoats.length; bi++) {
+            const bt = lakeBoats[bi];
+            if (bt.riddenByPlayer) continue;
+            const bd = Math.hypot(bt.x - pPos.x, bt.z - pPos.z);
+            if (bd < bestBoatDist) {
+              bestBoatDist = bd;
+              bestBoat = bt;
+            }
+          }
+
+          if (bestBoat && !bestVeh && !nearHeli && !nearJet) {
+            drivenBoat = bestBoat;
+            bestBoat.riddenByPlayer = true;
+            bestBoat.parkedByPlayer = true;
+            bestBoat.speed = 0;
+            autoWalkTargetRef.current = null;
+            playerStumbleTimer = 0;
+            wasThrottleRevActive = false;
+            sound.playSplash();
+            worldToastCallbackRef.current?.(
+              `Boarded ${bestBoat.label}! Joystick / WASD le Phewa Taal ma boat chalaunu hos!`
+            );
+          } else if (nearHeli && (!nearJet || heliDist <= planeDist) && (!bestVeh || heliDist < bestDist + 1.2)) {
             drivenHeli = heli;
             heli.speed = 0;
             heli.vy = 0;
@@ -2369,8 +2495,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
             dh.bodyGroup.rotation.set(0, 0, 0);
             const cosH = Math.cos(dh.yaw);
             const sinH = Math.sin(dh.yaw);
-            pPos.x = THREE.MathUtils.clamp(dh.x - cosH * 1.65 + sinH * 0.2, -220, 308);
-            pPos.z = THREE.MathUtils.clamp(dh.z + sinH * 1.65 + cosH * 0.2, -125, 120);
+            pPos.x = THREE.MathUtils.clamp(dh.x - cosH * 1.65 + sinH * 0.2, -345, 385);
+            pPos.z = THREE.MathUtils.clamp(dh.z + sinH * 1.65 + cosH * 0.2, -195, 185);
             pPos.y = getSurfaceFloorY(pPos.x, pPos.z, worldRefs.bounds, worldRefs.neighborHouses);
             pPos.yaw = dh.yaw;
           }
@@ -2420,8 +2546,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
             dp.bodyGroup.rotation.set(0, 0, 0);
             const cosP = Math.cos(dp.yaw);
             const sinP = Math.sin(dp.yaw);
-            pPos.x = THREE.MathUtils.clamp(dp.x - cosP * 1.85 + sinP * 2.4, -220, 308);
-            pPos.z = THREE.MathUtils.clamp(dp.z + sinP * 1.85 + cosP * 2.4, -125, 120);
+            pPos.x = THREE.MathUtils.clamp(dp.x - cosP * 1.85 + sinP * 2.4, -345, 385);
+            pPos.z = THREE.MathUtils.clamp(dp.z + sinP * 1.85 + cosP * 2.4, -195, 185);
             pPos.y = getSurfaceFloorY(pPos.x, pPos.z, worldRefs.bounds, worldRefs.neighborHouses);
             pPos.yaw = dp.yaw;
           }
@@ -2443,13 +2569,57 @@ export const GameScene: React.FC<GameSceneProps> = ({
           const cosV = Math.cos(dv.yaw);
           const sinV = Math.sin(dv.yaw);
           const exitSide = dv.kind === 'car' ? 1.42 : 1.05;
-          pPos.x = THREE.MathUtils.clamp(dv.x - cosV * exitSide, -220, 308);
-          pPos.z = THREE.MathUtils.clamp(dv.z + sinV * exitSide, -125, 120);
+          pPos.x = THREE.MathUtils.clamp(dv.x - cosV * exitSide, -345, 385);
+          pPos.z = THREE.MathUtils.clamp(dv.z + sinV * exitSide, -195, 185);
           pPos.y = getSurfaceFloorY(pPos.x, pPos.z, worldRefs.bounds, worldRefs.neighborHouses);
           pPos.yaw = dv.yaw;
           purnima.root.scale.setScalar(0.75);
           drivenVehicle = null;
           isDrivingNow = false;
+          sound.playTap();
+        } else if (vCmd.type === 'exit' && drivenBoat) {
+          const bt = drivenBoat;
+          bt.riddenByPlayer = false;
+          bt.speed = 0;
+          bt.wakeMesh.visible = false;
+          const safeBt = clampToPhewaLakeWater(bt.x, bt.z, 3.6);
+          bt.x = safeBt.x;
+          bt.z = safeBt.z;
+          // Drop player safely onto nearby pier or Tal Barahi island if close, else swimming beside the boat
+          const nePierX = PHEWA_LAKE.cx + 34.0;
+          const nePierZ = PHEWA_LAKE.cz - 38.0;
+          const wPierX = PHEWA_LAKE.cx - 66.0;
+          const wPierZ = PHEWA_LAKE.cz - 4.0;
+          if (Math.hypot(bt.x - nePierX, bt.z - nePierZ) < 8.5) {
+            pPos.x = nePierX;
+            pPos.z = nePierZ - 0.5;
+            pPos.y = 0.25;
+          } else if (Math.hypot(bt.x - wPierX, bt.z - wPierZ) < 7.8) {
+            pPos.x = wPierX - 1.5;
+            pPos.z = wPierZ;
+            pPos.y = 0.25;
+          } else if (Math.hypot(bt.x - TAL_BARAHI_ISLAND.cx, bt.z - TAL_BARAHI_ISLAND.cz) < 13.8) {
+            pPos.x = TAL_BARAHI_ISLAND.cx;
+            pPos.z = TAL_BARAHI_ISLAND.cz - 4.6;
+            pPos.y = 0.72;
+          } else {
+            const sideX = bt.x - Math.cos(bt.yaw) * 1.45;
+            const sideZ = bt.z + Math.sin(bt.yaw) * 1.45;
+            const safeExit = clampToPhewaLakeWater(sideX, sideZ, 2.5);
+            pPos.x = safeExit.x;
+            pPos.z = safeExit.z;
+            pPos.y = -0.05;
+          }
+          pPos.yaw = bt.yaw;
+          purnima.root.visible = true;
+          purnima.root.scale.setScalar(0.75);
+          purnima.root.rotation.set(0, pPos.yaw, 0);
+          purnima.root.position.set(pPos.x, pPos.y, pPos.z);
+          pShadow.visible = true;
+          drivenBoat = null;
+          isDrivingNow = false;
+          sound.playSplash();
+        } else if (vCmd.type === 'horn' && drivenBoat) {
           sound.playTap();
         } else if (vCmd.type === 'horn' && (drivenPlane || drivenHeli)) {
           sound.playJetTakeoffChime();
@@ -2678,8 +2848,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
         const prevVX = dv.x;
         const prevVZ = dv.z;
-        let candX = THREE.MathUtils.clamp(dv.x + Math.sin(dv.yaw) * dv.speed * delta, -225, 312);
-        let candZ = THREE.MathUtils.clamp(dv.z + Math.cos(dv.yaw) * dv.speed * delta, -130, 124);
+        let candX = THREE.MathUtils.clamp(dv.x + Math.sin(dv.yaw) * dv.speed * delta, -350, 390);
+        let candZ = THREE.MathUtils.clamp(dv.z + Math.cos(dv.yaw) * dv.speed * delta, -200, 190);
 
         // Keep driven vehicles out of river water (except bridges), Phewa Lake, house/garden compound & buildings
         const onAnyCarBridge =
@@ -2968,46 +3138,111 @@ export const GameScene: React.FC<GameSceneProps> = ({
         dp.vy = THREE.MathUtils.damp(dp.vy, targetVy, 5.2, delta);
 
         const prevPX = dp.x;
+        const prevPY = dp.y;
         const prevPZ = dp.z;
-        let candX = THREE.MathUtils.clamp(dp.x + Math.sin(dp.yaw) * dp.speed * delta, -245, 330);
-        let candZ = THREE.MathUtils.clamp(dp.z + Math.cos(dp.yaw) * dp.speed * delta, -155, 150);
+        let candX = THREE.MathUtils.clamp(dp.x + Math.sin(dp.yaw) * dp.speed * delta, -405, 435);
+        let candZ = THREE.MathUtils.clamp(dp.z + Math.cos(dp.yaw) * dp.speed * delta, -260, 245);
+        let candY = dp.y + dp.vy * delta;
+        let roofFloorY = -Infinity;
+        let hitBuilding = false;
+        let hitFX = candX;
+        let hitFZ = candZ;
+        const jetPad = 1.9;
 
-        // Taxiing & low-altitude solid obstacle checks (buildings, fuel truck, windsock, airport perimeter props & helicopter)
-        if (dp.y < 5.5) {
-          const inTerminal = candX > 124.2 && candX < 147.8 && candZ > -2.0 && candZ < 8.8;
-          const inTower = candX > 147.5 && candX < 155.5 && candZ > 0.5 && candZ < 8.5;
-          const inHangar = candX > 116.5 && candX < 130.5 && candZ > 35.4 && candZ < 47.0;
-          let hitProp = inTerminal || inTower || inHangar;
-          if (!hitProp) {
-            const pObs = worldRefs.obstacles;
-            const jetPad = 1.65;
-            for (let oi = 0; oi < pObs.length; oi++) {
-              const b = pObs[oi];
-              const cx = THREE.MathUtils.clamp(candX, b.minX, b.maxX);
-              const cz = THREE.MathUtils.clamp(candZ, b.minZ, b.maxZ);
-              const dx = candX - cx;
-              const dz = candZ - cz;
-              if (dx * dx + dz * dz < jetPad * jetPad) {
-                hitProp = true;
-                break;
-              }
+        const testAircraftBox = (minX: number, maxX: number, minZ: number, maxZ: number, maxY: number) => {
+          const cx = THREE.MathUtils.clamp(candX, minX, maxX);
+          const cz = THREE.MathUtils.clamp(candZ, minZ, maxZ);
+          const dx = candX - cx;
+          const dz = candZ - cz;
+          if (dx * dx + dz * dz >= jetPad * jetPad) return;
+          if (prevPY >= maxY - 0.35 && dp.vy <= 0.6) {
+            if (maxY > roofFloorY) roofFloorY = maxY;
+          } else if (candY < maxY + 0.15) {
+            hitBuilding = true;
+            hitFX = cx;
+            hitFZ = cz;
+          }
+        };
+
+        // Check ALL 3D city buildings, skyscrapers, temples, rural houses, airport, shop, office & police station
+        const cityAB = worldRefs.nepalWorld.cityWorld.aircraftBuildings;
+        for (let bi = 0; bi < cityAB.length; bi++) {
+          const b = cityAB[bi];
+          testAircraftBox(b.minX, b.maxX, b.minZ, b.maxZ, b.maxY);
+          if (hitBuilding) break;
+        }
+        if (!hitBuilding) {
+          const ruralAB = worldRefs.nepalWorld.aircraftBuildings;
+          for (let bi = 0; bi < ruralAB.length; bi++) {
+            const b = ruralAB[bi];
+            testAircraftBox(b.minX, b.maxX, b.minZ, b.maxZ, b.maxY);
+            if (hitBuilding) break;
+          }
+        }
+        // Main Purnima Home & Neighbor Houses
+        if (!hitBuilding) {
+          const hb = worldRefs.bounds;
+          testAircraftBox(hb.minX - 0.3, hb.maxX + 0.3, hb.minZ - 0.3, hb.maxZ + 0.3, 6.4);
+        }
+        if (!hitBuilding) {
+          for (let ni = 0; ni < worldRefs.neighborHouses.length; ni++) {
+            const nb = worldRefs.neighborHouses[ni].spec;
+            testAircraftBox(nb.centerX - 4.9, nb.centerX + 4.9, nb.centerZ - 3.3, nb.centerZ + 3.3, 5.5);
+            if (hitBuilding) break;
+          }
+        }
+
+        // Low-altitude solid obstacle checks (fuel truck, windsock, props & helicopter)
+        let hitProp = false;
+        if (!hitBuilding && candY < 5.2) {
+          const pObs = worldRefs.obstacles;
+          for (let oi = 0; oi < pObs.length; oi++) {
+            const b = pObs[oi];
+            const cx = THREE.MathUtils.clamp(candX, b.minX, b.maxX);
+            const cz = THREE.MathUtils.clamp(candZ, b.minZ, b.maxZ);
+            const dx = candX - cx;
+            const dz = candZ - cz;
+            if (dx * dx + dz * dz < 1.55 * 1.55) {
+              hitProp = true;
+              hitFX = cx;
+              hitFZ = cz;
+              break;
             }
           }
           const heliOther = worldRefs.nepalWorld.airport.helicopter;
-          if (!hitProp && Math.abs(heliOther.y - dp.y) < 3.6 && Math.hypot(candX - heliOther.x, candZ - heliOther.z) < 4.5) {
+          if (!hitProp && Math.abs(heliOther.y - candY) < 3.6 && Math.hypot(candX - heliOther.x, candZ - heliOther.z) < 4.5) {
             hitProp = true;
+            hitFX = (candX + heliOther.x) * 0.5;
+            hitFZ = (candZ + heliOther.z) * 0.5;
           }
-          if (hitProp) {
-            candX = prevPX;
-            candZ = prevPZ;
-            dp.speed *= -0.25;
+        }
+
+        let planeImpactJolt = false;
+        if (hitBuilding || hitProp) {
+          const impactSpd = Math.abs(dp.speed);
+          candX = prevPX;
+          candZ = prevPZ;
+          dp.speed *= -0.32;
+          if (impactSpd > 2.2) {
+            planeImpactJolt = true;
+            worldRefs.outdoor.spawnCrashFx(hitFX, Math.max(0.5, candY + 0.35), hitFZ, 'crash');
+            blastShakeTimer = Math.max(blastShakeTimer, 0.34);
+            blastShakeMag = Math.max(blastShakeMag, 0.22);
+            if (crashSfxCooldown <= 0) {
+              sound.playCarCrash();
+              crashSfxCooldown = 0.55;
+            }
+            if (worldToastCooldown <= 0) {
+              worldToastCallbackRef.current?.('Ghar ma thokiyo! Mathi udayera janu hos!');
+              worldToastCooldown = 2.0;
+            }
           }
         }
 
         dp.x = candX;
         dp.z = candZ;
-        const groundY = getNepalSurfaceFloorY(dp.x, dp.z);
-        dp.y = THREE.MathUtils.clamp(dp.y + dp.vy * delta, groundY, 95);
+        const groundY = Math.max(getNepalSurfaceFloorY(dp.x, dp.z), roofFloorY);
+        dp.y = THREE.MathUtils.clamp(candY, groundY, 95);
         if (dp.y <= groundY + 0.04 && dp.vy < 0) {
           dp.vy = 0;
         }
@@ -3019,8 +3254,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
             ? -0.16
             : 0;
         const targetRoll = nowInAir ? -THREE.MathUtils.clamp(steerLean * 0.44, -0.46, 0.46) : 0;
-        dp.pitch = THREE.MathUtils.damp(dp.pitch, targetPitch, 6.5, delta);
-        dp.roll = THREE.MathUtils.damp(dp.roll, targetRoll, 6.5, delta);
+        dp.pitch = THREE.MathUtils.damp(dp.pitch, targetPitch, 6.5, delta) + (planeImpactJolt ? -0.18 : 0);
+        dp.roll = THREE.MathUtils.damp(dp.roll, targetRoll, 6.5, delta) + (planeImpactJolt ? (Math.sin(elapsed * 19) >= 0 ? 0.22 : -0.22) : 0);
 
         dp.group.position.set(dp.x, dp.y, dp.z);
         dp.group.rotation.set(0, dp.yaw, 0);
@@ -3132,43 +3367,108 @@ export const GameScene: React.FC<GameSceneProps> = ({
         dh.vy = THREE.MathUtils.damp(dh.vy, targetVy, 5.8, delta);
 
         const prevHX = dh.x;
+        const prevHY = dh.y;
         const prevHZ = dh.z;
-        let candHX = THREE.MathUtils.clamp(dh.x + Math.sin(dh.yaw) * dh.speed * delta, -245, 330);
-        let candHZ = THREE.MathUtils.clamp(dh.z + Math.cos(dh.yaw) * dh.speed * delta, -155, 150);
-        if (dh.y < 5.5) {
-          let hitHeliProp =
-            (candHX > 124.2 && candHX < 147.8 && candHZ > -2.0 && candHZ < 8.8) ||
-            (candHX > 147.5 && candHX < 155.5 && candHZ > 0.5 && candHZ < 8.5) ||
-            (candHX > 116.5 && candHX < 130.5 && candHZ > 35.4 && candHZ < 47.0);
-          if (!hitHeliProp) {
-            const hObs = worldRefs.obstacles;
-            const heliPad = 1.35;
-            for (let oi = 0; oi < hObs.length; oi++) {
-              const b = hObs[oi];
-              const cx = THREE.MathUtils.clamp(candHX, b.minX, b.maxX);
-              const cz = THREE.MathUtils.clamp(candHZ, b.minZ, b.maxZ);
-              const dx = candHX - cx;
-              const dz = candHZ - cz;
-              if (dx * dx + dz * dz < heliPad * heliPad) {
-                hitHeliProp = true;
-                break;
-              }
+        let candHX = THREE.MathUtils.clamp(dh.x + Math.sin(dh.yaw) * dh.speed * delta, -405, 435);
+        let candHZ = THREE.MathUtils.clamp(dh.z + Math.cos(dh.yaw) * dh.speed * delta, -260, 245);
+        let candHY = dh.y + dh.vy * delta;
+        let heliRoofY = -Infinity;
+        let hitHeliBuilding = false;
+        let hHitX = candHX;
+        let hHitZ = candHZ;
+        const heliPad = 1.65;
+
+        const testHeliBox = (minX: number, maxX: number, minZ: number, maxZ: number, maxY: number) => {
+          const cx = THREE.MathUtils.clamp(candHX, minX, maxX);
+          const cz = THREE.MathUtils.clamp(candHZ, minZ, maxZ);
+          const dx = candHX - cx;
+          const dz = candHZ - cz;
+          if (dx * dx + dz * dz >= heliPad * heliPad) return;
+          if (prevHY >= maxY - 0.35 && dh.vy <= 0.6) {
+            if (maxY > heliRoofY) heliRoofY = maxY;
+          } else if (candHY < maxY + 0.15) {
+            hitHeliBuilding = true;
+            hHitX = cx;
+            hHitZ = cz;
+          }
+        };
+
+        const cityABH = worldRefs.nepalWorld.cityWorld.aircraftBuildings;
+        for (let bi = 0; bi < cityABH.length; bi++) {
+          const b = cityABH[bi];
+          testHeliBox(b.minX, b.maxX, b.minZ, b.maxZ, b.maxY);
+          if (hitHeliBuilding) break;
+        }
+        if (!hitHeliBuilding) {
+          const ruralABH = worldRefs.nepalWorld.aircraftBuildings;
+          for (let bi = 0; bi < ruralABH.length; bi++) {
+            const b = ruralABH[bi];
+            testHeliBox(b.minX, b.maxX, b.minZ, b.maxZ, b.maxY);
+            if (hitHeliBuilding) break;
+          }
+        }
+        if (!hitHeliBuilding) {
+          const hb = worldRefs.bounds;
+          testHeliBox(hb.minX - 0.3, hb.maxX + 0.3, hb.minZ - 0.3, hb.maxZ + 0.3, 6.4);
+        }
+        if (!hitHeliBuilding) {
+          for (let ni = 0; ni < worldRefs.neighborHouses.length; ni++) {
+            const nb = worldRefs.neighborHouses[ni].spec;
+            testHeliBox(nb.centerX - 4.9, nb.centerX + 4.9, nb.centerZ - 3.3, nb.centerZ + 3.3, 5.5);
+            if (hitHeliBuilding) break;
+          }
+        }
+
+        let hitHeliProp = false;
+        if (!hitHeliBuilding && candHY < 5.2) {
+          const hObs = worldRefs.obstacles;
+          for (let oi = 0; oi < hObs.length; oi++) {
+            const b = hObs[oi];
+            const cx = THREE.MathUtils.clamp(candHX, b.minX, b.maxX);
+            const cz = THREE.MathUtils.clamp(candHZ, b.minZ, b.maxZ);
+            const dx = candHX - cx;
+            const dz = candHZ - cz;
+            if (dx * dx + dz * dz < 1.35 * 1.35) {
+              hitHeliProp = true;
+              hHitX = cx;
+              hHitZ = cz;
+              break;
             }
           }
           const planeOther = worldRefs.nepalWorld.airport.plane;
-          if (!hitHeliProp && Math.abs(planeOther.y - dh.y) < 3.6 && Math.hypot(candHX - planeOther.x, candHZ - planeOther.z) < 4.5) {
+          if (!hitHeliProp && Math.abs(planeOther.y - candHY) < 3.6 && Math.hypot(candHX - planeOther.x, candHZ - planeOther.z) < 4.5) {
             hitHeliProp = true;
-          }
-          if (hitHeliProp) {
-            candHX = prevHX;
-            candHZ = prevHZ;
-            dh.speed *= -0.25;
+            hHitX = (candHX + planeOther.x) * 0.5;
+            hHitZ = (candHZ + planeOther.z) * 0.5;
           }
         }
+
+        let heliImpactJolt = false;
+        if (hitHeliBuilding || hitHeliProp) {
+          const impactSpd = Math.abs(dh.speed);
+          candHX = prevHX;
+          candHZ = prevHZ;
+          dh.speed *= -0.32;
+          if (impactSpd > 1.8) {
+            heliImpactJolt = true;
+            worldRefs.outdoor.spawnCrashFx(hHitX, Math.max(0.5, candHY + 0.35), hHitZ, 'crash');
+            blastShakeTimer = Math.max(blastShakeTimer, 0.34);
+            blastShakeMag = Math.max(blastShakeMag, 0.22);
+            if (crashSfxCooldown <= 0) {
+              sound.playCarCrash();
+              crashSfxCooldown = 0.55;
+            }
+            if (worldToastCooldown <= 0) {
+              worldToastCallbackRef.current?.('Ghar ma thokiyo! Mathi udayera janu hos!');
+              worldToastCooldown = 2.0;
+            }
+          }
+        }
+
         dh.x = candHX;
         dh.z = candHZ;
-        const groundY = getNepalSurfaceFloorY(dh.x, dh.z);
-        dh.y = THREE.MathUtils.clamp(dh.y + dh.vy * delta, groundY + 0.06, 90);
+        const groundY = Math.max(getNepalSurfaceFloorY(dh.x, dh.z), heliRoofY);
+        dh.y = THREE.MathUtils.clamp(candHY, groundY + 0.06, 90);
         if (dh.y <= groundY + 0.08 && dh.vy < 0) {
           dh.vy = 0;
         }
@@ -3176,8 +3476,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
         const nowInAir = dh.y > groundY + 0.2;
         const targetPitch = nowInAir ? THREE.MathUtils.clamp(dh.speed * 0.011, -0.18, 0.28) : 0;
         const targetRoll = nowInAir ? -THREE.MathUtils.clamp(steerLean * 0.36, -0.38, 0.38) : 0;
-        dh.pitch = THREE.MathUtils.damp(dh.pitch, targetPitch, 6.0, delta);
-        dh.roll = THREE.MathUtils.damp(dh.roll, targetRoll, 6.0, delta);
+        dh.pitch = THREE.MathUtils.damp(dh.pitch, targetPitch, 6.0, delta) + (heliImpactJolt ? -0.16 : 0);
+        dh.roll = THREE.MathUtils.damp(dh.roll, targetRoll, 6.0, delta) + (heliImpactJolt ? (Math.sin(elapsed * 21) >= 0 ? 0.2 : -0.2) : 0);
 
         dh.group.position.set(dh.x, dh.y, dh.z);
         dh.group.rotation.set(0, dh.yaw, 0);
@@ -3195,6 +3495,62 @@ export const GameScene: React.FC<GameSceneProps> = ({
         pShadow.visible = dh.y < groundY + 18;
         pShadow.position.set(dh.x, groundY + 0.03, dh.z);
         playerStepSpeed = Math.abs(dh.speed);
+      } else if (drivenBoat && !isLiveChore) {
+        // Realistic Phewa Lake Doonga boat sailing strictly inside water!
+        isDrivingNow = true;
+        isFlyingNow = false;
+        const bt = drivenBoat;
+        const moveInput = moveZ;
+        const steerInput = -moveX;
+        const maxBoatSpeed = 6.2;
+        if (Math.abs(moveInput) > 0.08) {
+          const targetSpd = -moveInput * maxBoatSpeed;
+          bt.speed = THREE.MathUtils.damp(bt.speed, targetSpd, 2.4, delta);
+        } else {
+          // Natural water drag glides the boat softly to rest
+          bt.speed = THREE.MathUtils.damp(bt.speed, 0, 1.85, delta);
+        }
+        if (Math.abs(steerInput) > 0.06) {
+          const turnRate = 1.65 * (0.45 + 0.55 * (Math.abs(bt.speed) / maxBoatSpeed));
+          const revSign = bt.speed < -0.25 ? -1 : 1;
+          bt.yaw += steerInput * turnRate * revSign * delta;
+        }
+
+        const candBX = bt.x + Math.sin(bt.yaw) * bt.speed * delta;
+        const candBZ = bt.z + Math.cos(bt.yaw) * bt.speed * delta;
+        const clamped = clampToPhewaLakeWater(candBX, candBZ, 4.8);
+        bt.x = clamped.x;
+        bt.z = clamped.z;
+        if (clamped.hitShore) {
+          bt.speed *= 0.35;
+        }
+        bt.y = 0.175 + Math.sin(elapsed * 2.1 + bt.phase) * 0.024;
+        const pitch = THREE.MathUtils.clamp(-bt.speed * 0.01, -0.055, 0.035);
+        const roll = THREE.MathUtils.clamp(steerInput * 0.055, -0.06, 0.06) + Math.sin(elapsed * 1.6 + bt.phase) * 0.022;
+
+        bt.group.position.set(bt.x - PHEWA_LAKE.cx, bt.y, bt.z - PHEWA_LAKE.cz);
+        bt.group.rotation.set(pitch, bt.yaw, roll);
+
+        // Animate white bow/stern wake ripple proportional to boat speed
+        const spdRatio = Math.min(1, Math.abs(bt.speed) / maxBoatSpeed);
+        bt.wakeMesh.visible = spdRatio > 0.06;
+        if (bt.wakeMesh.visible) {
+          const ws = 0.85 + spdRatio * 1.05 + Math.sin(elapsed * 7) * 0.08;
+          bt.wakeMesh.scale.set(ws, 1, ws * (1 + spdRatio * 0.45));
+        }
+
+        // Seat Purnima cleanly INSIDE the dry wooden boat cockpit facing forward!
+        const seatBack = -0.18;
+        pPos.x = bt.x + Math.sin(bt.yaw) * seatBack;
+        pPos.z = bt.z + Math.cos(bt.yaw) * seatBack;
+        pPos.y = bt.y + 0.085;
+        pPos.yaw = bt.yaw;
+        purnima.root.visible = true;
+        purnima.root.scale.setScalar(0.68);
+        purnima.root.position.set(pPos.x, pPos.y, pPos.z);
+        purnima.root.rotation.set(pitch, bt.yaw, roll);
+        pShadow.visible = false;
+        playerStepSpeed = Math.abs(bt.speed);
       } else if (playerStumbleTimer > 0) {
         wasThrottleRevActive = false;
         playerStumbleTimer = Math.max(0, playerStumbleTimer - delta);
@@ -3331,11 +3687,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       // Apply neighborhood world bounds, door-only room wall collisions, furniture, vehicles/aircraft & enterable neighbor house collisions
       const prevPlayerZ = pPos.z;
-      if ((!drivenVehicle && !drivenPlane && !drivenHeli) || isLiveChore) {
+      if ((!drivenVehicle && !drivenPlane && !drivenHeli && !drivenBoat) || isLiveChore) {
         isDrivingNow = false;
         isFlyingNow = false;
-        nextX = THREE.MathUtils.clamp(nextX, -220, 308);
-        nextZ = THREE.MathUtils.clamp(nextZ, -125, 120);
+        nextX = THREE.MathUtils.clamp(nextX, -345, 385);
+        nextZ = THREE.MathUtils.clamp(nextZ, -195, 185);
         if (!isLiveChore) {
           const wallPass1 = applyRoomWallCollisions(pPos.x, pPos.z, nextX, nextZ);
           const furnPass = resolveObstacleCollisions(wallPass1.x, wallPass1.z);
@@ -3477,7 +3833,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       const prevRoom = currentRoom;
       currentRoom =
-        drivenVehicle || drivenPlane || drivenHeli
+        drivenVehicle || drivenPlane || drivenHeli || drivenBoat
           ? 'outdoor'
           : detectRoom(pPos.x, pPos.z, worldRefs.bounds);
 
@@ -3518,6 +3874,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         !drivenVehicle &&
         !drivenPlane &&
         !drivenHeli &&
+        !drivenBoat &&
         !isLiveChore &&
         currentRoom === 'outdoor' &&
         (isInNepalRiverWater(pPos.x, pPos.z) || inPhewaNow);
@@ -3535,7 +3892,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       }
       wasInRiver = inRiverNow;
 
-      if (!drivenVehicle && !drivenPlane && !drivenHeli) {
+      if (!drivenVehicle && !drivenPlane && !drivenHeli && !drivenBoat) {
         if (inRiverNow) {
           const swimFloatY = -0.05 + Math.sin(elapsed * 3.8) * 0.025;
           if (jumpTriggerRef.current && pPos.y <= swimFloatY + 0.14) {
@@ -4075,56 +4432,59 @@ export const GameScene: React.FC<GameSceneProps> = ({
         drivenPlane || drivenHeli
           ? isTouchDevice
             ? lowQualityTier
-              ? 230
-              : 290
-            : 400
+              ? 320
+              : 400
+            : 540
           : enclosedIndoor
             ? isTouchDevice
               ? 20
               : 28
             : currentRoom === 'living'
               ? isTouchDevice
-                ? 88
-                : 130
+                ? 115
+                : 160
               : isTouchDevice
                 ? lowQualityTier
-                  ? 145
-                  : 185
-                : 260;
-      const detailViewDist = isTouchDevice ? (lowQualityTier ? 38 : 54) : 84;
+                  ? 210
+                  : 275
+                : 360;
+      const detailViewDist = isTouchDevice ? (lowQualityTier ? 92 : 128) : 165;
       const weather = computeWeatherFromState(mins, gs.weatherMode, gs.day);
       const isRainyNow = weather === 'rainy';
+      const isSnowyNow = weather === 'snowy';
       if (scene.fog instanceof THREE.Fog) {
-        const rainFogNearMult = isRainyNow && !enclosedIndoor ? 0.62 : 1.0;
-        const rainFogFarMult = isRainyNow && !enclosedIndoor ? 0.68 : 1.0;
+        const rainFogNearMult =
+          isSnowyNow && !enclosedIndoor ? 0.62 : isRainyNow && !enclosedIndoor ? 0.72 : 1.0;
+        const rainFogFarMult =
+          isSnowyNow && !enclosedIndoor ? 0.72 : isRainyNow && !enclosedIndoor ? 0.78 : 1.0;
         const targetFogNear =
           (enclosedIndoor
-            ? 120
+            ? 140
             : drivenPlane || drivenHeli
               ? isTouchDevice
-                ? 135
-                : 185
+                ? 195
+                : 250
               : currentRoom === 'living'
-                ? 95
+                ? 115
                 : isTouchDevice
                   ? lowQualityTier
-                    ? 58
-                    : 74
-                  : 105) * rainFogNearMult;
+                    ? 105
+                    : 128
+                  : 165) * rainFogNearMult;
         const targetFogFar =
           (enclosedIndoor
-            ? 340
+            ? 360
             : drivenPlane || drivenHeli
               ? isTouchDevice
-                ? 310
-                : 480
+                ? 460
+                : 620
               : currentRoom === 'living'
-                ? 225
+                ? 270
                 : isTouchDevice
                   ? lowQualityTier
-                    ? 150
-                    : 195
-                  : 265) * rainFogFarMult;
+                    ? 245
+                    : 300
+                  : 390) * rainFogFarMult;
         scene.fog.near = THREE.MathUtils.damp(scene.fog.near, targetFogNear, 4.5, delta);
         scene.fog.far = THREE.MathUtils.damp(scene.fog.far, targetFogFar, 4.5, delta);
       }
@@ -4360,8 +4720,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
         brushBurstRef.current = Math.max(0, brushBurstRef.current - delta * 2.5);
       }
       const resolvedAction: PurnimaAction =
-        (drivenVehicle || drivenPlane || drivenHeli) && !isLiveChore
-          ? drivenPlane || drivenHeli || drivenVehicle?.kind === 'car'
+        (drivenVehicle || drivenPlane || drivenHeli || drivenBoat) && !isLiveChore
+          ? drivenPlane || drivenHeli || drivenBoat || drivenVehicle?.kind === 'car'
             ? 'drive'
             : 'rideBike'
           : playerStumbleTimer > 0
@@ -4384,43 +4744,60 @@ export const GameScene: React.FC<GameSceneProps> = ({
         liveStepCountRef.current,
         brushBurstRef.current
       );
+      if (drivenBoat && !isLiveChore) {
+        const rowAmt = Math.min(1, Math.abs(drivenBoat.speed) / 4.2);
+        const rowSwing = Math.sin(elapsed * (2.6 + rowAmt * 4.2)) * (0.14 + rowAmt * 0.34);
+        purnima.leftArm.rotation.x = -0.95 + rowSwing;
+        purnima.rightArm.rotation.x = -0.95 + rowSwing;
+        purnima.bodyGroup.rotation.x = rowSwing * 0.12;
+      }
 
       // Online Multiplayer: send local avatar state & animate live remote players
       const activeDriveKind = drivenPlane
         ? 'plane'
         : drivenHeli
           ? 'helicopter'
-          : drivenVehicle
-            ? drivenVehicle.kind
-            : null;
+          : drivenBoat
+            ? 'boat'
+            : drivenVehicle
+              ? drivenVehicle.kind
+              : null;
       const syncX = drivenPlane
         ? drivenPlane.x
         : drivenHeli
           ? drivenHeli.x
-          : drivenVehicle
-            ? drivenVehicle.x
-            : pPos.x;
+          : drivenBoat
+            ? drivenBoat.x
+            : drivenVehicle
+              ? drivenVehicle.x
+              : pPos.x;
       const syncY = drivenPlane
         ? drivenPlane.y
         : drivenHeli
           ? drivenHeli.y
-          : drivenVehicle
-            ? drivenVehicle.group.position.y
-            : pPos.y;
+          : drivenBoat
+            ? drivenBoat.y
+            : drivenVehicle
+              ? drivenVehicle.group.position.y
+              : pPos.y;
       const syncZ = drivenPlane
         ? drivenPlane.z
         : drivenHeli
           ? drivenHeli.z
-          : drivenVehicle
-            ? drivenVehicle.z
-            : pPos.z;
+          : drivenBoat
+            ? drivenBoat.z
+            : drivenVehicle
+              ? drivenVehicle.z
+              : pPos.z;
       const syncYaw = drivenPlane
         ? drivenPlane.yaw
         : drivenHeli
           ? drivenHeli.yaw
-          : drivenVehicle
-            ? drivenVehicle.yaw
-            : pPos.yaw;
+          : drivenBoat
+            ? drivenBoat.yaw
+            : drivenVehicle
+              ? drivenVehicle.yaw
+              : pPos.yaw;
       multiplayerClient.sendState({
         x: syncX,
         y: syncY,
@@ -4507,6 +4884,26 @@ export const GameScene: React.FC<GameSceneProps> = ({
           );
           animateCatPet(worldRefs.cat, elapsed, 'roam');
         }
+      }
+      if (worldRefs.diamondCat && worldRefs.diamondCat.group.visible) {
+        const dcx = -0.35 + Math.cos(elapsed * 0.48 + 1.2) * 0.52;
+        const dcz = -0.68 + Math.sin(elapsed * 0.58 + 0.6) * 0.44;
+        worldRefs.diamondCat.group.position.set(dcx, 0.14, dcz);
+        worldRefs.diamondCat.group.rotation.y = Math.atan2(
+          -Math.sin(elapsed * 0.48 + 1.2) * 0.52 * 0.48,
+          Math.cos(elapsed * 0.58 + 0.6) * 0.44 * 0.58
+        );
+        animateCatPet(worldRefs.diamondCat, elapsed + 1.1, isFeedCatChore ? 'petBliss' : 'roam');
+      }
+      if (worldRefs.diamondDog && worldRefs.diamondDog.group.visible) {
+        const ddx = -3.45 + Math.sin(elapsed * 0.66 + 0.9) * 0.72;
+        const ddz = 7.35 + Math.cos(elapsed * 0.54 + 0.4) * 0.52;
+        worldRefs.diamondDog.group.position.set(ddx, 0, ddz);
+        worldRefs.diamondDog.group.rotation.y = Math.atan2(
+          Math.cos(elapsed * 0.66 + 0.9) * 0.72 * 0.66,
+          -Math.sin(elapsed * 0.54 + 0.4) * 0.52 * 0.54
+        );
+        animateDogPet(worldRefs.diamondDog, elapsed + 0.7, isFeedDogChore ? 'fetchSprint' : 'roam');
       }
       if (worldRefs.dogFeeding.group.visible) {
         animatePetFeedingStation(
@@ -4711,8 +5108,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
           if (wasDrivenByPlayer && drivenVehicle === v) {
             drivenVehicle = null;
             const ejectAngle = v.yaw + Math.PI / 2;
-            const ejX = THREE.MathUtils.clamp(bx + Math.sin(ejectAngle) * 1.9, -220, 308);
-            const ejZ = THREE.MathUtils.clamp(bz + Math.cos(ejectAngle) * 1.9, -125, 120);
+            const ejX = THREE.MathUtils.clamp(bx + Math.sin(ejectAngle) * 1.9, -345, 385);
+            const ejZ = THREE.MathUtils.clamp(bz + Math.cos(ejectAngle) * 1.9, -195, 185);
             pPos.x = ejX;
             pPos.z = ejZ;
             pPos.y = getNepalSurfaceFloorY(ejX, ejZ);
@@ -4727,8 +5124,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
           } else if (playerDist < 8.5 && !drivenPlane && !drivenHeli) {
             if (drivenVehicle && drivenVehicle !== v) {
               const pushScale = (1 - playerDist / 8.5) * 0.45;
-              drivenVehicle.x = THREE.MathUtils.clamp(drivenVehicle.x + knockX * pushScale * 0.25, -225, 312);
-              drivenVehicle.z = THREE.MathUtils.clamp(drivenVehicle.z + knockZ * pushScale * 0.25, -130, 124);
+              drivenVehicle.x = THREE.MathUtils.clamp(drivenVehicle.x + knockX * pushScale * 0.25, -350, 390);
+              drivenVehicle.z = THREE.MathUtils.clamp(drivenVehicle.z + knockZ * pushScale * 0.25, -200, 190);
               drivenVehicle.crashRoll = (Math.sin(elapsed * 7) >= 0 ? 1 : -1) * 0.18;
               drivenVehicle.crashPitch = -0.14;
               if (drivenVehicle.explodedTimer <= 0) {
@@ -4766,7 +5163,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
         Boolean(drivenPlane && isPlayerTurbo),
         Boolean(drivenHeli),
         Boolean(drivenHeli && isPlayerTurbo),
-        !lowQualityTier,
+        true,
         camera.position.y
       );
 
@@ -4787,7 +5184,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       const prevWet = wetFactor;
       wetFactor = THREE.MathUtils.damp(wetFactor, isRainyNow ? 1 : 0, isRainyNow ? 0.65 : 0.35, delta);
-      if (Math.abs(wetFactor - prevWet) > 0.0005 || (isRainyNow && wetFactor > 0.99 && prevWet <= 0.99)) {
+      if (
+        !isSnowyNow &&
+        snowFactor <= 0.02 &&
+        (Math.abs(wetFactor - prevWet) > 0.0005 || (isRainyNow && wetFactor > 0.99 && prevWet <= 0.99))
+      ) {
         mats.roadAsphalt.roughness = THREE.MathUtils.lerp(0.84, 0.2, wetFactor);
         mats.roadAsphalt.metalness = THREE.MathUtils.lerp(0.04, 0.22, wetFactor);
         const roadShade = THREE.MathUtils.lerp(1.0, 0.74, wetFactor);
@@ -4800,22 +5201,26 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
       updateLightingForTime(mins, weather, elapsed, delta, lowQualityTier);
       if (gs.garden?.plots) {
-        worldRefs.gardenBed.syncPlots(gs.garden.plots, gs.day, isRainyNow);
+        worldRefs.gardenBed.syncPlots(gs.garden.plots, gs.day, isRainyNow || isSnowyNow);
       }
       const focusShadowX = drivenPlane
         ? drivenPlane.x
         : drivenHeli
           ? drivenHeli.x
-          : drivenVehicle
-            ? drivenVehicle.x
-            : pPos.x;
+          : drivenBoat
+            ? drivenBoat.x
+            : drivenVehicle
+              ? drivenVehicle.x
+              : pPos.x;
       const focusShadowZ = drivenPlane
         ? drivenPlane.z
         : drivenHeli
           ? drivenHeli.z
-          : drivenVehicle
-            ? drivenVehicle.z
-            : pPos.z;
+          : drivenBoat
+            ? drivenBoat.z
+            : drivenVehicle
+              ? drivenVehicle.z
+              : pPos.z;
       if (
         Math.abs(focusShadowX - lastShadowFocusX) > 0.45 ||
         Math.abs(focusShadowZ - lastShadowFocusZ) > 0.45
@@ -4832,14 +5237,32 @@ export const GameScene: React.FC<GameSceneProps> = ({
         ? drivenPlane.y
         : drivenHeli
           ? drivenHeli.y
-          : drivenVehicle
-            ? drivenVehicle.group.position.y
-            : pPos.y;
+          : drivenBoat
+            ? drivenBoat.y
+            : drivenVehicle
+              ? drivenVehicle.group.position.y
+              : pPos.y;
       const hBounds = getHouseBounds(gs.level);
       const shelterMinX = hBounds.minX - 0.55;
       const shelterMaxX = hBounds.maxX + 0.55;
       const shelterMinZ = hBounds.minZ - 0.55;
       const shelterMaxZ = hBounds.maxZ + 1.15;
+
+      snowFactor = snowSystem.update({
+        isSnowy: isSnowyNow,
+        enclosedIndoor,
+        showFullHouseExterior,
+        level: gs.level,
+        focusX: focusShadowX,
+        focusY: focusBaseY,
+        focusZ: focusShadowZ,
+        shelterMinX,
+        shelterMaxX,
+        shelterMinZ,
+        shelterMaxZ,
+        elapsed,
+        delta,
+      });
 
       rainStreaks.visible = isRainyNow && !enclosedIndoor;
       if (rainStreaks.visible) {
@@ -4972,9 +5395,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
           ? 'plane'
           : drivenHeli
             ? 'helicopter'
-            : drivenVehicle
-              ? drivenVehicle.kind
-              : null;
+            : drivenBoat
+              ? 'boat'
+              : drivenVehicle
+                ? drivenVehicle.kind
+                : null;
         const policeDist = Math.hypot(polRig.x - pPos.x, polRig.z - pPos.z);
         const dayForecast = getDayForecast(gs.day);
         const isRainyWeather = weather === 'rainy';
@@ -4996,11 +5421,17 @@ export const GameScene: React.FC<GameSceneProps> = ({
               0.42,
               1.0
             )
-          : THREE.MathUtils.clamp(
-              forecastWindNorm * 0.25 + flightWindBoost,
-              0.04,
-              0.65
-            );
+          : isSnowyNow
+            ? THREE.MathUtils.clamp(
+                forecastWindNorm * 0.42 + squallWave * 0.25 + flightWindBoost,
+                0.24,
+                0.78
+              )
+            : THREE.MathUtils.clamp(
+                forecastWindNorm * 0.25 + flightWindBoost,
+                0.04,
+                0.65
+              );
         sound.updateAmbient({
           raining: isRainyWeather,
           stormy: isRainyWeather,
@@ -5012,7 +5443,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
           bikeProximity,
           bikeSpeed: closestBikeSpeed,
           riverProximity,
-          birdFactor: inAnyIndoors ? 0.25 : isDuskOrNight ? 0.2 : 1.0,
+          birdFactor: inAnyIndoors ? 0.25 : isDuskOrNight || isSnowyNow ? 0.15 : 1.0,
           isSwimming: inRiverNow,
           swimSpeed: inRiverNow ? playerStepSpeed : 0,
           playerDriveActive: Boolean(drivenVehicle || drivenPlane || drivenHeli),
@@ -5031,8 +5462,8 @@ export const GameScene: React.FC<GameSceneProps> = ({
         });
       }
 
-      // 5. Throttled (10Hz) Proximity Station Check & Nearby Vehicle / Aircraft Detection (with cached station list)
-      const isVehicleDrivenNow = Boolean(drivenVehicle || drivenPlane || drivenHeli);
+      // 5. Throttled (10Hz) Proximity Station Check & Nearby Vehicle / Aircraft / Boat Detection
+      const isVehicleDrivenNow = Boolean(drivenVehicle || drivenPlane || drivenHeli || drivenBoat);
       const nextStationsSig = isVehicleDrivenNow
         ? 'DRV'
         : `${gs.level}|${ownedItemsSig}|${umeshVisible ? 1 : 0}|${currentRoom}|${doorsOpen.bathroom ? 1 : 0}${doorsOpen.kitchen ? 1 : 0}${doorsOpen.bedroom ? 1 : 0}${doorsOpen.garden ? 1 : 0}|${isDrivingCar ? 1 : 0}`;
@@ -5104,7 +5535,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
 
         let nearbyVeh: {
           id: number;
-          kind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter';
+          kind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter' | 'boat';
           label: string;
           x: number;
           z: number;
@@ -5141,6 +5572,25 @@ export const GameScene: React.FC<GameSceneProps> = ({
               z: jet.z,
             };
           }
+          if (!nearbyVeh) {
+            const lakeBoats = worldRefs.nepalWorld.cityWorld.phewaBoats;
+            let bestBDist = 5.4;
+            for (let bi = 0; bi < lakeBoats.length; bi++) {
+              const bt = lakeBoats[bi];
+              if (bt.riddenByPlayer) continue;
+              const bd = Math.hypot(bt.x - pPos.x, bt.z - pPos.z);
+              if (bd < bestBDist) {
+                bestBDist = bd;
+                nearbyVeh = {
+                  id: -200 - bt.id,
+                  kind: 'boat',
+                  label: bt.label,
+                  x: bt.x,
+                  z: bt.z,
+                };
+              }
+            }
+          }
         }
         cachedNearbyVeh = nearbyVeh;
 
@@ -5168,9 +5618,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
         ? Math.round(Math.abs(drivenPlane.speed) * 9.5)
         : drivenHeli
           ? Math.round(Math.abs(drivenHeli.speed) * 8.2)
-          : drivenVehicle
-            ? Math.round(Math.abs(drivenVehicle.speed) * 6.5)
-            : 0;
+          : drivenBoat
+            ? Math.round(Math.abs(drivenBoat.speed) * 4.5)
+            : drivenVehicle
+              ? Math.round(Math.abs(drivenVehicle.speed) * 6.5)
+              : 0;
       const altM = drivenPlane
         ? Math.max(0, Math.round(drivenPlane.y))
         : drivenHeli
@@ -5181,9 +5633,11 @@ export const GameScene: React.FC<GameSceneProps> = ({
         ? `P:${spdKmh}:${altM}:${wantedSecs}`
         : drivenHeli
           ? `H:${spdKmh}:${altM}:${wantedSecs}`
-          : drivenVehicle
-            ? `D:${drivenVehicle.id}:${spdKmh}:${wantedSecs}`
-            : `N:${nearbyVeh ? nearbyVeh.id : 0}:${wantedSecs}`;
+          : drivenBoat
+            ? `B:${drivenBoat.id}:${spdKmh}`
+            : drivenVehicle
+              ? `D:${drivenVehicle.id}:${spdKmh}:${wantedSecs}`
+              : `N:${nearbyVeh ? nearbyVeh.id : 0}:${wantedSecs}`;
       if (
         drivingCallbackRef.current &&
         (sig !== lastDrivingSig || ((isVehicleDrivenNow || policeChasing) && driveHudTimer >= 0.14))
@@ -5195,16 +5649,20 @@ export const GameScene: React.FC<GameSceneProps> = ({
             ? 'plane'
             : drivenHeli
               ? 'helicopter'
-              : drivenVehicle
-                ? drivenVehicle.kind
-                : null,
+              : drivenBoat
+                ? 'boat'
+                : drivenVehicle
+                  ? drivenVehicle.kind
+                  : null,
           drivingLabel: drivenPlane
             ? 'Himalayan Jet'
             : drivenHeli
               ? 'Rescue Helicopter'
-              : drivenVehicle
-                ? drivenVehicle.label
-                : undefined,
+              : drivenBoat
+                ? drivenBoat.label
+                : drivenVehicle
+                  ? drivenVehicle.label
+                  : undefined,
           speedKmh: spdKmh,
           altitudeM: altM,
           policeChasing,
@@ -5427,11 +5885,13 @@ export const GameScene: React.FC<GameSceneProps> = ({
           ? 8.2
           : drivenHeli
             ? 5.8
-            : drivenVehicle
-              ? drivenVehicle.kind === 'car'
-                ? 2.4
-                : 1.5
-              : 0;
+            : drivenBoat
+              ? 3.2
+              : drivenVehicle
+                ? drivenVehicle.kind === 'car'
+                  ? 2.4
+                  : 1.5
+                : 0;
         const baseDist =
           (7.4 + driveExtraDist) *
           (isPortrait ? THREE.MathUtils.clamp(0.78 / Math.max(0.45, camera.aspect), 1.0, 1.45) : 1.0);
@@ -5448,16 +5908,20 @@ export const GameScene: React.FC<GameSceneProps> = ({
           ? drivenPlane.x
           : drivenHeli
             ? drivenHeli.x
-            : drivenVehicle
-              ? drivenVehicle.x
-              : pPos.x;
+            : drivenBoat
+              ? drivenBoat.x
+              : drivenVehicle
+                ? drivenVehicle.x
+                : pPos.x;
         const focusZ = drivenPlane
           ? drivenPlane.z
           : drivenHeli
             ? drivenHeli.z
-            : drivenVehicle
-              ? drivenVehicle.z
-              : pPos.z;
+            : drivenBoat
+              ? drivenBoat.z
+              : drivenVehicle
+                ? drivenVehicle.z
+                : pPos.z;
         const focusY = drivenPlane
           ? drivenPlane.y + 1.45
           : drivenHeli
@@ -5473,15 +5937,17 @@ export const GameScene: React.FC<GameSceneProps> = ({
         );
       }
 
-      const camVehMode: 'foot' | 'car' | 'bike' | 'plane' | 'heli' = drivenPlane
+      const camVehMode: 'foot' | 'car' | 'bike' | 'plane' | 'heli' | 'boat' = drivenPlane
         ? 'plane'
         : drivenHeli
           ? 'heli'
-          : drivenVehicle
-            ? drivenVehicle.kind === 'car'
-              ? 'car'
-              : 'bike'
-            : 'foot';
+          : drivenBoat
+            ? 'boat'
+            : drivenVehicle
+              ? drivenVehicle.kind === 'car'
+                ? 'car'
+                : 'bike'
+              : 'foot';
       const curNeighborRig: object | null = activeNeighbor?.rig ?? null;
 
       if (!camInitDone) {
@@ -5877,6 +6343,7 @@ export const GameScene: React.FC<GameSceneProps> = ({
       sound.setThunderCallback(null);
       swimRippleGeo.dispose();
       swimRippleMat.dispose();
+      snowSystem.dispose();
       rainGeo.dispose();
       rainMat.dispose();
       splashGeo.dispose();

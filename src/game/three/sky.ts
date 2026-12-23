@@ -396,6 +396,7 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
     lightningFlash = 0
   ) => {
     const isRain = weather === 'rainy';
+    const isSnow = weather === 'snowy';
     const flashAmt = isRain ? Math.max(0, Math.min(1, lightningFlash)) : 0;
     const hour = ((minutes / 60) % 24 + 24) % 24;
 
@@ -407,7 +408,7 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
     const sunY = Math.sin(sunTheta) * 96;
     const sunZ = -112;
     sunGroup.position.set(sunX, sunY, sunZ);
-    const sunAbove = sunY > -6 && !isRain;
+    const sunAbove = sunY > -6 && !isRain && !isSnow;
     sunGroup.visible = sunAbove;
 
     // Lunar arc: opposite side of sky, rises around evening & peaks around midnight
@@ -418,7 +419,7 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
     const moonZ = -116;
     moonGroup.position.set(moonX, moonY, moonZ);
     moonGroup.lookAt(0, 2, 8);
-    moonGroup.visible = moonY > -4 && !isRain;
+    moonGroup.visible = moonY > -4 && !isRain && !isSnow;
 
     skyUniforms.uSunDir.value.set(sunX, Math.max(sunY, -4), sunZ).normalize();
 
@@ -428,7 +429,29 @@ export function createSkyAtmosphere(isSoftwareGl: boolean): SkyAtmosphereRig {
     let sunGlowStrength = 0.4;
     let hazeStrength = 0.24;
 
-    if (isRain) {
+    if (isSnow) {
+      // Crisp bright alpine snowfall: pure snowy horizon haze, icy powder-blue bounce & soft winter light
+      _topTarget.setHex(0xc8daf0);
+      _midTarget.setHex(0xdfe9f5);
+      _horTarget.setHex(0xf4f8ff);
+      _hazeTarget.setHex(0xf7faff);
+      skyColorOut.setHex(0xeaf2fc);
+      fogColorOut.setHex(0xedf4fc);
+      sunLightColorOut.setHex(0xf4f8ff);
+      hemiSkyOut.setHex(0xf0f6ff);
+      hemiGroundOut.setHex(0xd6e4f5);
+      rimLightColorOut.setHex(0xe3f1ff);
+      ambientColorOut.setHex(0xf2f7ff);
+      _sunGlowTarget.setHex(0xffffff);
+      _cloudTopTarget.setHex(0xfcffff);
+      _cloudBaseTarget.setHex(0xd4e1f0);
+      sunIntensity = 1.12;
+      hemiIntensity = 1.08;
+      rimIntensityTarget = 0.58;
+      sunGlowStrength = 0.16;
+      hazeStrength = 0.62;
+      exposureTarget = 1.12;
+    } else if (isRain) {
       // Moody blue-slate overcast grade with crisp silver-blue rim & lightning pops
       _topTarget.setHex(0x2f3e52).lerp(_lightningTint, flashAmt * 0.5);
       _midTarget.setHex(0x46586e).lerp(_lightningTint, flashAmt * 0.42);

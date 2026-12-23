@@ -54,9 +54,17 @@ export const WINDING_ROADS: CityRoadDef[] = [
       [-148, -25.5],
       [-169, -25.5],
       [-186, -15],
-      [-191, 6],
-      [-186, 32],
-      [-164, 50],
+      [-194, 4],
+      [-216, 14],
+      [-262, 18],
+      [-304, 34],
+      [-318, 76],
+      [-304, 124],
+      [-262, 148],
+      [-208, 150],
+      [-162, 128],
+      [-154, 92],
+      [-146, 62],
       [-132, 62],
     ],
   },
@@ -209,9 +217,17 @@ export const WEST_CITY_TRAFFIC_POINTS: [number, number][] = [
   [-124, 56.3],
   [-130, 58.2],
   [-132, 62],
-  [-164, 50],
-  [-186, 32],
-  [-191, 6],
+  [-146, 62],
+  [-154, 92],
+  [-162, 128],
+  [-208, 150],
+  [-262, 148],
+  [-304, 124],
+  [-318, 76],
+  [-304, 34],
+  [-262, 18],
+  [-216, 14],
+  [-194, 4],
   [-186, -15],
   [-169, -25.5],
   [-148, -25.5],
@@ -302,9 +318,17 @@ export const POKHARA_LALITPUR_LOCAL_POINTS: [number, number][] = [
   [-124, 57],
   [-128.5, 58],
   [-132, 62],
-  [-164, 50],
-  [-186, 32],
-  [-191, 6],
+  [-146, 62],
+  [-154, 92],
+  [-162, 128],
+  [-208, 150],
+  [-262, 148],
+  [-304, 124],
+  [-318, 76],
+  [-304, 34],
+  [-262, 18],
+  [-216, 14],
+  [-194, 4],
   [-186, -15],
   [-169, -25.5],
   [-169, -12],
@@ -342,18 +366,68 @@ export const BIRAT_METRO_TRAFFIC_POINTS: [number, number][] = [
   [258, -14],
 ];
 
-// Phewa Mirror Lake bounds (Pokhara Lakeside south-west scenic waterfront!)
+// Vast scenic Phewa Mirror Lake ("Phewa Taal") in Pokhara Lakeside south-west!
+// Sweeping 148m x 120m Himalayan basin with Tal Barahi Island Temple at its center.
 export const PHEWA_LAKE = {
-  cx: -161,
-  cz: 33,
-  rx: 15.5,
-  rz: 11.5,
+  cx: -234,
+  cz: 82,
+  rx: 74,
+  rz: 60,
 };
 
 export function isInPhewaLake(x: number, z: number): boolean {
   const dx = (x - PHEWA_LAKE.cx) / (PHEWA_LAKE.rx - 0.8);
   const dz = (z - PHEWA_LAKE.cz) / (PHEWA_LAKE.rz - 0.8);
   return dx * dx + dz * dz < 1.0;
+}
+
+export const TAL_BARAHI_ISLAND = {
+  cx: PHEWA_LAKE.cx + 4.0,
+  cz: PHEWA_LAKE.cz - 2.0,
+  rx: 11.4,
+  rz: 9.0,
+};
+
+/**
+ * Strictly keeps boats inside Phewa Lake water & outside Tal Barahi Island stone walls.
+ */
+export function clampToPhewaLakeWater(
+  x: number,
+  z: number,
+  shoreMargin = 3.4
+): { x: number; z: number; hitShore: boolean } {
+  let outX = x;
+  let outZ = z;
+  let hitShore = false;
+
+  // 1. Keep inside lake water ellipse with safety shore margin
+  const safeRx = Math.max(8, PHEWA_LAKE.rx - shoreMargin);
+  const safeRz = Math.max(8, PHEWA_LAKE.rz - shoreMargin);
+  const dx = (outX - PHEWA_LAKE.cx) / safeRx;
+  const dz = (outZ - PHEWA_LAKE.cz) / safeRz;
+  const d = Math.hypot(dx, dz);
+  if (d > 1.0) {
+    outX = PHEWA_LAKE.cx + (dx / d) * safeRx;
+    outZ = PHEWA_LAKE.cz + (dz / d) * safeRz;
+    hitShore = true;
+  }
+
+  // 2. Push outside Tal Barahi Island oval so boat hull never hits temple rock walls
+  const ix = (outX - TAL_BARAHI_ISLAND.cx) / TAL_BARAHI_ISLAND.rx;
+  const iz = (outZ - TAL_BARAHI_ISLAND.cz) / TAL_BARAHI_ISLAND.rz;
+  const iDist = Math.hypot(ix, iz);
+  if (iDist < 1.0) {
+    if (iDist > 0.001) {
+      outX = TAL_BARAHI_ISLAND.cx + (ix / iDist) * TAL_BARAHI_ISLAND.rx;
+      outZ = TAL_BARAHI_ISLAND.cz + (iz / iDist) * TAL_BARAHI_ISLAND.rz;
+    } else {
+      outX = TAL_BARAHI_ISLAND.cx;
+      outZ = TAL_BARAHI_ISLAND.cz - TAL_BARAHI_ISLAND.rz;
+    }
+    hitShore = true;
+  }
+
+  return { x: outX, z: outZ, hitShore };
 }
 
 // Precompute polyline samples for fast O(N) hill flattening & tree clearance queries
@@ -443,6 +517,15 @@ export function getCityHillClearMask(x: number, z: number): number {
   if (roadDist <= 5.6) return 0;
   if (roadDist < 12.0) {
     mask *= THREE.MathUtils.smoothstep(roadDist, 5.6, 12.0);
+  }
+
+  // Keep Phewa Lake basin & entire sandy shore flat (zero terrain hills clipping through water!)
+  const ldx = (x - PHEWA_LAKE.cx) / (PHEWA_LAKE.rx + 4.5);
+  const ldz = (z - PHEWA_LAKE.cz) / (PHEWA_LAKE.rz + 4.5);
+  const lDist = Math.hypot(ldx, ldz);
+  if (lDist <= 1.0) return 0;
+  if (lDist < 1.32) {
+    mask *= THREE.MathUtils.smoothstep(lDist, 1.0, 1.32);
   }
 
   return mask;
@@ -584,15 +667,16 @@ export function createDetailedNepaliBoat(
     const s = Math.sin(t * Math.PI);
     const beamFactor = Math.pow(s, 0.68); // Smoothly tapered double-ended Doonga silhouette
     const endRise = Math.pow(Math.abs(t * 2 - 1), 2.3);
-    const sheerY = 0.28 + endRise * 0.26; // Graceful curved upward bow & stern rocker!
-    const keelY = -0.07 + endRise * 0.24; // Curved bottom rising cleanly to stems
+    const sheerY = 0.34 + endRise * 0.27; // Generous dry freeboard curving up at bow & stern
+    const keelY = -0.095 + endRise * 0.25; // Deep outer hull bottom resting realistically in water
+    const innerKeelY = 0.055 + endRise * 0.19; // Elevated watertight inner cockpit floor above water surface!
     const hw = Math.max(0.02, halfB * beamFactor);
     const z = (t - 0.5) * L;
-    return { z, hw, sheerY, keelY };
+    return { z, hw, sheerY, keelY, innerKeelY };
   };
 
-  // Build lofted outer & slightly-inset inner curved hull shells
-  const buildBoatShell = (inset: number): THREE.BufferGeometry => {
+  // Build lofted outer & elevated watertight inner curved hull shells
+  const buildBoatShell = (inset: number, useInnerKeel: boolean): THREE.BufferGeometry => {
     const zSegs = 22;
     const uSegs = 12;
     const pos: number[] = [];
@@ -603,14 +687,14 @@ export function createDetailedNepaliBoat(
       const t = i / zSegs;
       const st = sampleHull(t);
       const effHW = Math.max(0.012, st.hw - inset);
-      const effKeel = st.keelY + inset * 0.65;
+      const effKeel = useInnerKeel ? st.innerKeelY : st.keelY + inset * 0.65;
       const effSheer = st.sheerY - inset * 0.12;
       for (let j = 0; j <= uSegs; j++) {
         const v = j / uSegs; // 0 = port sheer, 0.5 = keel, 1 = starboard sheer
         const ang = (v - 0.5) * Math.PI; // -pi/2..+pi/2
         const x = Math.sin(ang) * effHW;
         // Flared flat-ish bottom bilge curving smoothly up into rounded chines
-        const yNorm = 1 - Math.pow(Math.cos(ang), 0.72);
+        const yNorm = 1 - Math.pow(Math.cos(ang), useInnerKeel ? 0.88 : 0.72);
         const y = THREE.MathUtils.lerp(effKeel, effSheer, yNorm);
         pos.push(x, y, st.z);
         uv.push(t, v);
@@ -634,14 +718,84 @@ export function createDetailedNepaliBoat(
     return geo;
   };
 
-  const outerHull = new THREE.Mesh(track(buildBoatShell(0)), outerHullMat);
+  // Build flat watertight interior polygon matching exact hull shape at a given inset & height
+  const buildInteriorHullCap = (inset: number, capYOffset: number): THREE.BufferGeometry => {
+    const zSegs = 22;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let i = 0; i <= zSegs; i++) {
+      const t = i / zSegs;
+      const st = sampleHull(t);
+      const effHW = Math.max(0.008, st.hw - inset);
+      const y = Math.max(capYOffset, st.innerKeelY + 0.008);
+      pos.push(-effHW, y, st.z, effHW, y, st.z);
+      uv.push(0, t, 1, t);
+    }
+    for (let i = 0; i < zSegs; i++) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      idx.push(a, c, b, b, c, d);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  const outerHull = new THREE.Mesh(track(buildBoatShell(0, false)), outerHullMat);
   outerHull.castShadow = true;
   outerHull.receiveShadow = true;
   grp.add(outerHull);
 
-  const innerHull = new THREE.Mesh(track(buildBoatShell(0.042)), innerHullMat);
+  const innerHull = new THREE.Mesh(track(buildBoatShell(0.042, true)), innerHullMat);
   innerHull.receiveShadow = true;
   grp.add(innerHull);
+
+  // Solid raised dry teak bilge floor sealed tightly wall-to-wall inside the hull
+  const dryFloor = new THREE.Mesh(track(buildInteriorHullCap(0.046, 0.068)), innerHullMat);
+  dryFloor.receiveShadow = true;
+  grp.add(dryFloor);
+
+  // Invisible Z-buffer water-cutout shield seated just under the dry floor (renderOrder=1)
+  // so transparent lake/river surfaces (renderOrder=2..3) NEVER bleed inside the boat!
+  const waterCutoutMat = track(
+    new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: true,
+      side: THREE.DoubleSide,
+    })
+  );
+  const waterCutout = new THREE.Mesh(track(buildInteriorHullCap(0.025, 0.056)), waterCutoutMat);
+  waterCutout.renderOrder = 1;
+  grp.add(waterCutout);
+
+  // Sealed wooden sheer gunwale cap strip between outer & inner shells so edges look thick & watertight
+  [-1, 1].forEach((side) => {
+    const capPos: number[] = [];
+    const capIdx: number[] = [];
+    const segs = 20;
+    for (let i = 0; i <= segs; i++) {
+      const st = sampleHull(i / segs);
+      const ow = st.hw;
+      const iw = Math.max(0.008, st.hw - 0.045);
+      capPos.push(side * ow, st.sheerY + 0.004, st.z);
+      capPos.push(side * iw, st.sheerY - 0.002, st.z);
+    }
+    for (let i = 0; i < segs; i++) {
+      const a = i * 2;
+      capIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+    const capGeo = new THREE.BufferGeometry();
+    capGeo.setAttribute('position', new THREE.Float32BufferAttribute(capPos, 3));
+    capGeo.setIndex(capIdx);
+    capGeo.computeVertexNormals();
+    grp.add(new THREE.Mesh(track(capGeo), track(new THREE.MeshStandardMaterial({ color: 0x3f2314, roughness: 0.68, side: THREE.DoubleSide }))));
+  });
 
   // 2. Curved Sheer Gunwale Rails (Port & Starboard) + External Keel Skeg + Brass Stem Caps
   [-1, 1].forEach((side) => {
@@ -679,7 +833,7 @@ export function createDetailedNepaliBoat(
     grp.add(cap);
   });
 
-  // 3. Exposed Inner Curved Wooden Frame Ribs + Slatted Teak Floorboards
+  // 3. Exposed Inner Curved Wooden Frame Ribs + Slatted Teak Floorboards (elevated well above waterline)
   for (let r = 1; r <= 7; r++) {
     const rt = r / 8;
     const st = sampleHull(rt);
@@ -687,17 +841,17 @@ export function createDetailedNepaliBoat(
     for (let j = 0; j <= 8; j++) {
       const ang = (j / 8 - 0.5) * Math.PI;
       const rx = Math.sin(ang) * Math.max(0.02, st.hw - 0.048);
-      const ry = THREE.MathUtils.lerp(st.keelY + 0.038, st.sheerY - 0.02, 1 - Math.pow(Math.cos(ang), 0.72));
+      const ry = THREE.MathUtils.lerp(st.innerKeelY + 0.022, st.sheerY - 0.015, 1 - Math.pow(Math.cos(ang), 0.88));
       ribPts.push(new THREE.Vector3(rx, ry, st.z));
     }
     grp.add(
       new THREE.Mesh(track(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ribPts), 10, 0.017, 6, false)), darkWoodMat)
     );
   }
-  // Longitudinal slatted duckboard planks inside bilge floor
-  [-0.14, 0, 0.14].forEach((fx) => {
-    const plank = new THREE.Mesh(track(new THREE.BoxGeometry(0.095, 0.02, L * 0.54)), trimWoodMat);
-    plank.position.set(fx, 0.01, 0);
+  // Longitudinal slatted duckboard planks resting cleanly atop the dry bilge deck
+  [-0.22, -0.075, 0.075, 0.22].forEach((fx) => {
+    const plank = new THREE.Mesh(track(new THREE.BoxGeometry(0.11, 0.022, L * 0.52)), trimWoodMat);
+    plank.position.set(fx, 0.088, 0);
     plank.receiveShadow = true;
     grp.add(plank);
   });
@@ -705,22 +859,22 @@ export function createDetailedNepaliBoat(
   // 4. Triangular Foredeck, Stern Deck & 3 Cushioned Thwart Benches
   const deckGeo = track(new THREE.BoxGeometry(B * 0.62, 0.036, 0.34));
   const foreDeck = new THREE.Mesh(deckGeo, trimWoodMat);
-  foreDeck.position.set(0, 0.33, halfL * 0.66);
+  foreDeck.position.set(0, 0.37, halfL * 0.66);
   grp.add(foreDeck);
   const aftDeck = new THREE.Mesh(deckGeo, trimWoodMat);
-  aftDeck.position.set(0, 0.33, -halfL * 0.66);
+  aftDeck.position.set(0, 0.37, -halfL * 0.66);
   grp.add(aftDeck);
 
-  [-0.56, 0.0, 0.56].forEach((bz) => {
+  [-L * 0.21, 0.0, L * 0.21].forEach((bz) => {
     const st = sampleHull(bz / L + 0.5);
     const benchW = Math.max(0.45, st.hw * 1.78);
-    const bench = new THREE.Mesh(track(new THREE.BoxGeometry(benchW, 0.042, 0.28)), trimWoodMat);
-    bench.position.set(0, 0.225, bz);
+    const bench = new THREE.Mesh(track(new THREE.BoxGeometry(benchW, 0.042, 0.3)), trimWoodMat);
+    bench.position.set(0, 0.26, bz);
     bench.castShadow = true;
     bench.receiveShadow = true;
     grp.add(bench);
-    const cush = new THREE.Mesh(track(new THREE.BoxGeometry(benchW * 0.86, 0.046, 0.24)), cushionMat);
-    cush.position.set(0, 0.262, bz);
+    const cush = new THREE.Mesh(track(new THREE.BoxGeometry(benchW * 0.86, 0.048, 0.25)), cushionMat);
+    cush.position.set(0, 0.3, bz);
     grp.add(cush);
   });
 
@@ -757,16 +911,16 @@ export function createDetailedNepaliBoat(
   // 6. Brass Oarlocks + Pair of Carved Wooden Oars with Painted Blades
   [-1, 1].forEach((side) => {
     const oarlockPost = new THREE.Mesh(track(new THREE.CylinderGeometry(0.014, 0.016, 0.085, 6)), brassMat);
-    oarlockPost.position.set(side * (halfB - 0.02), 0.32, 0.1);
+    oarlockPost.position.set(side * (halfB - 0.02), 0.38, 0.1);
     grp.add(oarlockPost);
     const oarlockU = new THREE.Mesh(track(new THREE.TorusGeometry(0.032, 0.008, 6, 10, Math.PI)), brassMat);
     oarlockU.rotation.z = Math.PI;
-    oarlockU.position.set(side * (halfB - 0.02), 0.37, 0.1);
+    oarlockU.position.set(side * (halfB - 0.02), 0.43, 0.1);
     grp.add(oarlockU);
 
     // Oar resting diagonally along gunwale / inside cockpit
     const oarGrp = new THREE.Group();
-    oarGrp.position.set(side * (halfB * 0.72), 0.32, -0.08);
+    oarGrp.position.set(side * (halfB * 0.72), 0.38, -0.08);
     oarGrp.rotation.set(0.08, side * 0.22, side * 0.12);
     const shaft = new THREE.Mesh(track(new THREE.CylinderGeometry(0.016, 0.02, 1.52, 8)), trimWoodMat);
     shaft.rotation.x = Math.PI / 2;
@@ -786,7 +940,7 @@ export function createDetailedNepaliBoat(
 
   // 7. Classic Red-and-White Life Buoy Ring + Coiled Hemp Mooring Rope on Foredeck
   const buoyGrp = new THREE.Group();
-  buoyGrp.position.set(halfB * 0.85, 0.26, -halfL * 0.38);
+  buoyGrp.position.set(halfB * 0.85, 0.31, -halfL * 0.38);
   buoyGrp.rotation.y = Math.PI / 2 - 0.25;
   const buoyMain = new THREE.Mesh(track(new THREE.TorusGeometry(0.145, 0.044, 8, 18)), creamMat);
   buoyGrp.add(buoyMain);
@@ -799,29 +953,29 @@ export function createDetailedNepaliBoat(
 
   const ropeCoil = new THREE.Mesh(track(new THREE.TorusGeometry(0.095, 0.026, 7, 14)), ropeMat);
   ropeCoil.rotation.x = Math.PI / 2;
-  ropeCoil.position.set(-0.08, 0.365, halfL * 0.64);
+  ropeCoil.position.set(-0.08, 0.405, halfL * 0.64);
   grp.add(ropeCoil);
   const bowRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.045, 0.01, 6, 10)), brassMat);
-  bowRing.position.set(0, 0.41, halfL * 0.88);
+  bowRing.position.set(0, 0.46, halfL * 0.88);
   grp.add(bowRing);
 
   // Optional Traditional Woven Bamboo Basket (for Khola river fishing Dunga!)
   if (opts.hasBasket) {
     const basket = new THREE.Mesh(track(new THREE.CylinderGeometry(0.17, 0.12, 0.22, 10)), ropeMat);
-    basket.position.set(0.14, 0.15, -0.32);
+    basket.position.set(0.14, 0.2, -0.32);
     grp.add(basket);
     const bRim = new THREE.Mesh(track(new THREE.TorusGeometry(0.17, 0.018, 6, 12)), darkWoodMat);
     bRim.rotation.x = Math.PI / 2;
-    bRim.position.set(0.14, 0.26, -0.32);
+    bRim.position.set(0.14, 0.31, -0.32);
     grp.add(bRim);
   }
 
   // 8. Optional Curved Arched Striped Tourist Sun-Canopy + Brass Finials + Hanging Bow Lantern!
   if (opts.canopy) {
-    const cLen = L * 0.5;
-    const cW = B * 0.96;
-    const cTopY = 1.08;
-    const cSideY = 0.82;
+    const cLen = L * 0.54;
+    const cW = B * 0.98;
+    const cTopY = 1.48;
+    const cSideY = 1.06;
     const stripeHex = hexCss(opts.canopyStripeColor ?? opts.hullColor);
     const creamHex = hexCss(opts.canopyCreamColor ?? 0xfef3c7);
 
@@ -962,28 +1116,163 @@ function createNeonSignTexture(
   return tex;
 }
 
+function createCityFacadeTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#f8f8f6';
+    ctx.fillRect(0, 0, size, size);
+    for (let y = 0; y < size; y += 16) {
+      const off = (y / 16) % 2 === 0 ? 0 : 16;
+      for (let x = -16; x < size; x += 32) {
+        const v = 236 + (((x * 17 + y * 11) & 15) % 18);
+        ctx.fillStyle = `rgb(${v},${v},${v - 2})`;
+        ctx.fillRect(x + off + 1, y + 1, 30, 14);
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.06)';
+      ctx.fillRect(0, y, size, 1);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 3);
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createAwningStripeTexture(accentHex: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const col = `#${accentHex.toString(16).padStart(6, '0')}`;
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = i % 2 === 0 ? col : '#fffbeb';
+      ctx.fillRect(i * 16, 0, 16, 64);
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.fillRect(0, 56, 128, 8);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createLakeBedTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Realistic Phewa bathymetry: warm pebbled sandy shallows graduating to deep glacial teal-navy
+    const g = ctx.createRadialGradient(size / 2, size / 2, size * 0.08, size / 2, size / 2, size * 0.52);
+    g.addColorStop(0.0, '#052236');
+    g.addColorStop(0.45, '#083344');
+    g.addColorStop(0.76, '#0e4f5c');
+    g.addColorStop(0.91, '#2b6a64');
+    g.addColorStop(1.0, '#7c6f52');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle river-stone pebbles & sand ripples around shallow perimeter
+    const pebblePalette = ['#57534e', '#78716c', '#a8a29e', '#44403c', '#3b5249', '#928162'];
+    for (let i = 0; i < 650; i++) {
+      const ang = (i * 2.39996) % (Math.PI * 2);
+      const rad = size * (0.28 + ((i * 37) % 100) / 420);
+      const px = size / 2 + Math.cos(ang) * rad;
+      const py = size / 2 + Math.sin(ang) * rad;
+      const rw = 2 + (i % 5) * 1.4;
+      const rh = 1.6 + ((i * 3) % 4) * 1.1;
+      ctx.fillStyle = pebblePalette[i % pebblePalette.length];
+      ctx.globalAlpha = rad > size * 0.41 ? 0.55 : 0.25;
+      ctx.beginPath();
+      ctx.ellipse(px, py, rw, rh, (i * 0.7) % Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createLakeWaterTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Himalayan mirror lake gradient: luminous turquoise-cyan shallows to deep sapphire water
+    const g = ctx.createRadialGradient(size / 2, size / 2, 24, size / 2, size / 2, size * 0.58);
+    g.addColorStop(0, '#0369a1');
+    g.addColorStop(0.55, '#0284c7');
+    g.addColorStop(0.84, '#0891b2');
+    g.addColorStop(1, '#0d9488');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+
+    // Gentle wind-swept Himalayan ripples & sky sheen
+    for (let i = 0; i < 190; i++) {
+      const rx = (i * 67) % size;
+      const ry = (i * 113) % size;
+      const len = 28 + (i % 4) * 14;
+      ctx.strokeStyle =
+        i % 5 === 0
+          ? 'rgba(240,249,255,0.34)'
+          : i % 2 === 0
+            ? 'rgba(186,230,253,0.22)'
+            : 'rgba(103,232,249,0.20)';
+      ctx.lineWidth = i % 5 === 0 ? 1.8 : 1.3;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.quadraticCurveTo(rx + len * 0.5, ry - 4.5, rx + len, ry);
+      ctx.stroke();
+      if (rx + len > size) {
+        ctx.beginPath();
+        ctx.moveTo(rx - size, ry);
+        ctx.quadraticCurveTo(rx - size + len * 0.5, ry - 4.5, rx - size + len, ry);
+        ctx.stroke();
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(4, 3);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createLakeCausticsTexture(): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const g = ctx.createRadialGradient(size / 2, size / 2, 12, size / 2, size / 2, size * 0.65);
-    g.addColorStop(0, '#0ea5e9');
-    g.addColorStop(0.55, '#0284c7');
-    g.addColorStop(1, '#0c4a6e');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, size, size);
-
-    for (let i = 0; i < 65; i++) {
-      const rx = (i * 47) % size;
-      const ry = (i * 71) % size;
-      ctx.strokeStyle = i % 2 === 0 ? 'rgba(224,242,254,0.34)' : 'rgba(125,211,252,0.28)';
-      ctx.lineWidth = 2;
+    ctx.clearRect(0, 0, size, size);
+    ctx.strokeStyle = 'rgba(224,242,254,0.36)';
+    for (let i = 0; i < 42; i++) {
+      const cx = (i * 59) % size;
+      const cy = (i * 97) % size;
+      const r = 14 + (i % 5) * 8;
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(rx, ry);
-      ctx.quadraticCurveTo(rx + 18, ry - 4, rx + 36, ry);
+      ctx.ellipse(cx, cy, r * 1.3, r * 0.72, (i * 0.55) % Math.PI, 0, Math.PI * 2);
       ctx.stroke();
     }
   }
@@ -991,9 +1280,33 @@ function createLakeWaterTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(3, 3);
+  tex.repeat.set(6, 4);
   tex.needsUpdate = true;
   return tex;
+}
+
+export interface PhewaBoatRig {
+  id: number;
+  label: string;
+  group: THREE.Group;
+  x: number;
+  z: number;
+  y: number;
+  yaw: number;
+  speed: number;
+  homeX: number;
+  homeZ: number;
+  homeYaw: number;
+  phase: number;
+  isCruising: boolean;
+  orbitRx: number;
+  orbitRz: number;
+  orbitSpeed: number;
+  orbitAngle: number;
+  orbitDir: number;
+  riddenByPlayer: boolean;
+  parkedByPlayer: boolean;
+  wakeMesh: THREE.Mesh;
 }
 
 export interface CityViewZone {
@@ -1005,9 +1318,19 @@ export interface CityViewZone {
   radius: number;
 }
 
+export interface AircraftBuildingBox {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  maxY: number;
+}
+
 export interface CityWorldRig {
   group: THREE.Group;
   districtZones: CityViewZone[];
+  phewaBoats: PhewaBoatRig[];
+  aircraftBuildings: AircraftBuildingBox[];
   trafficCurves: {
     westLoop: THREE.CatmullRomCurve3;
     northLoop: THREE.CatmullRomCurve3;
@@ -1024,6 +1347,7 @@ export function createCityWorld(
   obstacles: ObstacleBox[],
   isSoftwareGl: boolean
 ): CityWorldRig {
+  const aircraftBuildings: AircraftBuildingBox[] = [];
   const group = new THREE.Group();
   const lalitpurGroup = new THREE.Group();
   const pokharaGroup = new THREE.Group();
@@ -1037,11 +1361,22 @@ export function createCityWorld(
   pokharaGroup.add(pokharaDetail);
   suryaGroup.add(suryaDetail);
   biratGroup.add(biratDetail);
-  group.add(lalitpurGroup, pokharaGroup, suryaGroup, biratGroup);
+  const phewaLakeZoneGroup = new THREE.Group();
+  const phewaLakeDetailGroup = new THREE.Group();
+  phewaLakeZoneGroup.add(phewaLakeDetailGroup);
+  group.add(lalitpurGroup, pokharaGroup, phewaLakeZoneGroup, suryaGroup, biratGroup);
 
   const districtZones: CityViewZone[] = [
     { id: 'lalitpur', group: lalitpurGroup, detailGroup: lalitpurDetail, x: -126, z: 65, radius: 44 },
-    { id: 'pokhara', group: pokharaGroup, detailGroup: pokharaDetail, x: -166, z: 2, radius: 54 },
+    { id: 'pokhara', group: pokharaGroup, detailGroup: pokharaDetail, x: -166, z: -2, radius: 66 },
+    {
+      id: 'phewa_lake',
+      group: phewaLakeZoneGroup,
+      detailGroup: phewaLakeDetailGroup,
+      x: PHEWA_LAKE.cx,
+      z: PHEWA_LAKE.cz,
+      radius: 175,
+    },
     { id: 'suryanagar', group: suryaGroup, detailGroup: suryaDetail, x: 91, z: 72, radius: 46 },
     { id: 'birat', group: biratGroup, detailGroup: biratDetail, x: 274, z: 22, radius: 58 },
   ];
@@ -1058,12 +1393,26 @@ export function createCityWorld(
   roadTexCanvas.height = 256;
   const rCtx = roadTexCanvas.getContext('2d');
   if (rCtx) {
-    rCtx.fillStyle = '#1f2937';
+    // Seamless fine-grain asphalt matching the main East-West highway (#2d343e) with zero boxy polka dots!
+    rCtx.fillStyle = '#2d343e';
     rCtx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 200; i++) {
-      rCtx.fillStyle = i % 2 === 0 ? '#2b3647' : '#161f2c';
-      rCtx.fillRect((i * 53) % 256, (i * 89) % 256, 3, 3);
+    for (let i = 0; i < 720; i++) {
+      rCtx.fillStyle =
+        i % 3 === 0
+          ? 'rgba(72, 82, 96, 0.2)'
+          : i % 2 === 0
+            ? 'rgba(56, 65, 78, 0.16)'
+            : 'rgba(28, 34, 42, 0.22)';
+      rCtx.fillRect((i * 53) % 256, (i * 89) % 256, 1.5, 1.5);
     }
+    // Crisp continuous off-white outer lane edge lines hugging BOTH sides of every curve
+    rCtx.fillStyle = 'rgba(242, 236, 224, 0.8)';
+    rCtx.fillRect(6, 0, 6, 256);
+    rCtx.fillRect(244, 0, 6, 256);
+    // Smooth UV-aligned dashed yellow centerline (bends mathematically perfectly along every curve!)
+    rCtx.fillStyle = 'rgba(250, 204, 21, 0.92)';
+    rCtx.fillRect(124, 18, 8, 92);
+    rCtx.fillRect(124, 146, 8, 92);
   }
   const curvedRoadTex = track(new THREE.CanvasTexture(roadTexCanvas));
   curvedRoadTex.colorSpace = THREE.SRGBColorSpace;
@@ -1082,11 +1431,30 @@ export function createCityWorld(
       polygonOffsetUnits: -1,
     })
   );
+  // Plain matching asphalt texture (no center dashes) for junctions & roundabouts so intersections blend seamlessly
+  const juncAsphCanvas = document.createElement('canvas');
+  juncAsphCanvas.width = 128;
+  juncAsphCanvas.height = 128;
+  const jaCtx = juncAsphCanvas.getContext('2d');
+  if (jaCtx) {
+    jaCtx.fillStyle = '#2d343e';
+    jaCtx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 300; i++) {
+      jaCtx.fillStyle = i % 2 === 0 ? 'rgba(68, 78, 92, 0.18)' : 'rgba(26, 32, 40, 0.2)';
+      jaCtx.fillRect((i * 37) % 128, (i * 71) % 128, 1.5, 1.5);
+    }
+  }
+  const juncAsphTex = track(new THREE.CanvasTexture(juncAsphCanvas));
+  juncAsphTex.colorSpace = THREE.SRGBColorSpace;
+  juncAsphTex.wrapS = THREE.RepeatWrapping;
+  juncAsphTex.wrapT = THREE.RepeatWrapping;
+  juncAsphTex.anisotropy = isSoftwareGl ? 1 : 8;
+
   const roundaboutAsphaltMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x1f2937,
+      map: juncAsphTex,
       roughness: 0.84,
-      metalness: 0.05,
+      metalness: 0.04,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
@@ -1094,9 +1462,12 @@ export function createCityWorld(
   );
   const roadShoulderMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x82513e,
-      roughness: 0.88,
+      color: 0x7c5040,
+      roughness: 0.9,
       metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
     })
   );
   const dashMat = track(
@@ -1187,18 +1558,28 @@ export function createCityWorld(
     const uvs: number[] = [];
     const indices: number[] = [];
     let accDist = 0;
-    let prevPt: THREE.Vector3 | null = null;
 
+    // Pre-sample curve points and smooth vertex normals to prevent inner-curve kinks or bowtie twists
+    const pts: THREE.Vector3[] = [];
+    const tans: THREE.Vector3[] = [];
     for (let i = 0; i <= segments; i++) {
       const t = i / segments;
-      const pt = curve.getPointAt(t);
-      const tan = curve.getTangentAt(t);
-      if (prevPt) accDist += pt.distanceTo(prevPt);
-      prevPt = pt;
+      pts.push(curve.getPointAt(t));
+      tans.push(curve.getTangentAt(t));
+    }
 
-      const len = Math.hypot(tan.x, tan.z) || 1;
-      const nx = -tan.z / len;
-      const nz = tan.x / len;
+    for (let i = 0; i <= segments; i++) {
+      const pt = pts[i];
+      if (i > 0) accDist += pt.distanceTo(pts[i - 1]);
+
+      const tPrev = tans[Math.max(0, i - 1)];
+      const tCurr = tans[i];
+      const tNext = tans[Math.min(segments, i + 1)];
+      const tx = tPrev.x * 0.25 + tCurr.x * 0.5 + tNext.x * 0.25;
+      const tz = tPrev.z * 0.25 + tCurr.z * 0.5 + tNext.z * 0.25;
+      const len = Math.hypot(tx, tz) || 1;
+      const nx = -tz / len;
+      const nz = tx / len;
 
       // Keep bridge segments neatly tucked inside arched stone parapets and cleanly proud of bridge deck
       const bridgeY = getCityBridgeFloorY(pt.x, pt.z);
@@ -1208,7 +1589,7 @@ export function createCityWorld(
       pos.push(pt.x - nx * halfW, y, pt.z - nz * halfW);
       pos.push(pt.x + nx * halfW, y, pt.z + nz * halfW);
 
-      const v = accDist * 0.18;
+      const v = accDist * 0.22;
       uvs.push(0, v);
       uvs.push(1, v);
 
@@ -1285,54 +1666,40 @@ export function createCityWorld(
     return false;
   };
 
+  const sampledRoadClearPts: { x: number; z: number; minDist: number }[] = [];
+
   WINDING_ROADS.forEach((road, roadIdx) => {
     const curve = new THREE.CatmullRomCurve3(
       road.points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
       Boolean(road.closed),
-      'catmullrom',
-      0.45
+      'centripetal',
+      0.5
     );
     const totalLen = curve.getLength();
-    const segs = Math.max(24, Math.round(totalLen / 1.8));
+    // High-density smooth segments (~0.6m each) eliminate blocky/faceted polygon bends!
+    const segs = Math.max(48, Math.round(totalLen / (isSoftwareGl ? 1.1 : 0.6)));
 
-    // Raised paver border shoulder slightly wider beneath asphalt, uniquely staggered per road to avoid coplanar overlap
-    const curbGeo = track(buildCurvedRoadRibbon(curve, road.width + 1.5, 0.012 + roadIdx * 0.0004, segs, true));
+    // Record dense curve samples so NO streetlamp ever spawns inside any road or curb shoulder
+    const sampleCount = Math.max(18, Math.round(totalLen / 2.2));
+    for (let s = 0; s <= sampleCount; s++) {
+      const sp = curve.getPointAt(s / sampleCount);
+      sampledRoadClearPts.push({ x: sp.x, z: sp.z, minDist: road.width * 0.5 + 0.92 });
+    }
+
+    // Unified smooth curb shoulder strictly below ALL asphalt surfaces (zero overlapping spikes!)
+    const curbGeo = track(buildCurvedRoadRibbon(curve, road.width + 1.32, 0.011 + roadIdx * 0.0001, segs, true));
     const curbMesh = new THREE.Mesh(curbGeo, roadShoulderMat);
     curbMesh.receiveShadow = true;
     group.add(curbMesh);
 
-    // Asphalt surface ribbon uniquely staggered per road above straight highway (0.022) & plazas (0.008)
-    const roadGeo = track(buildCurvedRoadRibbon(curve, road.width, 0.026 + roadIdx * 0.0011, segs, false));
+    // Seamless curved asphalt ribbon with crisp UV-aligned edge lines & curved yellow center dashes
+    const roadGeo = track(buildCurvedRoadRibbon(curve, road.width, 0.028 + roadIdx * 0.0005, segs, false));
     const roadMesh = new THREE.Mesh(roadGeo, curvedAsphaltMat);
     roadMesh.receiveShadow = true;
     roadMesh.renderOrder = 1;
     group.add(roadMesh);
 
-    // Center dashed lane dividers (skip intersections, bridges, roundabouts & main highway crossings)
-    const dashStep = 3.8;
-    const numDashes = Math.floor(totalLen / dashStep);
-    const startPt = road.points[0];
-    const endPt = road.points[road.points.length - 1];
-    for (let d = 1; d < numDashes; d++) {
-      const t = d / numDashes;
-      const p = curve.getPointAt(t);
-      if (getCityBridgeFloorY(p.x, p.z) !== null || (Math.abs(p.x - 42.5) < 8.0 && (Math.abs(p.z + 36) < 4 || Math.abs(p.z - 56) < 4))) {
-        continue;
-      }
-      if (!road.closed) {
-        if (Math.hypot(p.x - startPt[0], p.z - startPt[1]) < 3.9) continue;
-        if (Math.hypot(p.x - endPt[0], p.z - endPt[1]) < 3.9) continue;
-      }
-      if (isPointNearRoundabout(p.x, p.z, 2.2)) continue;
-      if (isPointNearJunction(p.x, p.z, 4.0)) continue;
-      if (isPointOnMainHighway(p.x, p.z, 1.8)) continue;
-      if (isPointNearOtherRoad(p.x, p.z, roadIdx, 2.1)) continue;
-      const tan = curve.getTangentAt(t);
-      const yaw = Math.atan2(tan.x, tan.z);
-      dashPositions.push({ x: p.x, y: 0.056, z: p.z, yaw });
-    }
-
-    const lampStep = isSoftwareGl ? 28 : 19;
+    const lampStep = isSoftwareGl ? 28 : 20;
     const numLamps = Math.max(2, Math.floor(totalLen / lampStep));
     for (let l = 1; l < numLamps; l++) {
       const t = l / numLamps;
@@ -1343,8 +1710,9 @@ export function createCityWorld(
       const nx = -tan.z / len;
       const nz = tan.x / len;
       const side = l % 2 === 0 ? 1 : -1;
-      const lx = p.x + nx * side * (road.width * 0.5 + 0.72);
-      const lz = p.z + nz * side * (road.width * 0.5 + 0.72);
+      // Place poles cleanly OUTSIDE the terracotta shoulder curb so they never clip onto roads!
+      const lx = p.x + nx * side * (road.width * 0.5 + 1.08);
+      const lz = p.z + nz * side * (road.width * 0.5 + 1.08);
       rawCityLampCandidates.push({
         x: lx,
         z: lz,
@@ -1352,44 +1720,26 @@ export function createCityWorld(
       });
     }
   });
-
-  // Flat instanced center dashes for curved roads (avoids box side/bottom z-fighting)
-  if (dashPositions.length > 0) {
-    const dashGeo = track(new THREE.PlaneGeometry(0.14, 1.75));
-    dashGeo.rotateX(-Math.PI / 2);
-    const dashInst = new THREE.InstancedMesh(dashGeo, dashMat, dashPositions.length);
-    dashInst.renderOrder = 2;
-    const dDummy = new THREE.Object3D();
-    dashPositions.forEach((dp, i) => {
-      dDummy.position.set(dp.x, dp.y, dp.z);
-      dDummy.rotation.set(0, dp.yaw, 0);
-      dDummy.scale.setScalar(1);
-      dDummy.updateMatrix();
-      dashInst.setMatrixAt(i, dDummy.matrix);
-    });
-    dashInst.instanceMatrix.needsUpdate = true;
-    dashInst.computeBoundingSphere();
-    group.add(dashInst);
-  }
+  void dashPositions;
 
   // City lamp pools container (populated cleanly after buildings & props register obstacles)
   const cityLampPoolsGroup = new THREE.Group();
   cityLampPoolsGroup.visible = false;
   group.add(cityLampPoolsGroup);
 
-  // Smooth paved asphalt junction aprons covering intersecting white highway lines & curbs cleanly
-  const juncGeo = track(new THREE.CircleGeometry(3.65, 22));
-  const juncCurbGeo = track(new THREE.CircleGeometry(4.35, 22));
-  JUNCTION_CENTERS.forEach(([jx, jz], jIdx) => {
+  // Smooth high-segment paved asphalt junction aprons matching road color (#2d343e) cleanly
+  const juncGeo = track(new THREE.CircleGeometry(3.85, 48));
+  const juncCurbGeo = track(new THREE.CircleGeometry(4.48, 48));
+  JUNCTION_CENTERS.forEach(([jx, jz]) => {
     // Keep straight south road edge & brick sidewalk crisp along the airport frontage (north-only loop merges)
     if (jz === 13.8 && (jx === 120 || jx === 152)) return;
     const jCurb = new THREE.Mesh(juncCurbGeo, roadShoulderMat);
     jCurb.rotation.x = -Math.PI / 2;
-    jCurb.position.set(jx, 0.019 + jIdx * 0.0001, jz);
+    jCurb.position.set(jx, 0.0115, jz);
     group.add(jCurb);
     const jAsphalt = new THREE.Mesh(juncGeo, roundaboutAsphaltMat);
     jAsphalt.rotation.x = -Math.PI / 2;
-    jAsphalt.position.set(jx, 0.043 + jIdx * 0.0002, jz);
+    jAsphalt.position.set(jx, 0.039, jz);
     jAsphalt.receiveShadow = true;
     jAsphalt.renderOrder = 1;
     group.add(jAsphalt);
@@ -1409,22 +1759,22 @@ export function createCityWorld(
     const rb = new THREE.Group();
     rb.position.set(cx, 0, cz);
 
-    // Outer shoulder curb ring
+    // Smooth 72-segment outer shoulder curb ring
     const shoulder = new THREE.Mesh(
-      track(new THREE.RingGeometry(innerR - 0.1, outerR + 0.85, 36)),
+      track(new THREE.RingGeometry(innerR - 0.1, outerR + 0.78, 72)),
       roadShoulderMat
     );
     shoulder.rotation.x = -Math.PI / 2;
-    shoulder.position.y = 0.021;
+    shoulder.position.y = 0.012;
     rb.add(shoulder);
 
-    // Asphalt ring
+    // Smooth 72-segment asphalt ring matching curved highways seamlessly
     const ring = new THREE.Mesh(
-      track(new THREE.RingGeometry(innerR, outerR, 36)),
+      track(new THREE.RingGeometry(innerR, outerR, 72)),
       roundaboutAsphaltMat
     );
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.046;
+    ring.position.y = 0.042;
     ring.receiveShadow = true;
     ring.renderOrder = 1;
     rb.add(ring);
@@ -1463,6 +1813,13 @@ export function createCityWorld(
       maxX: cx + (innerR - 0.25),
       minZ: cz - (innerR - 0.25),
       maxZ: cz + (innerR - 0.25),
+    });
+    aircraftBuildings.push({
+      minX: cx - 1.5,
+      maxX: cx + 1.5,
+      minZ: cz - 1.5,
+      maxZ: cz + 1.5,
+      maxY: style === 'clocktower' ? 7.1 : style === 'globe' ? 5.3 : 4.6,
     });
 
     if (style === 'clocktower') {
@@ -1589,33 +1946,60 @@ export function createCityWorld(
   buildExtraRiverBridge(56.0);
 
   // =========================================================================
-  // 4. PHEWA LAKESIDE BOATING LAKE + PIER + MOORED BOATS (x: -161, z: 33)
+  // 4. HUGE PHEWA TAAL (96m x 64m) + TAL BARAHI ISLAND TEMPLE + PIERS + FLEET
   // =========================================================================
+  const lakeBedTex = track(createLakeBedTexture());
   const lakeTex = track(createLakeWaterTexture());
+  const lakeCausticsTex = track(createLakeCausticsTexture());
   const lakeGroup = new THREE.Group();
   lakeGroup.position.set(PHEWA_LAKE.cx, 0, PHEWA_LAKE.cz);
 
+  // Outer natural sandy-pebble beach shelf wrapping the entire basin
+  const sandShore = new THREE.Mesh(
+    track(new THREE.CircleGeometry(1, 64)),
+    track(new THREE.MeshStandardMaterial({ color: 0xb8a37e, roughness: 0.96 }))
+  );
+  sandShore.rotation.x = -Math.PI / 2;
+  sandShore.scale.set(PHEWA_LAKE.rx + 2.6, PHEWA_LAKE.rz + 2.6, 1);
+  sandShore.position.y = 0.008;
+  sandShore.receiveShadow = true;
+  lakeGroup.add(sandShore);
+
+  // Textured pebbled-to-deep-teal bathymetry lakebed
   const lakeBed = new THREE.Mesh(
-    track(new THREE.CircleGeometry(1, 32)),
-    track(new THREE.MeshStandardMaterial({ color: 0x0c2d42, roughness: 0.92 }))
+    track(new THREE.CircleGeometry(1, 64)),
+    track(new THREE.MeshStandardMaterial({ map: lakeBedTex, roughness: 0.92 }))
   );
   lakeBed.rotation.x = -Math.PI / 2;
   lakeBed.scale.set(PHEWA_LAKE.rx + 0.9, PHEWA_LAKE.rz + 0.9, 1);
-  lakeBed.position.y = 0.016;
+  lakeBed.position.y = 0.018;
+  lakeBed.receiveShadow = true;
   lakeGroup.add(lakeBed);
 
+  // Subtle stone promenade curb ring around the waterfront
+  const shoreRing = new THREE.Mesh(
+    track(new THREE.RingGeometry(0.995, 1.032, 64)),
+    stoneMat
+  );
+  shoreRing.rotation.x = -Math.PI / 2;
+  shoreRing.scale.set(PHEWA_LAKE.rx, PHEWA_LAKE.rz, 1);
+  shoreRing.position.y = 0.036;
+  lakeGroup.add(shoreRing);
+
+  // Translucent shimmering glacial turquoise-to-sapphire water surface
   const lakeSurface = new THREE.Mesh(
-    track(new THREE.CircleGeometry(1, 32)),
+    track(new THREE.CircleGeometry(1, 64)),
     track(
       new THREE.MeshStandardMaterial({
         map: lakeTex,
         color: 0x7dd3fc,
         emissive: 0x0284c7,
-        emissiveIntensity: 0.18,
-        roughness: 0.12,
-        metalness: 0.28,
+        emissiveIntensity: 0.14,
+        roughness: 0.1,
+        metalness: 0.34,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.66,
+        depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -1,
       })
@@ -1623,42 +2007,265 @@ export function createCityWorld(
   );
   lakeSurface.rotation.x = -Math.PI / 2;
   lakeSurface.scale.set(PHEWA_LAKE.rx, PHEWA_LAKE.rz, 1);
-  lakeSurface.position.y = 0.085;
+  lakeSurface.position.y = 0.105;
+  lakeSurface.renderOrder = 2;
   lakeGroup.add(lakeSurface);
 
-  // Stone Lakeside Rim Promenade around North/East shore
-  const shoreRing = new THREE.Mesh(
-    track(new THREE.RingGeometry(1, 1.09, 36)),
-    stoneMat
+  // Drifting sunlit caustic shimmer layer over the water
+  const lakeCaustics = new THREE.Mesh(
+    track(new THREE.CircleGeometry(1, 64)),
+    track(
+      new THREE.MeshBasicMaterial({
+        map: lakeCausticsTex,
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0.24,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    )
   );
-  shoreRing.rotation.x = -Math.PI / 2;
-  shoreRing.scale.set(PHEWA_LAKE.rx, PHEWA_LAKE.rz, 1);
-  shoreRing.position.y = 0.032;
-  lakeGroup.add(shoreRing);
+  lakeCaustics.rotation.x = -Math.PI / 2;
+  lakeCaustics.scale.set(PHEWA_LAKE.rx - 0.8, PHEWA_LAKE.rz - 0.8, 1);
+  lakeCaustics.position.y = 0.118;
+  lakeCaustics.renderOrder = 3;
+  lakeGroup.add(lakeCaustics);
 
-  // Wooden Boating Pier Dock on East Shore extending into Phewa Lake
-  const pierDeck = new THREE.Mesh(track(new THREE.BoxGeometry(4.6, 0.16, 2.2)), woodMat);
-  pierDeck.position.set(PHEWA_LAKE.rx - 1.2, 0.22, -1.5);
-  pierDeck.receiveShadow = true;
-  lakeGroup.add(pierDeck);
-  [-1.0, 1.0].forEach((pz) => {
-    [PHEWA_LAKE.rx - 3.2, PHEWA_LAKE.rx - 0.2].forEach((px) => {
-      const post = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.1, 0.72, 7)), woodMat);
-      post.position.set(px, 0.36, -1.5 + pz);
-      lakeGroup.add(post);
-      const wx = PHEWA_LAKE.cx + px;
-      const wz = PHEWA_LAKE.cz - 1.5 + pz;
-      obstacles.push({ minX: wx - 0.15, maxX: wx + 0.15, minZ: wz - 0.15, maxZ: wz + 0.15 });
+  // --- ICONIC TAL BARAHI ISLAND & 2-TIER NEPALI PAGODA TEMPLE (Lake Centerpiece!) ---
+  const islandGroup = new THREE.Group();
+  islandGroup.position.set(4.0, 0, -2.0);
+  const islandWallMat = track(new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.86 }));
+  const islandBrickMat = track(new THREE.MeshStandardMaterial({ color: 0xa14933, roughness: 0.82 }));
+  const islandCopperMat = track(new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.42, metalness: 0.35 }));
+  const islandGoldMat = track(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.22, metalness: 0.88 }));
+  const islandFoliageMat = track(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.82 }));
+  const islandFoliageLightMat = track(new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.8 }));
+  const templeDiyoMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.2,
+      roughness: 0.2,
+    })
+  );
+
+  // Raised stone retaining wall island oval (14m x 10.6m)
+  const islandBase = new THREE.Mesh(track(new THREE.CylinderGeometry(6.8, 7.6, 0.72, 28)), islandWallMat);
+  islandBase.scale.set(1.04, 1, 0.78);
+  islandBase.position.y = 0.28;
+  islandBase.receiveShadow = true;
+  islandBase.castShadow = true;
+  islandGroup.add(islandBase);
+
+  // Brick courtyard paving top
+  const islandDeck = new THREE.Mesh(track(new THREE.CylinderGeometry(6.45, 6.45, 0.12, 28)), islandBrickMat);
+  islandDeck.scale.set(1.04, 1, 0.78);
+  islandDeck.position.y = 0.66;
+  islandDeck.receiveShadow = true;
+  islandGroup.add(islandDeck);
+
+  // Stone perimeter parapet wall posts around island rim
+  for (let i = 0; i < 16; i++) {
+    if (i === 12 || i === 13) continue; // Boat jetty entrance on NE side
+    const a = (i / 16) * Math.PI * 2;
+    const rx = 6.35 * 1.04;
+    const rz = 6.35 * 0.78;
+    const bollard = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.17, 0.56, 8)), islandWallMat);
+    bollard.position.set(Math.cos(a) * rx, 0.94, Math.sin(a) * rz);
+    islandGroup.add(bollard);
+    if (i % 4 === 0) {
+      const lamp = new THREE.Mesh(track(new THREE.SphereGeometry(0.12, 8, 8)), templeDiyoMat);
+      lamp.position.set(Math.cos(a) * rx, 1.32, Math.sin(a) * rz);
+      islandGroup.add(lamp);
+    }
+  }
+
+  // Island Boat Landing Jetty (north-east side facing Main Boating Ghat)
+  const islandJetty = new THREE.Mesh(track(new THREE.BoxGeometry(2.6, 0.16, 4.4)), woodMat);
+  islandJetty.position.set(0.0, 0.36, -6.2);
+  islandJetty.receiveShadow = true;
+  islandGroup.add(islandJetty);
+  [-1.05, 1.05].forEach((jx) => {
+    [-7.9, -6.1, -4.6].forEach((jz) => {
+      const jp = new THREE.Mesh(track(new THREE.CylinderGeometry(0.075, 0.09, 0.86, 7)), woodMat);
+      jp.position.set(jx, 0.34, jz);
+      islandGroup.add(jp);
     });
   });
 
-  // Three moored realistic lofted Nepali tourist Doonga boats gently bobbing in Phewa Lake
-  const lakeBoats: { group: THREE.Group; baseY: number; phase: number }[] = [];
+  // Two-tier Nepali Pagoda Temple (Tal Barahi Mandir)
+  const mandirGrp = new THREE.Group();
+  mandirGrp.position.set(0, 0.72, 0.3);
+  const plinth1 = new THREE.Mesh(track(new THREE.BoxGeometry(4.6, 0.42, 4.2)), stoneMat);
+  plinth1.position.y = 0.21;
+  mandirGrp.add(plinth1);
+  const plinth2 = new THREE.Mesh(track(new THREE.BoxGeometry(3.8, 0.3, 3.4)), islandBrickMat);
+  plinth2.position.y = 0.56;
+  mandirGrp.add(plinth2);
+
+  // Lower carved sanctuary & pillars
+  const sanctum = new THREE.Mesh(track(new THREE.BoxGeometry(2.75, 2.3, 2.45)), islandBrickMat);
+  sanctum.position.y = 1.85;
+  sanctum.castShadow = true;
+  mandirGrp.add(sanctum);
+  const doorway = new THREE.Mesh(track(new THREE.BoxGeometry(0.92, 1.45, 0.14)), islandGoldMat);
+  doorway.position.set(0, 1.45, -1.24);
+  mandirGrp.add(doorway);
+  [-1.55, 0, 1.55].forEach((px) => {
+    [-1.4, 1.4].forEach((pz) => {
+      if (px === 0 && pz < 0) return;
+      const pil = new THREE.Mesh(track(new THREE.CylinderGeometry(0.09, 0.11, 2.15, 8)), woodMat);
+      pil.position.set(px, 1.78, pz);
+      mandirGrp.add(pil);
+    });
+  });
+
+  // Lower Tier Pagoda Roof
+  const roof1 = new THREE.Mesh(track(new THREE.ConeGeometry(3.55, 1.38, 4)), islandCopperMat);
+  roof1.rotation.y = Math.PI / 4;
+  roof1.scale.set(1.06, 1, 0.96);
+  roof1.position.y = 3.52;
+  roof1.castShadow = true;
+  mandirGrp.add(roof1);
+  const eaveGold1 = new THREE.Mesh(track(new THREE.BoxGeometry(4.95, 0.11, 4.45)), islandGoldMat);
+  eaveGold1.position.y = 2.9;
+  mandirGrp.add(eaveGold1);
+
+  // Upper Story & Upper Tier Pagoda Roof
+  const upperStory = new THREE.Mesh(track(new THREE.BoxGeometry(1.95, 1.25, 1.75)), islandBrickMat);
+  upperStory.position.y = 4.42;
+  mandirGrp.add(upperStory);
+  const roof2 = new THREE.Mesh(track(new THREE.ConeGeometry(2.55, 1.32, 4)), islandCopperMat);
+  roof2.rotation.y = Math.PI / 4;
+  roof2.scale.set(1.06, 1, 0.96);
+  roof2.position.y = 5.56;
+  roof2.castShadow = true;
+  mandirGrp.add(roof2);
+  const eaveGold2 = new THREE.Mesh(track(new THREE.BoxGeometry(3.55, 0.09, 3.2)), islandGoldMat);
+  eaveGold2.position.y = 4.96;
+  mandirGrp.add(eaveGold2);
+
+  // Gleaming Golden Gajur Spire
+  const gajurBase = new THREE.Mesh(track(new THREE.CylinderGeometry(0.28, 0.42, 0.34, 10)), islandGoldMat);
+  gajurBase.position.y = 6.32;
+  mandirGrp.add(gajurBase);
+  const gajurTip = new THREE.Mesh(track(new THREE.ConeGeometry(0.18, 1.15, 10)), islandGoldMat);
+  gajurTip.position.y = 7.02;
+  mandirGrp.add(gajurTip);
+  const gajurOrb = new THREE.Mesh(track(new THREE.SphereGeometry(0.19, 10, 10)), islandGoldMat);
+  gajurOrb.position.y = 6.62;
+  mandirGrp.add(gajurOrb);
+
+  islandGroup.add(mandirGrp);
+
+  // Sacred Peepal Trees & Brass Bell on Tal Barahi Island
   [
-    { bx: 8.5, bz: -4.2, col: 0xdc2626, stripe: 0xfef3c7, name: 'PHEWA · 01', ph: 0.3 },
-    { bx: 5.5, bz: 2.8, col: 0xd97706, stripe: 0xfef9c3, name: 'MACHHA · 02', ph: 2.1 },
-    { bx: -5.5, bz: -3.0, col: 0x0f766e, stripe: 0xe0f2fe, name: 'TAAL · 03', ph: 3.8 },
-  ].forEach((bt) => {
+    { tx: -4.2, tz: 0.4, sc: 1.05 },
+    { tx: 4.3, tz: 0.8, sc: 0.96 },
+    { tx: -3.6, tz: -2.4, sc: 0.78 },
+  ].forEach((tr, ti) => {
+    const tTrunk = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14 * tr.sc, 0.24 * tr.sc, 2.2 * tr.sc, 7)), woodMat);
+    tTrunk.position.set(tr.tx, 0.72 + 1.1 * tr.sc, tr.tz);
+    tTrunk.castShadow = true;
+    islandGroup.add(tTrunk);
+    const cMat = ti % 2 === 0 ? islandFoliageMat : islandFoliageLightMat;
+    const c1 = new THREE.Mesh(track(new THREE.DodecahedronGeometry(1.35 * tr.sc, 1)), cMat);
+    c1.position.set(tr.tx, 0.72 + 2.6 * tr.sc, tr.tz);
+    c1.castShadow = true;
+    islandGroup.add(c1);
+    const c2 = new THREE.Mesh(track(new THREE.DodecahedronGeometry(0.95 * tr.sc, 1)), islandFoliageLightMat);
+    c2.position.set(tr.tx + 0.55 * tr.sc, 0.72 + 3.05 * tr.sc, tr.tz - 0.35 * tr.sc);
+    islandGroup.add(c2);
+  });
+
+  // Brass Temple Bell Frame in Courtyard
+  [-0.55, 0.55].forEach((bx) => {
+    const bp = new THREE.Mesh(track(new THREE.CylinderGeometry(0.055, 0.065, 2.0, 6)), woodMat);
+    bp.position.set(2.85 + bx, 1.72, -2.55);
+    islandGroup.add(bp);
+  });
+  const bellBeam = new THREE.Mesh(track(new THREE.BoxGeometry(1.4, 0.12, 0.12)), woodMat);
+  bellBeam.position.set(2.85, 2.68, -2.55);
+  islandGroup.add(bellBeam);
+  const bell = new THREE.Mesh(track(new THREE.ConeGeometry(0.24, 0.38, 10)), islandGoldMat);
+  bell.position.set(2.85, 2.38, -2.55);
+  islandGroup.add(bell);
+
+  lakeGroup.add(islandGroup);
+  // Keep players and aircraft from clipping through Tal Barahi Island Temple
+  obstacles.push({
+    minX: PHEWA_LAKE.cx + 4.0 - 2.3,
+    maxX: PHEWA_LAKE.cx + 4.0 + 2.3,
+    minZ: PHEWA_LAKE.cz - 2.0 - 1.85,
+    maxZ: PHEWA_LAKE.cz - 2.0 + 2.45,
+  });
+  aircraftBuildings.push({
+    minX: PHEWA_LAKE.cx + 4.0 - 2.6,
+    maxX: PHEWA_LAKE.cx + 4.0 + 2.6,
+    minZ: PHEWA_LAKE.cz - 2.0 - 2.2,
+    maxZ: PHEWA_LAKE.cz - 2.0 + 2.6,
+    maxY: 7.5,
+  });
+
+  // --- DUAL SCENIC WOODEN BOATING PIERS ---
+  const addLakePier = (px: number, pz: number, w: number, len: number, alongZ: boolean) => {
+    const pDeck = new THREE.Mesh(track(new THREE.BoxGeometry(alongZ ? w : len, 0.18, alongZ ? len : w)), woodMat);
+    pDeck.position.set(px, 0.24, pz);
+    pDeck.receiveShadow = true;
+    lakeGroup.add(pDeck);
+
+    const steps = 4;
+    for (let s = 0; s < steps; s++) {
+      const f = -0.45 + (s / (steps - 1)) * 0.9;
+      [-w * 0.44, w * 0.44].forEach((side) => {
+        const postX = alongZ ? px + side : px + f * len;
+        const postZ = alongZ ? pz + f * len : pz + side;
+        const post = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.1, 0.86, 7)), woodMat);
+        post.position.set(postX, 0.42, postZ);
+        lakeGroup.add(post);
+        if (s === 0 || s === steps - 1) {
+          const glow = new THREE.Mesh(track(new THREE.SphereGeometry(0.11, 7, 7)), templeDiyoMat);
+          glow.position.set(postX, 0.9, postZ);
+          lakeGroup.add(glow);
+        }
+        const wx = PHEWA_LAKE.cx + postX;
+        const wz = PHEWA_LAKE.cz + postZ;
+        obstacles.push({ minX: wx - 0.14, maxX: wx + 0.14, minZ: wz - 0.14, maxZ: wz + 0.14 });
+      });
+    }
+  };
+
+  // North-East Main Boating Ghat Pier (connects directly from Pokhara promenade at z=22 into deep water!)
+  addLakePier(34.0, -49.0, 3.6, 22.0, true);
+  // T-head mooring dock at the end of Main Ghat Pier (world x=-200, z=44)
+  addLakePier(34.0, -38.0, 2.6, 14.0, false);
+  // West Lakeside Viewpoint Pier (world x=-300, z=78)
+  addLakePier(-66.0, -4.0, 2.8, 13.5, false);
+
+  // --- FLEET OF 7 RIDEABLE, WATER-LOCKED ROOMY REALISTIC NEPALI DOONGA BOATS ---
+  const phewaBoats: PhewaBoatRig[] = [];
+  const boatWakeGeo = track(new THREE.RingGeometry(0.65, 1.35, 18, 1, Math.PI * 0.62, Math.PI * 0.76));
+  boatWakeGeo.rotateX(-Math.PI / 2);
+  const boatWakeMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  // 4 larger moored boats strictly inside Phewa Lake water right beside the wooden piers
+  [
+    { bx: 29.0, bz: -33.2, rot: 0.25, col: 0xdc2626, stripe: 0xfef3c7, name: 'PHEWA · 01', ph: 0.3 },
+    { bx: 39.2, bz: -33.2, rot: -0.22, col: 0xd97706, stripe: 0xfef9c3, name: 'MACHHA · 02', ph: 2.1 },
+    { bx: 24.5, bz: -39.2, rot: 1.48, col: 0x0f766e, stripe: 0xe0f2fe, name: 'TAAL · 03', ph: 3.8 },
+    { bx: -57.2, bz: -0.4, rot: 0.95, col: 0x2563eb, stripe: 0xeff6ff, name: 'SARANG · 04', ph: 5.0 },
+  ].forEach((bt, idx) => {
+    const safe = clampToPhewaLakeWater(PHEWA_LAKE.cx + bt.bx, PHEWA_LAKE.cz + bt.bz, 4.8);
+    const localX = safe.x - PHEWA_LAKE.cx;
+    const localZ = safe.z - PHEWA_LAKE.cz;
     const bGrp = createDetailedNepaliBoat(track, {
       hullColor: bt.col,
       accentColor: 0xfbbf24,
@@ -1668,15 +2275,543 @@ export function createCityWorld(
       canopyCreamColor: bt.stripe,
       label: bt.name,
       hasBasket: false,
-      length: 3.35,
-      beam: 1.08,
+      length: 5.05,
+      beam: 1.76,
     });
-    bGrp.position.set(bt.bx, 0.13, bt.bz);
-    bGrp.rotation.y = bt.ph * 0.4;
+    const wakeMesh = new THREE.Mesh(boatWakeGeo, boatWakeMat);
+    wakeMesh.position.set(0, -0.055, -2.35);
+    wakeMesh.visible = false;
+    bGrp.add(wakeMesh);
+    bGrp.position.set(localX, 0.175, localZ);
+    bGrp.rotation.y = bt.rot;
     lakeGroup.add(bGrp);
-    lakeBoats.push({ group: bGrp, baseY: 0.13, phase: bt.ph });
+    phewaBoats.push({
+      id: idx + 1,
+      label: bt.name,
+      group: bGrp,
+      x: safe.x,
+      z: safe.z,
+      y: 0.175,
+      yaw: bt.rot,
+      speed: 0,
+      homeX: safe.x,
+      homeZ: safe.z,
+      homeYaw: bt.rot,
+      phase: bt.ph,
+      isCruising: false,
+      orbitRx: 0,
+      orbitRz: 0,
+      orbitSpeed: 0,
+      orbitAngle: 0,
+      orbitDir: 1,
+      riddenByPlayer: false,
+      parkedByPlayer: false,
+      wakeMesh,
+    });
   });
-  pokharaGroup.add(lakeGroup);
+
+  // 3 actively cruising spacious tourist Doonga boats gliding across the huge lake around Tal Barahi Island!
+  [
+    { rx: 24.5, rz: 19.0, speed: 0.088, angle0: 0.4, dir: 1, col: 0xe11d48, stripe: 0xfff1f2, name: 'BARAHI · 05', ph: 0.9 },
+    { rx: 36.5, rz: 28.0, speed: 0.068, angle0: 2.5, dir: -1, col: 0x0284c7, stripe: 0xf0f9ff, name: 'ANNAPURNA · 06', ph: 2.8 },
+    { rx: 49.0, rz: 37.5, speed: 0.056, angle0: 4.7, dir: 1, col: 0x16a34a, stripe: 0xf0fdf4, name: 'HIMAL · 08', ph: 4.4 },
+  ].forEach((bt, idx) => {
+    const startWX = TAL_BARAHI_ISLAND.cx + Math.cos(bt.angle0) * bt.rx;
+    const startWZ = TAL_BARAHI_ISLAND.cz + Math.sin(bt.angle0) * bt.rz;
+    const safe = clampToPhewaLakeWater(startWX, startWZ, 5.2);
+    const localX = safe.x - PHEWA_LAKE.cx;
+    const localZ = safe.z - PHEWA_LAKE.cz;
+    const tx = -Math.sin(bt.angle0) * bt.rx * bt.dir;
+    const tz = Math.cos(bt.angle0) * bt.rz * bt.dir;
+    const startYaw = Math.atan2(tx, tz);
+    const bGrp = createDetailedNepaliBoat(track, {
+      hullColor: bt.col,
+      accentColor: 0xfbbf24,
+      woodColor: 0x6b3b1e,
+      canopy: true,
+      canopyStripeColor: bt.col,
+      canopyCreamColor: bt.stripe,
+      label: bt.name,
+      hasBasket: true,
+      length: 5.25,
+      beam: 1.84,
+    });
+    const wakeMesh = new THREE.Mesh(boatWakeGeo, boatWakeMat);
+    wakeMesh.position.set(0, -0.055, -2.45);
+    bGrp.add(wakeMesh);
+    bGrp.position.set(localX, 0.175, localZ);
+    bGrp.rotation.y = startYaw;
+    lakeGroup.add(bGrp);
+    phewaBoats.push({
+      id: 5 + idx,
+      label: bt.name,
+      group: bGrp,
+      x: safe.x,
+      z: safe.z,
+      y: 0.175,
+      yaw: startYaw,
+      speed: bt.speed * bt.rx,
+      homeX: safe.x,
+      homeZ: safe.z,
+      homeYaw: startYaw,
+      phase: bt.ph,
+      isCruising: true,
+      orbitRx: bt.rx,
+      orbitRz: bt.rz,
+      orbitSpeed: bt.speed,
+      orbitAngle: bt.angle0,
+      orbitDir: bt.dir,
+      riddenByPlayer: false,
+      parkedByPlayer: false,
+      wakeMesh,
+    });
+  });
+
+  // --- SHORELINE GRANITE BOULDERS, CATTAIL REEDS & LOTUS LILY PADS ---
+  const lakeBoulderMat = track(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 }));
+  const reedStalkMat = track(new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.85 }));
+  const reedHeadMat = track(new THREE.MeshStandardMaterial({ color: 0x5c2d12, roughness: 0.95 }));
+  const lilyPadMat = track(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.68 }));
+  const lotusPinkMat = track(new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.55 }));
+
+  const boulderAngles = [0.22, 0.55, 0.92, 1.35, 1.82, 2.25, 2.68, 3.05, 3.45, 3.85, 4.18, 4.55, 5.95];
+  const boulderGeo = track(new THREE.DodecahedronGeometry(1, 1));
+  boulderAngles.forEach((a, bi) => {
+    const rFactor = 0.985 + (bi % 3) * 0.02;
+    const bx = Math.cos(a) * PHEWA_LAKE.rx * rFactor;
+    const bz = Math.sin(a) * PHEWA_LAKE.rz * rFactor;
+    const sc = 0.65 + (bi % 4) * 0.28;
+    const rock = new THREE.Mesh(boulderGeo, lakeBoulderMat);
+    rock.position.set(bx, sc * 0.26, bz);
+    rock.scale.set(sc * 1.25, sc * 0.62, sc * 0.95);
+    rock.rotation.set(bi * 0.4, bi * 1.1, 0);
+    phewaLakeDetailGroup.add(rock);
+  });
+
+  // Cattail reeds in natural marshy bays (West, South & East corners)
+  const reedGeo = track(new THREE.CylinderGeometry(0.022, 0.036, 1.15, 5));
+  const reedTipGeo = track(new THREE.CylinderGeometry(0.048, 0.048, 0.24, 6));
+  const reedBays = [0.7, 1.1, 1.65, 2.1, 2.55, 2.9, 3.4, 3.8];
+  reedBays.forEach((a, ri) => {
+    const baseX = Math.cos(a) * (PHEWA_LAKE.rx - 1.2);
+    const baseZ = Math.sin(a) * (PHEWA_LAKE.rz - 1.2);
+    for (let k = 0; k < 5; k++) {
+      const ox = ((k * 37 + ri * 11) % 10 - 5) * 0.42;
+      const oz = ((k * 53 + ri * 7) % 10 - 5) * 0.42;
+      const stalk = new THREE.Mesh(reedGeo, reedStalkMat);
+      stalk.position.set(baseX + ox, 0.56, baseZ + oz);
+      stalk.rotation.z = (k - 2) * 0.07;
+      phewaLakeDetailGroup.add(stalk);
+      if (k % 2 === 0) {
+        const tip = new THREE.Mesh(reedTipGeo, reedHeadMat);
+        tip.position.set(baseX + ox - (k - 2) * 0.04, 1.04, baseZ + oz);
+        phewaLakeDetailGroup.add(tip);
+      }
+    }
+  });
+
+  // Floating lotus lily pads & pink lotus blossoms in calm lakeside coves
+  const padGeo = track(new THREE.CircleGeometry(0.46, 10, 0.25, Math.PI * 1.82));
+  const lotusGeo = track(new THREE.ConeGeometry(0.18, 0.24, 6));
+  const lilyClusters = [
+    { cx: -42, cz: 26 },
+    { cx: -48, cz: -22 },
+    { cx: -18, cz: 38 },
+    { cx: 24, cz: 32 },
+    { cx: 48, cz: 10 },
+    { cx: -10, cz: -14 },
+    { cx: 34, cz: -20 },
+    { cx: -28, cz: -38 },
+  ];
+  lilyClusters.forEach((cl, ci) => {
+    for (let p = 0; p < 5; p++) {
+      const px = cl.cx + Math.cos(p * 1.3 + ci) * 1.45;
+      const pz = cl.cz + Math.sin(p * 1.7 + ci) * 1.25;
+      const pad = new THREE.Mesh(padGeo, lilyPadMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.rotation.z = p * 1.1;
+      pad.scale.setScalar(0.75 + (p % 3) * 0.25);
+      pad.position.set(px, 0.125, pz);
+      phewaLakeDetailGroup.add(pad);
+      if (p % 2 === 0) {
+        const bloom = new THREE.Mesh(lotusGeo, lotusPinkMat);
+        bloom.rotation.x = Math.PI;
+        bloom.position.set(px, 0.21, pz);
+        phewaLakeDetailGroup.add(bloom);
+      }
+    }
+  });
+
+  // --- 24 REALISTIC SCULPTED HIMALAYAN LAKE FISH (Golden Mahseer, Rainbow Trout, Royal Koi) ---
+  const createLakeFishTexture = (species: 'mahseer' | 'trout' | 'koi'): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createLinearGradient(0, 0, 0, 128);
+      if (species === 'mahseer') {
+        grad.addColorStop(0.0, '#78350f');
+        grad.addColorStop(0.32, '#d97706');
+        grad.addColorStop(0.62, '#fbbf24');
+        grad.addColorStop(1.0, '#fef3c7');
+      } else if (species === 'trout') {
+        grad.addColorStop(0.0, '#1e3a5f');
+        grad.addColorStop(0.35, '#475569');
+        grad.addColorStop(0.55, '#fb7185');
+        grad.addColorStop(0.8, '#cbd5e1');
+        grad.addColorStop(1.0, '#f8fafc');
+      } else {
+        grad.addColorStop(0.0, '#f8fafc');
+        grad.addColorStop(0.55, '#fff7ed');
+        grad.addColorStop(1.0, '#e2e8f0');
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 128);
+
+      // Delicate fish scale diamond shimmer pattern
+      ctx.strokeStyle =
+        species === 'mahseer'
+          ? 'rgba(255,247,205,0.34)'
+          : species === 'trout'
+            ? 'rgba(224,242,254,0.28)'
+            : 'rgba(254,202,202,0.25)';
+      ctx.lineWidth = 1.2;
+      for (let sy = 8; sy < 118; sy += 12) {
+        for (let sx = 0; sx < 256; sx += 16) {
+          const ox = ((sy / 12) % 2) * 8;
+          ctx.beginPath();
+          ctx.arc(sx + ox, sy, 8, -0.7, 0.7);
+          ctx.stroke();
+        }
+      }
+
+      if (species === 'trout') {
+        // Dark trout speckles across dorsal back & upper flank
+        ctx.fillStyle = 'rgba(15,23,42,0.62)';
+        for (let i = 0; i < 48; i++) {
+          const px = (i * 41) % 256;
+          const py = 10 + ((i * 23) % 52);
+          ctx.beginPath();
+          ctx.arc(px, py, 1.8 + (i % 2) * 0.9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (species === 'koi') {
+        // Authentic Kohaku vermilion-red patches + black Sanke ink accents
+        ctx.fillStyle = '#dc2626';
+        [
+          [42, 40, 32, 22],
+          [122, 34, 42, 26],
+          [206, 46, 28, 22],
+        ].forEach(([cx, cy, rx, ry]) => {
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rx, ry, 0.25, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.fillStyle = '#1e293b';
+        [
+          [82, 52, 11, 7],
+          [168, 42, 14, 9],
+        ].forEach(([cx, cy, rx, ry]) => {
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rx, ry, -0.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+
+      // Subtle operculum gill cover curve near nose (+Z side)
+      ctx.strokeStyle = 'rgba(30,41,59,0.5)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(198, 64, 24, Math.PI * 0.72, Math.PI * 1.28);
+      ctx.stroke();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  // Sculpted contoured Himalayan fish body (LatheGeometry, +Z nose)
+  const lakeFishPts = [
+    new THREE.Vector2(0.0, -0.34),
+    new THREE.Vector2(0.036, -0.26),
+    new THREE.Vector2(0.088, -0.12),
+    new THREE.Vector2(0.118, 0.04),
+    new THREE.Vector2(0.106, 0.19),
+    new THREE.Vector2(0.056, 0.29),
+    new THREE.Vector2(0.0, 0.35),
+  ];
+  const lakeFishBodyGeo = track(new THREE.LatheGeometry(lakeFishPts, 14));
+  lakeFishBodyGeo.rotateX(Math.PI / 2);
+  lakeFishBodyGeo.scale(0.46, 0.94, 1.0);
+
+  // Swept dorsal fin
+  const lDorsalShape = new THREE.Shape();
+  lDorsalShape.moveTo(0, 0);
+  lDorsalShape.lineTo(-0.08, 0.13);
+  lDorsalShape.lineTo(-0.24, 0.07);
+  lDorsalShape.lineTo(-0.22, 0);
+  lDorsalShape.closePath();
+  const lakeDorsalGeo = track(new THREE.ShapeGeometry(lDorsalShape));
+  lakeDorsalGeo.rotateY(Math.PI / 2);
+
+  // Forked caudal tail fin
+  const lTailShape = new THREE.Shape();
+  lTailShape.moveTo(0, 0);
+  lTailShape.lineTo(0.16, -0.19);
+  lTailShape.lineTo(0.06, -0.13);
+  lTailShape.lineTo(0, -0.21);
+  lTailShape.lineTo(-0.06, -0.13);
+  lTailShape.lineTo(-0.16, -0.19);
+  lTailShape.closePath();
+  const lakeTailGeo = track(new THREE.ShapeGeometry(lTailShape));
+  lakeTailGeo.rotateY(Math.PI / 2);
+  lakeTailGeo.rotateX(Math.PI / 2);
+
+  // Angled paired pectoral & pelvic fins
+  const lPecShape = new THREE.Shape();
+  lPecShape.moveTo(0, 0);
+  lPecShape.lineTo(0.15, -0.05);
+  lPecShape.lineTo(0.11, -0.14);
+  lPecShape.lineTo(0, -0.04);
+  lPecShape.closePath();
+  const lakePecGeo = track(new THREE.ShapeGeometry(lPecShape));
+  lakePecGeo.rotateX(-Math.PI / 2);
+
+  const lakeAnalGeo = track(new THREE.BoxGeometry(0.012, 0.05, 0.08));
+  const lakeFishEyeGeo = track(new THREE.SphereGeometry(0.02, 8, 8));
+  const lakeFishIrisGeo = track(new THREE.SphereGeometry(0.013, 7, 7));
+  const fishEyeWhiteMat = track(new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.12 }));
+  const fishEyePupilMat = track(new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.08, metalness: 0.4 }));
+
+  const lakeFishSpecies = [
+    {
+      body: track(
+        new THREE.MeshStandardMaterial({
+          map: track(createLakeFishTexture('mahseer')),
+          roughness: 0.18,
+          metalness: 0.62,
+          emissive: 0x92400e,
+          emissiveIntensity: 0.08,
+        })
+      ),
+      fin: track(
+        new THREE.MeshStandardMaterial({
+          color: 0xfbbf24,
+          roughness: 0.3,
+          transparent: true,
+          opacity: 0.88,
+          side: THREE.DoubleSide,
+        })
+      ),
+    },
+    {
+      body: track(
+        new THREE.MeshStandardMaterial({
+          map: track(createLakeFishTexture('trout')),
+          roughness: 0.16,
+          metalness: 0.68,
+          emissive: 0x0369a1,
+          emissiveIntensity: 0.08,
+        })
+      ),
+      fin: track(
+        new THREE.MeshStandardMaterial({
+          color: 0xfda4af,
+          roughness: 0.32,
+          transparent: true,
+          opacity: 0.86,
+          side: THREE.DoubleSide,
+        })
+      ),
+    },
+    {
+      body: track(
+        new THREE.MeshStandardMaterial({
+          map: track(createLakeFishTexture('koi')),
+          roughness: 0.2,
+          metalness: 0.38,
+          emissive: 0x991b1b,
+          emissiveIntensity: 0.06,
+        })
+      ),
+      fin: track(
+        new THREE.MeshStandardMaterial({
+          color: 0xfef3c7,
+          roughness: 0.3,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+        })
+      ),
+    },
+  ];
+
+  const fishSplashGeo = track(new THREE.RingGeometry(0.18, 0.34, 18));
+  fishSplashGeo.rotateX(-Math.PI / 2);
+  const fishSplashMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.72, depthWrite: false })
+  );
+
+  const lakeFish: {
+    group: THREE.Group;
+    tailPivot: THREE.Group;
+    pecL: THREE.Mesh;
+    pecR: THREE.Mesh;
+    cx: number;
+    cz: number;
+    rx: number;
+    rz: number;
+    speed: number;
+    phase: number;
+    dir: number;
+    leaper: boolean;
+    splashRing?: THREE.Mesh;
+  }[] = [];
+
+  for (let fi = 0; fi < 24; fi++) {
+    const sp = lakeFishSpecies[fi % lakeFishSpecies.length];
+    const fg = new THREE.Group();
+    const sc = 0.92 + (fi % 4) * 0.2;
+    fg.scale.setScalar(sc);
+
+    const body = new THREE.Mesh(lakeFishBodyGeo, sp.body);
+    fg.add(body);
+
+    const dorsal = new THREE.Mesh(lakeDorsalGeo, sp.fin);
+    dorsal.position.set(0, 0.095, 0.06);
+    fg.add(dorsal);
+
+    const pecL = new THREE.Mesh(lakePecGeo, sp.fin);
+    pecL.position.set(-0.048, -0.025, 0.11);
+    pecL.rotation.y = 0.4;
+    fg.add(pecL);
+
+    const pecR = new THREE.Mesh(lakePecGeo, sp.fin);
+    pecR.scale.x = -1;
+    pecR.position.set(0.048, -0.025, 0.11);
+    pecR.rotation.y = -0.4;
+    fg.add(pecR);
+
+    [-0.024, 0.024].forEach((px) => {
+      const pelvic = new THREE.Mesh(lakePecGeo, sp.fin);
+      pelvic.scale.set(px < 0 ? 0.55 : -0.55, 0.55, 0.55);
+      pelvic.position.set(px, -0.072, -0.02);
+      fg.add(pelvic);
+    });
+
+    const anal = new THREE.Mesh(lakeAnalGeo, sp.fin);
+    anal.position.set(0, -0.078, -0.14);
+    anal.rotation.x = 0.35;
+    fg.add(anal);
+
+    [-0.036, 0.036].forEach((ex) => {
+      const eyeW = new THREE.Mesh(lakeFishEyeGeo, fishEyeWhiteMat);
+      eyeW.position.set(ex, 0.028, 0.24);
+      fg.add(eyeW);
+      const eyeP = new THREE.Mesh(lakeFishIrisGeo, fishEyePupilMat);
+      eyeP.position.set(ex + (ex > 0 ? 0.01 : -0.01), 0.03, 0.248);
+      fg.add(eyeP);
+    });
+
+    const tailPivot = new THREE.Group();
+    tailPivot.position.set(0, 0, -0.29);
+    const tailFin = new THREE.Mesh(lakeTailGeo, sp.fin);
+    tailPivot.add(tailFin);
+    fg.add(tailPivot);
+
+    const ang = (fi / 24) * Math.PI * 2;
+    const rawCx = Math.cos(ang) * (22 + (fi % 3) * 14);
+    const rawCz = Math.sin(ang) * (16 + (fi % 2) * 12);
+    const safeFish = clampToPhewaLakeWater(PHEWA_LAKE.cx + rawCx, PHEWA_LAKE.cz + rawCz, 6.2);
+    const fcx = safeFish.x - PHEWA_LAKE.cx;
+    const fcz = safeFish.z - PHEWA_LAKE.cz;
+    fg.position.set(fcx, 0.072, fcz);
+    phewaLakeDetailGroup.add(fg);
+
+    const leaper = fi === 2 || fi === 8 || fi === 15 || fi === 21;
+    let splashRing: THREE.Mesh | undefined;
+    if (leaper) {
+      splashRing = new THREE.Mesh(fishSplashGeo, fishSplashMat);
+      splashRing.position.set(fcx, 0.125, fcz);
+      splashRing.visible = false;
+      phewaLakeDetailGroup.add(splashRing);
+    }
+
+    lakeFish.push({
+      group: fg,
+      tailPivot,
+      pecL,
+      pecR,
+      cx: fcx,
+      cz: fcz,
+      rx: 3.1 + (fi % 3) * 1.1,
+      rz: 2.0 + (fi % 2) * 0.9,
+      speed: 0.44 + (fi % 4) * 0.13,
+      phase: fi * 1.15,
+      dir: fi % 2 === 0 ? 1 : -1,
+      leaper,
+      splashRing,
+    });
+  }
+
+  // Mallard ducks gliding gracefully with soft white V-wake ripples
+  const lakeDucks: {
+    group: THREE.Group;
+    cx: number;
+    cz: number;
+    rx: number;
+    rz: number;
+    speed: number;
+    phase: number;
+  }[] = [];
+  const duckBodyGeo = track(new THREE.SphereGeometry(0.18, 8, 7));
+  duckBodyGeo.scale(0.95, 0.72, 1.45);
+  const duckHeadGeo = track(new THREE.SphereGeometry(0.1, 8, 7));
+  const duckBillGeo = track(new THREE.ConeGeometry(0.05, 0.14, 5));
+  duckBillGeo.rotateX(Math.PI / 2);
+  const duckWakeGeo = track(new THREE.RingGeometry(0.22, 0.34, 12, 1, Math.PI * 0.65, Math.PI * 0.7));
+  duckWakeGeo.rotateX(-Math.PI / 2);
+  const duckBodyMat = track(new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.78 }));
+  const duckHeadMat = track(new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.55 }));
+  const duckBillMat = track(new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 }));
+  const duckWakeMat = track(
+    new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.45, depthWrite: false })
+  );
+  for (let di = 0; di < 8; di++) {
+    const dg = new THREE.Group();
+    const dBody = new THREE.Mesh(duckBodyGeo, duckBodyMat);
+    dBody.position.y = 0.14;
+    dg.add(dBody);
+    const dHead = new THREE.Mesh(duckHeadGeo, di % 2 === 0 ? duckHeadMat : duckBodyMat);
+    dHead.position.set(0, 0.28, 0.22);
+    dg.add(dHead);
+    const dBill = new THREE.Mesh(duckBillGeo, duckBillMat);
+    dBill.position.set(0, 0.27, 0.34);
+    dg.add(dBill);
+    const wake = new THREE.Mesh(duckWakeGeo, duckWakeMat);
+    wake.position.set(0, 0.122, -0.05);
+    dg.add(wake);
+    const dang = (di / 8) * Math.PI * 2;
+    const dcx = Math.cos(dang) * (18 + (di % 2) * 11);
+    const dcz = Math.sin(dang) * (11 + (di % 3) * 5);
+    dg.position.set(dcx, 0, dcz);
+    phewaLakeDetailGroup.add(dg);
+    lakeDucks.push({
+      group: dg,
+      cx: dcx,
+      cz: dcz,
+      rx: 4.5 + (di % 3) * 1.8,
+      rz: 3.1 + (di % 2) * 1.4,
+      speed: 0.24 + (di % 3) * 0.08,
+      phase: di * 0.9,
+    });
+  }
+
+  // Offset detailGroup so fish/ducks/reeds/lotus/boulders share exact lake-centered coords
+  phewaLakeDetailGroup.position.set(PHEWA_LAKE.cx, 0, PHEWA_LAKE.cz);
+  phewaLakeZoneGroup.add(lakeGroup);
 
   // =========================================================================
   // 5. FOUR COMPOSITE 3D CITIES ("CITY CITY GARERA")
@@ -1696,117 +2831,257 @@ export function createCityWorld(
     signColor?: string;
   }
 
+  const cityFacadeTex = track(createCityFacadeTexture());
+  const cityTankMat = track(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4, metalness: 0.18 }));
+  const citySolarMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: 0x1e3a8a, emissiveIntensity: 0.16, roughness: 0.22, metalness: 0.72 })
+  );
+  const citySteelMat = track(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.42, metalness: 0.65 }));
+  const cityWallMatCache = new Map<number, THREE.MeshStandardMaterial>();
+  const cityAccentMatCache = new Map<number, THREE.MeshStandardMaterial>();
+  const cityAwningMatCache = new Map<number, THREE.MeshStandardMaterial>();
+
+  const getCityWallMat = (hex: number) => {
+    let m = cityWallMatCache.get(hex);
+    if (!m) {
+      m = track(new THREE.MeshStandardMaterial({ color: hex, map: cityFacadeTex, roughness: 0.72 }));
+      cityWallMatCache.set(hex, m);
+    }
+    return m;
+  };
+  const getCityAccentMat = (hex: number) => {
+    let m = cityAccentMatCache.get(hex);
+    if (!m) {
+      m = track(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.42, metalness: 0.25 }));
+      cityAccentMatCache.set(hex, m);
+    }
+    return m;
+  };
+  const getCityAwningMat = (hex: number) => {
+    let m = cityAwningMatCache.get(hex);
+    if (!m) {
+      m = track(new THREE.MeshStandardMaterial({ map: track(createAwningStripeTexture(hex)), roughness: 0.65 }));
+      cityAwningMatCache.set(hex, m);
+    }
+    return m;
+  };
+
   const addCompositeCityBuilding = (b: BuildingSpec, targetParent: THREE.Group = group) => {
     const grp = new THREE.Group();
     grp.position.set(b.x, 0, b.z);
     if (b.rotY) grp.rotation.y = b.rotY;
 
-    const wallMat = track(new THREE.MeshStandardMaterial({ color: b.wallHex, roughness: 0.74 }));
-    const accentMat = track(
-      new THREE.MeshStandardMaterial({ color: b.accentHex, roughness: 0.42, metalness: 0.25 })
-    );
+    const wallMat = getCityWallMat(b.wallHex);
+    const accentMat = getCityAccentMat(b.accentHex);
+    const awningMat = getCityAwningMat(b.accentHex);
 
-    // 1. Stone Foundation Plinth
-    const plinth = new THREE.Mesh(track(new THREE.BoxGeometry(b.w + 0.45, 0.36, b.d + 0.45)), stoneMat);
+    // 1. Stone Foundation Plinth + Front Entrance Step
+    const plinth = new THREE.Mesh(track(new THREE.BoxGeometry(b.w + 0.52, 0.36, b.d + 0.52)), stoneMat);
     plinth.position.y = 0.18;
     plinth.receiveShadow = true;
     grp.add(plinth);
+    const entryStep = new THREE.Mesh(track(new THREE.BoxGeometry(Math.min(b.w * 0.52, 3.2), 0.18, 0.62)), stoneMat);
+    entryStep.position.set(0, 0.09, b.d * 0.5 + 0.36);
+    grp.add(entryStep);
 
-    // 2. Main Structural Body
+    // 2. Main Structural Body + 4 Projecting Corner Pilaster Columns
     const mainBody = new THREE.Mesh(track(new THREE.BoxGeometry(b.w, b.h, b.d)), wallMat);
     mainBody.position.y = 0.36 + b.h * 0.5;
     mainBody.castShadow = true;
     mainBody.receiveShadow = true;
     grp.add(mainBody);
 
-    // 3. Recessed Architectural Cornice Bands & Multi-Floor Illuminated Windows
+    const pilGeo = track(new THREE.BoxGeometry(0.32, b.h + 0.12, 0.32));
+    [
+      [-b.w * 0.5, -b.d * 0.5],
+      [b.w * 0.5, -b.d * 0.5],
+      [-b.w * 0.5, b.d * 0.5],
+      [b.w * 0.5, b.d * 0.5],
+    ].forEach(([px, pz]) => {
+      const pil = new THREE.Mesh(pilGeo, accentMat);
+      pil.position.set(px, 0.36 + b.h * 0.5, pz);
+      grp.add(pil);
+    });
+
+    // 3. Cornice Bands, Framed Windows with Mullions & Projecting Sills, and Real Balconies!
     const floors = Math.max(2, Math.round(b.h / 2.65));
     const cols = Math.max(2, Math.floor(b.w / 2.2));
+    const sideCols = Math.max(2, Math.floor(b.d / 2.6));
+    const floorH = b.h / floors;
+    const winFrameGeo = track(new THREE.BoxGeometry(1.08, 1.16, b.d + 0.11));
+    const winGlassGeo = track(new THREE.BoxGeometry(0.92, 1.0, b.d + 0.14));
+    const winSillGeo = track(new THREE.BoxGeometry(1.22, 0.08, b.d + 0.24));
+    const winMullGeo = track(new THREE.BoxGeometry(0.06, 1.04, b.d + 0.16));
+    const sideWinFrameGeo = track(new THREE.BoxGeometry(b.w + 0.11, 1.04, 1.08));
+    const sideWinGlassGeo = track(new THREE.BoxGeometry(b.w + 0.14, 0.9, 0.92));
+
     for (let fl = 0; fl < floors; fl++) {
-      const fy = 0.36 + (fl + 0.55) * (b.h / floors);
+      const floorBaseY = 0.36 + fl * floorH;
+      const fy = floorBaseY + floorH * 0.54;
       if (fl > 0) {
         const ledge = new THREE.Mesh(
-          track(new THREE.BoxGeometry(b.w + 0.26, 0.14, b.d + 0.26)),
+          track(new THREE.BoxGeometry(b.w + 0.3, 0.16, b.d + 0.3)),
           accentMat
         );
-        ledge.position.y = 0.36 + fl * (b.h / floors);
+        ledge.position.y = floorBaseY;
         grp.add(ledge);
       }
       if (fl === 0) {
-        // Ground-floor glass shopfront / doorway + awning
-        const doorGlass = new THREE.Mesh(
-          track(new THREE.BoxGeometry(Math.min(b.w * 0.55, 2.8), 1.85, b.d + 0.08)),
-          glassCurtainMat
-        );
+        // Ground-floor double glass lobby/shopfront with vertical center mullion, warm sconce lamps & striped awning
+        const doorW = Math.min(b.w * 0.56, 3.0);
+        const doorFrame = new THREE.Mesh(track(new THREE.BoxGeometry(doorW + 0.24, 2.02, b.d + 0.1)), darkTrimMat);
+        doorFrame.position.set(0, 1.38, 0);
+        grp.add(doorFrame);
+        const doorGlass = new THREE.Mesh(track(new THREE.BoxGeometry(doorW, 1.84, b.d + 0.13)), glassCurtainMat);
         doorGlass.position.set(0, 1.32, 0);
         grp.add(doorGlass);
+        const doorMull = new THREE.Mesh(track(new THREE.BoxGeometry(0.08, 1.88, b.d + 0.16)), darkTrimMat);
+        doorMull.position.set(0, 1.34, 0);
+        grp.add(doorMull);
 
-        const awning = new THREE.Mesh(
-          track(new THREE.BoxGeometry(Math.min(b.w * 0.75, 4.4), 0.14, 1.15)),
-          accentMat
-        );
-        awning.position.set(0, 2.48, b.d * 0.5 + 0.55);
-        awning.rotation.x = 0.18;
+        // Warm entrance wall sconce lanterns flanking the doorway
+        [-doorW * 0.5 - 0.38, doorW * 0.5 + 0.38].forEach((sx) => {
+          const sconce = new THREE.Mesh(track(new THREE.SphereGeometry(0.11, 7, 7)), windowGlowMat);
+          sconce.position.set(sx, 1.92, b.d * 0.5 + 0.12);
+          grp.add(sconce);
+        });
+
+        // Striped storefront awning + angled steel support struts
+        const awnW = Math.min(b.w * 0.78, 4.5);
+        const awning = new THREE.Mesh(track(new THREE.BoxGeometry(awnW, 0.12, 1.24)), awningMat);
+        awning.position.set(0, 2.48, b.d * 0.5 + 0.6);
+        awning.rotation.x = 0.22;
         grp.add(awning);
+        [-awnW * 0.42, awnW * 0.42].forEach((ax) => {
+          const strut = new THREE.Mesh(track(new THREE.CylinderGeometry(0.025, 0.025, 0.78, 6)), citySteelMat);
+          strut.position.set(ax, 2.15, b.d * 0.5 + 0.48);
+          strut.rotation.x = 0.85;
+          grp.add(strut);
+        });
       } else {
         for (let c = 0; c < cols; c++) {
-          const wx = (c - (cols - 1) * 0.5) * (b.w / (cols + 0.4));
-          const win = new THREE.Mesh(
-            track(new THREE.BoxGeometry(0.95, 1.05, b.d + 0.08)),
-            windowGlowMat
-          );
+          const wx = (c - (cols - 1) * 0.5) * (b.w / (cols + 0.35));
+          const wf = new THREE.Mesh(winFrameGeo, darkTrimMat);
+          wf.position.set(wx, fy, 0);
+          grp.add(wf);
+          const win = new THREE.Mesh(winGlassGeo, windowGlowMat);
           win.position.set(wx, fy, 0);
           grp.add(win);
+          const mull = new THREE.Mesh(winMullGeo, darkTrimMat);
+          mull.position.set(wx, fy, 0);
+          grp.add(mull);
+          const sill = new THREE.Mesh(winSillGeo, accentMat);
+          sill.position.set(wx, fy - 0.54, 0);
+          grp.add(sill);
         }
-        // Side glass bands on wide towers
-        const sideWin = new THREE.Mesh(
-          track(new THREE.BoxGeometry(b.w + 0.08, 0.92, b.d * 0.58)),
-          windowGlowMat
-        );
-        sideWin.position.set(0, fy, 0);
-        grp.add(sideWin);
+        // Front projecting balcony with balustrade rail on alternating upper floors
+        if (fl % 2 === 1 && b.w >= 6.4) {
+          const balcW = Math.min(b.w * 0.68, 5.4);
+          const balcSlab = new THREE.Mesh(track(new THREE.BoxGeometry(balcW, 0.11, 0.68)), stoneMat);
+          balcSlab.position.set(0, floorBaseY + 0.14, b.d * 0.5 + 0.34);
+          grp.add(balcSlab);
+          const railTop = new THREE.Mesh(track(new THREE.BoxGeometry(balcW, 0.07, 0.07)), darkTrimMat);
+          railTop.position.set(0, floorBaseY + 0.74, b.d * 0.5 + 0.62);
+          grp.add(railTop);
+          const railGlass = new THREE.Mesh(track(new THREE.BoxGeometry(balcW - 0.14, 0.48, 0.04)), glassCurtainMat);
+          railGlass.position.set(0, floorBaseY + 0.46, b.d * 0.5 + 0.62);
+          grp.add(railGlass);
+          [-balcW * 0.48, 0, balcW * 0.48].forEach((rx) => {
+            const post = new THREE.Mesh(track(new THREE.BoxGeometry(0.07, 0.62, 0.07)), darkTrimMat);
+            post.position.set(rx, floorBaseY + 0.44, b.d * 0.5 + 0.62);
+            grp.add(post);
+          });
+        }
+        // Framed windows on left & right side walls too (rich from 360°!)
+        for (let sc = 0; sc < sideCols; sc++) {
+          const wz = (sc - (sideCols - 1) * 0.5) * (b.d / (sideCols + 0.45));
+          const swf = new THREE.Mesh(sideWinFrameGeo, darkTrimMat);
+          swf.position.set(0, fy, wz);
+          grp.add(swf);
+          const sw = new THREE.Mesh(sideWinGlassGeo, windowGlowMat);
+          sw.position.set(0, fy, wz);
+          grp.add(sw);
+        }
       }
     }
 
-    // 4. Rooftop Silhouette Crown (Pagoda / Flat Parapet + HVAC / Glass Spire)
+    // 4. Rooftop Silhouette Crown (2-Tier Pagoda / Flat Nepali Terrace w/ Water Tank + Solar + Stair Cabin / Glass Spire)
     const roofY = 0.36 + b.h;
     if (b.roofStyle === 'pagoda') {
       const r1 = new THREE.Mesh(
-        track(new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.78, 1.65, 4)),
+        track(new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.78, 1.35, 4)),
         terracottaMat
       );
       r1.rotation.y = Math.PI / 4;
-      r1.position.y = roofY + 0.78;
+      r1.position.y = roofY + 0.64;
       grp.add(r1);
-      const gajur = new THREE.Mesh(track(new THREE.ConeGeometry(0.24, 0.75, 8)), goldMat);
-      gajur.position.y = roofY + 1.85;
+      const collar = new THREE.Mesh(track(new THREE.BoxGeometry(b.w * 0.52, 0.78, b.d * 0.52)), wallMat);
+      collar.position.y = roofY + 1.15;
+      grp.add(collar);
+      const r2 = new THREE.Mesh(
+        track(new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.48, 1.05, 4)),
+        terracottaMat
+      );
+      r2.rotation.y = Math.PI / 4;
+      r2.position.y = roofY + 1.98;
+      grp.add(r2);
+      const gajur = new THREE.Mesh(track(new THREE.ConeGeometry(0.24, 0.78, 8)), goldMat);
+      gajur.position.y = roofY + 2.75;
       grp.add(gajur);
     } else if (b.roofStyle === 'spire') {
+      const collar = new THREE.Mesh(track(new THREE.BoxGeometry(b.w * 0.82, 0.42, b.d * 0.82)), accentMat);
+      collar.position.y = roofY + 0.21;
+      grp.add(collar);
       const penthouse = new THREE.Mesh(
-        track(new THREE.BoxGeometry(b.w * 0.65, 1.4, b.d * 0.65)),
+        track(new THREE.BoxGeometry(b.w * 0.64, 1.48, b.d * 0.64)),
         glassCurtainMat
       );
-      penthouse.position.y = roofY + 0.7;
+      penthouse.position.y = roofY + 1.12;
       grp.add(penthouse);
-      const mast = new THREE.Mesh(track(new THREE.CylinderGeometry(0.06, 0.12, 2.8, 8)), darkTrimMat);
-      mast.position.y = roofY + 2.6;
+      const mast = new THREE.Mesh(track(new THREE.CylinderGeometry(0.05, 0.12, 2.9, 8)), darkTrimMat);
+      mast.position.y = roofY + 2.8;
       grp.add(mast);
+      const crossBar = new THREE.Mesh(track(new THREE.BoxGeometry(1.1, 0.06, 0.06)), citySteelMat);
+      crossBar.position.y = roofY + 3.4;
+      grp.add(crossBar);
       const beacon = new THREE.Mesh(track(new THREE.SphereGeometry(0.22, 8, 8)), spireBeaconMat);
-      beacon.position.y = roofY + 4.0;
+      beacon.position.y = roofY + 4.25;
       grp.add(beacon);
     } else {
       const parapet = new THREE.Mesh(
-        track(new THREE.BoxGeometry(b.w + 0.3, 0.34, b.d + 0.3)),
+        track(new THREE.BoxGeometry(b.w + 0.34, 0.38, b.d + 0.34)),
         darkTrimMat
       );
-      parapet.position.y = roofY + 0.17;
+      parapet.position.y = roofY + 0.19;
       grp.add(parapet);
-      const acBox = new THREE.Mesh(
-        track(new THREE.BoxGeometry(Math.min(1.6, b.w * 0.35), 0.58, Math.min(1.4, b.d * 0.35))),
-        stoneMat
+      // Rooftop stairwell access cabin + door
+      const cabin = new THREE.Mesh(
+        track(new THREE.BoxGeometry(Math.min(2.0, b.w * 0.32), 1.45, Math.min(1.8, b.d * 0.32))),
+        wallMat
       );
-      acBox.position.set(b.w * 0.18, roofY + 0.45, -b.d * 0.14);
-      grp.add(acBox);
+      cabin.position.set(-b.w * 0.22, roofY + 0.9, -b.d * 0.18);
+      grp.add(cabin);
+      const cabRoof = new THREE.Mesh(
+        track(new THREE.BoxGeometry(Math.min(2.2, b.w * 0.35), 0.12, Math.min(2.0, b.d * 0.35))),
+        darkTrimMat
+      );
+      cabRoof.position.set(-b.w * 0.22, roofY + 1.66, -b.d * 0.18);
+      grp.add(cabRoof);
+      // Classic Nepali rooftop blue water tank on steel frame!
+      const tankStand = new THREE.Mesh(track(new THREE.BoxGeometry(0.92, 0.45, 0.92)), citySteelMat);
+      tankStand.position.set(b.w * 0.24, roofY + 0.52, -b.d * 0.18);
+      grp.add(tankStand);
+      const waterTank = new THREE.Mesh(track(new THREE.CylinderGeometry(0.46, 0.46, 0.92, 12)), cityTankMat);
+      waterTank.position.set(b.w * 0.24, roofY + 1.18, -b.d * 0.18);
+      grp.add(waterTank);
+      // Tilted rooftop solar panel array
+      const solar = new THREE.Mesh(
+        track(new THREE.BoxGeometry(Math.min(2.4, b.w * 0.42), 0.06, Math.min(1.2, b.d * 0.26))),
+        citySolarMat
+      );
+      solar.position.set(0.1, roofY + 0.65, b.d * 0.2);
+      solar.rotation.x = 0.38;
+      grp.add(solar);
     }
 
     // 5. Optional Lit Business Marquee Signboard
@@ -1843,6 +3118,14 @@ export function createCityWorld(
       maxX: b.x + hw,
       minZ: b.z - hd,
       maxZ: b.z + hd,
+    });
+    const extraCrownY = b.roofStyle === 'spire' ? 4.4 : b.roofStyle === 'pagoda' ? 3.1 : 1.72;
+    aircraftBuildings.push({
+      minX: b.x - hw,
+      maxX: b.x + hw,
+      minZ: b.z - hd,
+      maxZ: b.z + hd,
+      maxY: 0.36 + b.h + extraCrownY,
     });
   };
 
@@ -2082,6 +3365,13 @@ export function createCityWorld(
       maxX: bx + 4.55,
       minZ: bz - 3.45,
       maxZ: bz + 4.25,
+    });
+    aircraftBuildings.push({
+      minX: bx - 4.65,
+      maxX: bx + 4.65,
+      minZ: bz - 3.55,
+      maxZ: bz + 4.35,
+      maxY: 9.2,
     });
   };
   buildDetailedCityBank(-144.8, 45.8, 0);
@@ -2371,6 +3661,13 @@ export function createCityWorld(
       minZ: Math.min(b1z, b2z),
       maxZ: Math.max(b1z, b2z),
     });
+    aircraftBuildings.push({
+      minX: Math.min(b1x, b2x),
+      maxX: Math.max(b1x, b2x),
+      minZ: Math.min(b1z, b2z),
+      maxZ: Math.max(b1z, b2z),
+      maxY: 11.4,
+    });
     // Ambulance collision box in the emergency bay
     const [a1x, a1z] = toWorld(3.0, 3.5);
     const [a2x, a2z] = toWorld(5.0, 5.4);
@@ -2407,6 +3704,7 @@ export function createCityWorld(
   });
   suryaGroup.add(fuelStation);
   obstacles.push({ minX: 109.8, maxX: 116.2, minZ: 54.1, maxZ: 55.9 });
+  aircraftBuildings.push({ minX: 109.5, maxX: 116.5, minZ: 52.5, maxZ: 57.5, maxY: 3.6 });
 
   // --- CITY 4: BIRAT DOWNTOWN EAST METRO (x: 246..304, z: -26..64) ---
   const biratBuildings: BuildingSpec[] = [
@@ -2642,6 +3940,7 @@ export function createCityWorld(
     });
 
     const roofMat = track(new THREE.MeshStandardMaterial({ color: awningHex, roughness: 0.6 }));
+    roofMat.userData.snowRole = 'roof';
     const roof = new THREE.Mesh(track(new THREE.BoxGeometry(2.45, 0.14, 1.55)), roofMat);
     roof.position.y = 2.34;
     roof.rotation.x = 0.08;
@@ -2674,19 +3973,22 @@ export function createCityWorld(
   // Two lively street kiosks in every city!
   addStreetKiosk(-140, 70.0, 0, 0xdc2626, 0xfacc15, lalitpurDetail); // Lalitpur Newari Tea Stall
   addStreetKiosk(-109, 70.0, 0, 0x0f766e, 0xfde047, lalitpurDetail); // Lalitpur Handicraft Stand
-  addStreetKiosk(-142.5, 34.8, -Math.PI / 2, 0x0284c7, 0xf8fafc, pokharaDetail); // Pokhara Boating Ticket Booth
+  addStreetKiosk(-194.5, 22.8, 0, 0x0284c7, 0xf8fafc, pokharaDetail); // Pokhara Boating Ticket Booth (by Main Ghat Pier!)
   addStreetKiosk(-151, -30.5, 0, 0xf97316, 0xfef08a, pokharaDetail); // Pokhara Momo & Juice Cart
   addStreetKiosk(77, 70.2, 0, 0x16a34a, 0xfef08a, suryaDetail); // Surya Nagar Fresh Juice Kiosk
   addStreetKiosk(107, 70.2, 0, 0x2563eb, 0xfde047, suryaDetail); // Surya Nagar Book & Coffee Stall
   addStreetKiosk(258, 28, Math.PI / 2, 0xe11d48, 0xfacc15, biratDetail); // Birat Metro Snack & Chai Hub
   addStreetKiosk(258, 33, Math.PI / 2, 0x7c3aed, 0x38bdf8, biratDetail); // Birat Metro Bus Ticket Kiosk
 
-  // Filter curved-road streetlamps against ALL roads, junctions, roundabouts, main highway, Phewa Lake & obstacles
+  // Filter curved-road streetlamps against dense sampled road points, junctions, roundabouts, main highway, Phewa Lake & obstacles
   const isCityLampClear = (lx: number, lz: number): boolean => {
-    if (isPointOnMainHighway(lx, lz, 1.35)) return false;
-    if (isPointNearRoundabout(lx, lz, 1.35)) return false;
-    if (isPointNearJunction(lx, lz, 4.6)) return false;
-    if (isPointNearOtherRoad(lx, lz, -1, 0.55)) return false;
+    if (isPointOnMainHighway(lx, lz, 1.55)) return false;
+    if (isPointNearRoundabout(lx, lz, 1.6)) return false;
+    if (isPointNearJunction(lx, lz, 4.9)) return false;
+    for (let s = 0; s < sampledRoadClearPts.length; s++) {
+      const sp = sampledRoadClearPts[s];
+      if (Math.hypot(lx - sp.x, lz - sp.z) < sp.minDist) return false;
+    }
     if (isInPhewaLake(lx, lz)) return false;
     for (let i = 0; i < obstacles.length; i++) {
       const ob = obstacles[i];
@@ -2778,8 +4080,9 @@ export function createCityWorld(
     cityLampPoolsGroup.add(pools);
   }
 
-  // 6d. Pokhara Phewa Lake Wooden Waterfront Railings & Lantern Bollards
-  for (let lx = -175; lx <= -147; lx += 4.2) {
+  // 6d. Extended Pokhara Phewa Lake Wooden Waterfront Railings & Lantern Bollards (North Promenade!)
+  for (let lx = -248; lx <= -172; lx += 5.2) {
+    if (lx > -205 && lx < -195) continue; // Open walkway leading to Main Boating Ghat Pier
     const lz = 20.6;
     const post = new THREE.Mesh(track(new THREE.CylinderGeometry(0.06, 0.08, 0.78, 6)), woodMat);
     post.position.set(lx, 0.39, lz);
@@ -2788,10 +4091,16 @@ export function createCityWorld(
     lantern.position.set(lx, 0.84, lz);
     pokharaDetail.add(lantern);
   }
-  const lakeRail = new THREE.Mesh(track(new THREE.BoxGeometry(28.4, 0.07, 0.08)), woodMat);
-  lakeRail.position.set(-161, 0.66, 20.6);
-  pokharaDetail.add(lakeRail);
-  obstacles.push({ minX: -175.3, maxX: -146.7, minZ: 20.42, maxZ: 20.78 });
+  const lakeRailWest = new THREE.Mesh(track(new THREE.BoxGeometry(43.0, 0.07, 0.08)), woodMat);
+  lakeRailWest.position.set(-226.5, 0.66, 20.6);
+  pokharaDetail.add(lakeRailWest);
+  const lakeRailEast = new THREE.Mesh(track(new THREE.BoxGeometry(23.0, 0.07, 0.08)), woodMat);
+  lakeRailEast.position.set(-183.5, 0.66, 20.6);
+  pokharaDetail.add(lakeRailEast);
+  obstacles.push(
+    { minX: -248.2, maxX: -204.8, minZ: 20.42, maxZ: 20.78 },
+    { minX: -195.2, maxX: -171.8, minZ: 20.42, maxZ: 20.78 }
+  );
 
   // 6e. Lush 3D Meadow Grass Tufts & Wildflowers in City Parks & Roadside Strips
   const cityGrassGeo = track(createDetailedGrassTuftGeometry());
@@ -2811,7 +4120,7 @@ export function createCityWorld(
   const grassParks: { cx: number; cz: number; rx: number; rz: number; count: number }[] = [
     { cx: -124, cz: 64, rx: 3.8, rz: 3.8, count: 24 }, // Lalitpur roundabout island
     { cx: -152, cz: 58, rx: 5.5, rz: 9.0, count: 32 }, // Lalitpur west park edge
-    { cx: -161, cz: 20, rx: 14.0, rz: 2.0, count: 26 }, // Pokhara lakeside lawn strip
+    { cx: -206, cz: 20, rx: 34.0, rz: 1.8, count: 42 }, // Expanded Pokhara lakeside lawn strip
     { cx: -186, cz: -14, rx: 4.5, rz: 8.5, count: 28 }, // Pokhara west edge
     { cx: 92, cz: 64, rx: 3.6, rz: 3.6, count: 20 }, // Surya Nagar roundabout island
     { cx: 68, cz: 66, rx: 4.5, rz: 8.5, count: 28 }, // Surya Nagar west park edge
@@ -2924,15 +4233,93 @@ export function createCityWorld(
   );
 
   const update = (elapsed: number, delta: number, isNightOrDusk: boolean, highDetail = true) => {
-    if (pokharaGroup.visible) {
-      lakeTex.offset.x += delta * 0.03;
-      lakeTex.offset.y -= delta * 0.02;
+    if (phewaLakeZoneGroup.visible) {
+      lakeTex.offset.x += delta * 0.024;
+      lakeTex.offset.y -= delta * 0.015;
+      lakeCausticsTex.offset.x -= delta * 0.032;
+      lakeCausticsTex.offset.y += delta * 0.021;
+      templeDiyoMat.emissiveIntensity = isNightOrDusk ? 2.45 : 0.22;
+
+      // Update all 7 Phewa Lake boats strictly inside water (skip player-driven boat)
+      for (let i = 0; i < phewaBoats.length; i++) {
+        const bt = phewaBoats[i];
+        if (bt.riddenByPlayer) continue;
+        if (bt.isCruising && !bt.parkedByPlayer) {
+          const ang = bt.orbitAngle + elapsed * bt.orbitSpeed * bt.orbitDir;
+          const rawWX = TAL_BARAHI_ISLAND.cx + Math.cos(ang) * bt.orbitRx;
+          const rawWZ = TAL_BARAHI_ISLAND.cz + Math.sin(ang) * bt.orbitRz;
+          const safe = clampToPhewaLakeWater(rawWX, rawWZ, 4.0);
+          bt.x = safe.x;
+          bt.z = safe.z;
+          const tx = -Math.sin(ang) * bt.orbitRx * bt.orbitDir;
+          const tz = Math.cos(ang) * bt.orbitRz * bt.orbitDir;
+          bt.yaw = Math.atan2(tx, tz);
+          bt.y = 0.175 + Math.sin(elapsed * 1.9 + bt.phase) * 0.025;
+          bt.group.position.set(bt.x - PHEWA_LAKE.cx, bt.y, bt.z - PHEWA_LAKE.cz);
+          bt.group.rotation.set(0, bt.yaw, Math.sin(elapsed * 1.45 + bt.phase) * 0.032);
+          bt.wakeMesh.visible = true;
+          const wp = 0.92 + Math.sin(elapsed * 4.5 + bt.phase) * 0.14;
+          bt.wakeMesh.scale.set(wp, 1, wp);
+        } else {
+          // Strictly keep parked/moored boats floating safely inside water
+          const safe = clampToPhewaLakeWater(bt.x, bt.z, 3.6);
+          bt.x = safe.x;
+          bt.z = safe.z;
+          bt.y = 0.175 + Math.sin(elapsed * 1.85 + bt.phase) * 0.022;
+          bt.group.position.set(bt.x - PHEWA_LAKE.cx, bt.y, bt.z - PHEWA_LAKE.cz);
+          bt.group.rotation.set(0, bt.yaw, Math.sin(elapsed * 1.35 + bt.phase) * 0.028);
+          bt.wakeMesh.visible = false;
+        }
+      }
 
       if (highDetail) {
-        for (let i = 0; i < lakeBoats.length; i++) {
-          const b = lakeBoats[i];
-          b.group.position.y = b.baseY + Math.sin(elapsed * 1.9 + b.phase) * 0.035;
-          b.group.rotation.z = Math.sin(elapsed * 1.4 + b.phase) * 0.04;
+        for (let i = 0; i < lakeFish.length; i++) {
+          const f = lakeFish[i];
+          const ang = f.phase + elapsed * f.speed * f.dir;
+          const rawX = f.cx + Math.cos(ang) * f.rx;
+          const rawZ = f.cz + Math.sin(ang) * f.rz;
+          const safe = clampToPhewaLakeWater(PHEWA_LAKE.cx + rawX, PHEWA_LAKE.cz + rawZ, 4.4);
+          const fx = safe.x - PHEWA_LAKE.cx;
+          const fz = safe.z - PHEWA_LAKE.cz;
+          const tx = -Math.sin(ang) * f.rx * f.dir;
+          const tz = Math.cos(ang) * f.rz * f.dir;
+
+          let fy = 0.07 + Math.sin(elapsed * 2.8 + f.phase) * 0.014;
+          let pitch = 0;
+          if (f.leaper && f.splashRing) {
+            const cycle = (elapsed * 0.42 + f.phase * 0.37) % 1.0;
+            if (cycle < 0.22) {
+              const u = cycle / 0.22;
+              const arc = Math.sin(u * Math.PI);
+              fy = 0.07 + arc * 0.92;
+              pitch = -Math.cos(u * Math.PI) * 0.72;
+              f.splashRing.visible = true;
+              f.splashRing.position.set(fx, 0.125, fz);
+              const rs = 0.8 + arc * 2.2;
+              f.splashRing.scale.set(rs, 1, rs);
+            } else {
+              f.splashRing.visible = false;
+            }
+          }
+
+          f.group.position.set(fx, fy, fz);
+          f.group.rotation.set(pitch, Math.atan2(tx, tz), Math.sin(elapsed * 6.5 + f.phase) * 0.05);
+          f.tailPivot.rotation.y = Math.sin(elapsed * 13 + f.phase) * 0.42;
+          f.pecL.rotation.y = 0.42 + Math.sin(elapsed * 8 + f.phase) * 0.18;
+          f.pecR.rotation.y = -0.42 - Math.sin(elapsed * 8 + f.phase) * 0.18;
+        }
+        for (let i = 0; i < lakeDucks.length; i++) {
+          const dk = lakeDucks[i];
+          const ang = dk.phase + elapsed * dk.speed;
+          const rawX = dk.cx + Math.cos(ang) * dk.rx;
+          const rawZ = dk.cz + Math.sin(ang) * dk.rz;
+          const safe = clampToPhewaLakeWater(PHEWA_LAKE.cx + rawX, PHEWA_LAKE.cz + rawZ, 4.2);
+          const dx = safe.x - PHEWA_LAKE.cx;
+          const dz = safe.z - PHEWA_LAKE.cz;
+          const tx = -Math.sin(ang) * dk.rx;
+          const tz = Math.cos(ang) * dk.rz;
+          dk.group.position.set(dx, Math.sin(elapsed * 2.8 + dk.phase) * 0.018, dz);
+          dk.group.rotation.y = Math.atan2(tx, tz);
         }
       }
     }
@@ -2966,6 +4353,8 @@ export function createCityWorld(
   return {
     group,
     districtZones,
+    phewaBoats,
+    aircraftBuildings,
     trafficCurves: {
       westLoop,
       northLoop,

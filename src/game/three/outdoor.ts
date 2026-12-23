@@ -1376,6 +1376,7 @@ export function buildGardenAndStreetWorld(
     roughness: 0.78,
     side: THREE.DoubleSide,
   });
+  grassBladeMat.userData.snowRole = 'foliage';
   const gardenGrassCoords: { x: number; z: number; sc: number; rot: number; colIdx: number }[] = [];
   const gardenFlowerCoords: { x: number; z: number; sc: number; colIdx: number }[] = [];
 
@@ -2855,28 +2856,26 @@ export function damageVehicleFromImpact(
 ) {
   if (v.explodedTimer > 0 || v.fireImpactCooldown > 0) return;
   const spd = Math.abs(impactSpeed);
-  if (spd < 1.6) return;
+  if (spd < 1.8) return;
 
   const prevHeat = v.fireHeat;
-  let gain = 0.24;
-  if (spd >= 10.5) gain = 0.62;
-  else if (spd >= 6.0) gain = 0.52;
-  else if (spd >= 3.4) gain = 0.36;
-  else gain = 0.26;
-
-  // Slightly faster ignition if vehicle is already smoking
-  if (prevHeat >= 0.24 && gain < 0.34) gain = 0.34;
+  // Require repeated heavy hits before smoking, catching fire, or exploding
+  let gain = 0.07;
+  if (spd >= 13.0) gain = 0.21;
+  else if (spd >= 8.5) gain = 0.16;
+  else if (spd >= 4.5) gain = 0.11;
+  else gain = 0.07;
 
   v.fireHeat = Math.min(0.96, v.fireHeat + gain);
-  v.fireImpactCooldown = 0.35;
+  v.fireImpactCooldown = 0.75;
 
   const fxX = hitX ?? v.x;
   const fxZ = hitZ ?? v.z;
-  rig.spawnSmokePuff(fxX, getNepalSurfaceFloorY(fxX, fxZ) + 0.72, fxZ, v.fireHeat >= 0.5);
+  rig.spawnSmokePuff(fxX, getNepalSurfaceFloorY(fxX, fxZ) + 0.72, fxZ, v.fireHeat >= 0.68);
 
-  if (prevHeat < 0.5 && v.fireHeat >= 0.5) {
+  if (prevHeat < 0.68 && v.fireHeat >= 0.68) {
     onStageChange?.('fire', v);
-  } else if (prevHeat < 0.25 && v.fireHeat >= 0.25) {
+  } else if (prevHeat < 0.3 && v.fireHeat >= 0.3) {
     onStageChange?.('smoke', v);
   }
 }
@@ -2983,8 +2982,8 @@ export function updateOutdoorWorld(
     if (v.explodedTimer > 0) {
       v.explodedTimer = Math.max(0, v.explodedTimer - delta);
       v.speed = THREE.MathUtils.damp(v.speed, 0, 8, delta);
-      v.x = THREE.MathUtils.clamp(v.x + v.vx * delta, -225, 312);
-      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, -130, 125);
+      v.x = THREE.MathUtils.clamp(v.x + v.vx * delta, -350, 390);
+      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, -200, 190);
       v.vx *= Math.exp(-5.0 * delta);
       v.vz *= Math.exp(-5.0 * delta);
       v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 2.2, delta);
@@ -3043,27 +3042,27 @@ export function updateOutdoorWorld(
 
     if (v.sootMesh) v.sootMesh.visible = false;
 
-    // 1b. Gradual Engine Smoke -> Roaring Fire -> Blast! ("bistari aago lagne ani dherai aago lage pachi blast hune")
-    if (v.fireHeat >= 0.5) {
+    // 1b. Gradual Engine Smoke -> Roaring Fire -> Blast! ("dherai thokepachi matra aago ra blast hune")
+    if (v.fireHeat >= 0.68) {
       const prevHeat = v.fireHeat;
-      v.fireHeat = Math.min(1.0, v.fireHeat + delta * (0.092 + v.fireHeat * 0.088));
-      const fireNorm = THREE.MathUtils.clamp((v.fireHeat - 0.45) / 0.55, 0.08, 1.0);
+      v.fireHeat = Math.min(1.0, v.fireHeat + delta * (0.032 + v.fireHeat * 0.025));
+      const fireNorm = THREE.MathUtils.clamp((v.fireHeat - 0.65) / 0.35, 0.1, 1.0);
       if (v.fireGroup) {
         v.fireGroup.visible = true;
-        const fScale = 0.42 + fireNorm * 1.28;
+        const fScale = 0.44 + fireNorm * 1.24;
         const flickX = 1 + Math.sin(elapsed * 29 + i * 2.1) * 0.16;
         const flickY = 1 + Math.cos(elapsed * 33 + i * 1.7) * 0.24;
         v.fireGroup.scale.set(fScale * flickX, fScale * flickY, fScale * flickX);
         v.fireGroup.rotation.y = Math.sin(elapsed * 14 + i) * 0.22;
       }
       v.fxSpawnAcc += delta;
-      const puffRate = v.fireHeat > 0.78 ? 0.11 : 0.18;
+      const puffRate = v.fireHeat > 0.85 ? 0.11 : 0.18;
       if (v.fxSpawnAcc >= puffRate) {
         v.fxSpawnAcc = 0;
         const fy = getNepalSurfaceFloorY(v.x, v.z) + (v.kind === 'car' ? 0.85 : 0.65);
         rig.spawnSmokePuff(v.x, fy, v.z, true);
       }
-      if (prevHeat < 0.8 && v.fireHeat >= 0.8) {
+      if (prevHeat < 0.86 && v.fireHeat >= 0.86) {
         context?.onVehicleFireCue?.('critical', v);
       }
       if (context?.playerPos) {
@@ -3111,7 +3110,7 @@ export function updateOutdoorWorld(
             other.crashRoll = (nz >= 0 ? 1 : -1) * 0.22;
             other.crashPitch = -0.14;
             if (other.explodedTimer <= 0) {
-              other.fireHeat = Math.min(0.92, other.fireHeat + (d < 4.5 ? 0.52 : 0.28));
+              other.fireHeat = Math.min(0.62, other.fireHeat + (d < 4.5 ? 0.24 : 0.12));
             }
           }
         }
@@ -3166,17 +3165,18 @@ export function updateOutdoorWorld(
         context?.onVehicleBlast?.(v, bx, bz, wasDrivenByPlayer, pDist, pnx * knockMag, pnz * knockMag);
         continue;
       }
-    } else if (v.fireHeat > 0.22) {
+    } else if (v.fireHeat >= 0.3) {
       if (v.fireGroup) v.fireGroup.visible = false;
-      v.fireHeat = Math.max(0, v.fireHeat - delta * 0.015);
+      v.fireHeat = Math.max(0, v.fireHeat - delta * 0.016);
       v.fxSpawnAcc += delta;
       if (v.fxSpawnAcc >= 0.24) {
         v.fxSpawnAcc = 0;
         const fy = getNepalSurfaceFloorY(v.x, v.z) + (v.kind === 'car' ? 0.8 : 0.6);
         rig.spawnSmokePuff(v.x, fy, v.z, false);
       }
-    } else if (v.fireGroup) {
-      v.fireGroup.visible = false;
+    } else {
+      if (v.fireHeat > 0) v.fireHeat = Math.max(0, v.fireHeat - delta * 0.012);
+      if (v.fireGroup) v.fireGroup.visible = false;
     }
 
     // Player-driven vehicle collisions against all other NPC / parked vehicles
@@ -3200,7 +3200,7 @@ export function updateOutdoorWorld(
           const push = Math.min(0.45, Math.max(0.06, minReach - Math.abs(dx)) * 0.35);
           other.x += nx * push;
           other.z = other.curveRoute
-            ? THREE.MathUtils.clamp(other.z + nz * push * 0.7, -125, 120)
+            ? THREE.MathUtils.clamp(other.z + nz * push * 0.7, -195, 185)
             : THREE.MathUtils.clamp(other.z + nz * push * 0.7, 10.6, 17.0);
           v.x -= nx * push * 0.4;
           v.z -= nz * push * 0.4;
@@ -3259,8 +3259,8 @@ export function updateOutdoorWorld(
       if (v.crashTimer > 0) {
         v.crashTimer = Math.max(0, v.crashTimer - delta);
       }
-      v.x = THREE.MathUtils.clamp(v.x + v.vx * delta, -225, 312);
-      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, -130, 125);
+      v.x = THREE.MathUtils.clamp(v.x + v.vx * delta, -350, 390);
+      v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, -200, 190);
       v.vx *= Math.exp(-5.5 * delta);
       v.vz *= Math.exp(-5.5 * delta);
       v.crashRoll = THREE.MathUtils.damp(v.crashRoll, 0, 5, delta);
@@ -3279,8 +3279,8 @@ export function updateOutdoorWorld(
       v.crashTimer = Math.max(0, v.crashTimer - delta);
       v.x += v.vx * delta;
       if (v.curveRoute) {
-        v.x = THREE.MathUtils.clamp(v.x, -225, 312);
-        v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, -130, 125);
+        v.x = THREE.MathUtils.clamp(v.x, -350, 390);
+        v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, -200, 190);
       } else {
         v.z = THREE.MathUtils.clamp(v.z + v.vz * delta, 11.1, 16.6);
         if (v.x > streetBound) v.x -= loopLen;
@@ -3462,7 +3462,7 @@ export function updateOutdoorWorld(
       if (bumperGap >= -0.9 && bumperGap < minGap) {
         minGap = bumperGap;
         aheadSpeed =
-          other.hijacked || other.parkedByPlayer || other.explodedTimer > 0 || other.fireHeat >= 0.5
+          other.hijacked || other.parkedByPlayer || other.explodedTimer > 0 || other.fireHeat >= 0.68
             ? 0
             : other.speed;
         aheadVehicle = other;
@@ -4240,8 +4240,8 @@ export function updateOutdoorWorld(
     }
     pol.driverHead.rotation.y = THREE.MathUtils.clamp(diffYaw * 0.45, -0.35, 0.35);
 
-    const nextPX = THREE.MathUtils.clamp(pol.x + Math.sin(pol.yaw) * pol.speed * delta, -220, 308);
-    const nextPZ = THREE.MathUtils.clamp(pol.z + Math.cos(pol.yaw) * pol.speed * delta, -125, 120);
+    const nextPX = THREE.MathUtils.clamp(pol.x + Math.sin(pol.yaw) * pol.speed * delta, -345, 385);
+    const nextPZ = THREE.MathUtils.clamp(pol.z + Math.cos(pol.yaw) * pol.speed * delta, -195, 185);
     // Keep police cruiser from driving straight inside house/shop/office/police station walls
     const blockedInsideHouse = Math.abs(nextPX) < 9.5 && nextPZ > -7.2 && nextPZ < 5.8;
     const blockedStation = nextPX > 65.8 && nextPX < 75.2 && nextPZ > 0.6 && nextPZ < 6.4;

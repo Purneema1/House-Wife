@@ -399,6 +399,7 @@ export function buildNeighborHouses(
     const roofMat = trackMat(
       new THREE.MeshStandardMaterial({ color: spec.roofHex, roughness: 0.62, metalness: 0.06 })
     );
+    roofMat.userData.snowRole = 'roof';
     const shutterMat = trackMat(
       new THREE.MeshStandardMaterial({ color: spec.shutterHex, roughness: 0.58 })
     );

@@ -5,55 +5,78 @@ interface DressIllustrationProps {
   mainColor: string;
   accentColor: string;
   trimColor?: string;
+  luxury?: boolean;
+  gradId?: string;
 }
+
+const SparkleDots: React.FC<{ color?: string }> = ({ color = '#fde047' }) => (
+  <g fill={color}>
+    <path d="M22 18 L24 23 L29 25 L24 27 L22 32 L20 27 L15 25 L20 23 Z" />
+    <path d="M97 22 L98.5 26 L102.5 27.5 L98.5 29 L97 33 L95.5 29 L91.5 27.5 L95.5 26 Z" opacity="0.92" />
+    <circle cx="94" cy="68" r="2.2" opacity="0.8" />
+    <circle cx="26" cy="64" r="1.8" opacity="0.75" />
+  </g>
+);
 
 const DressIllustration: React.FC<DressIllustrationProps> = ({
   mainColor,
   accentColor,
   trimColor = '#ffffff',
-}) => (
-  <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
-    <defs>
-      <linearGradient id={`bg-${mainColor.replace('#', '')}`} x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor={accentColor} />
-        <stop offset="100%" stopColor="#ffffff" />
-      </linearGradient>
-    </defs>
-    <rect width="120" height="96" rx="10" fill={`url(#bg-${mainColor.replace('#', '')})`} />
-    <ellipse cx="60" cy="86" rx="28" ry="4" fill="#0f172a" opacity="0.12" />
-    {/* Brass hanger */}
-    <path d="M60 11 C60 6 66 6 66 10 C66 13 60 14 60 16" fill="none" stroke="#b45309" strokeWidth="2.2" strokeLinecap="round" />
-    <path d="M41 26 L60 16 L79 26" fill="none" stroke="#d97706" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-    {/* Sleeveless bodice */}
-    <path d="M46 25 L52 24 L56 30 L64 30 L68 24 L74 25 L71 45 L49 45 Z" fill={mainColor} stroke="#0f172a" strokeOpacity="0.18" strokeWidth="1" />
-    {/* Belt / waist ribbon */}
-    <rect x="48.5" y="44" width="23" height="4" rx="2" fill={trimColor} opacity="0.88" />
-    {/* Pleated flared skirt */}
-    <path d="M49 48 L71 48 L84 82 Q60 87 36 82 Z" fill={mainColor} stroke="#0f172a" strokeOpacity="0.16" strokeWidth="1" />
-    {/* Soft pleat lines */}
-    <path d="M54 48 L47 82 M60 48 L60 84 M66 48 L73 82" stroke="#0f172a" strokeOpacity="0.14" strokeWidth="1.2" />
-    {/* Subtle sheen & hem embroidery */}
-    <path d="M41 77 Q60 82 79 77" fill="none" stroke={trimColor} strokeWidth="1.6" strokeDasharray="3 3" opacity="0.9" />
-  </svg>
-);
+  luxury = false,
+  gradId,
+}) => {
+  const safeId = (gradId ?? mainColor).replace(/[^a-zA-Z0-9]/g, '');
+  return (
+    <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+      <defs>
+        <linearGradient id={`bg-${safeId}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={accentColor} />
+          <stop offset="100%" stopColor={luxury ? '#fffbeb' : '#ffffff'} />
+        </linearGradient>
+      </defs>
+      <rect width="120" height="96" rx="10" fill={`url(#bg-${safeId})`} />
+      <ellipse cx="60" cy="86" rx="28" ry="4" fill="#0f172a" opacity="0.14" />
+      {/* Brass hanger */}
+      <path d="M60 11 C60 6 66 6 66 10 C66 13 60 14 60 16" fill="none" stroke={luxury ? '#eab308' : '#b45309'} strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M41 26 L60 16 L79 26" fill="none" stroke={luxury ? '#f59e0b' : '#d97706'} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+      {/* Bodice */}
+      <path d="M46 25 L52 24 L56 30 L64 30 L68 24 L74 25 L71 45 L49 45 Z" fill={mainColor} stroke={luxury ? trimColor : '#0f172a'} strokeOpacity={luxury ? 0.6 : 0.18} strokeWidth={luxury ? 1.4 : 1} />
+      {/* Belt / waist ribbon */}
+      <rect x="48" y="44" width="24" height="4.5" rx="2" fill={trimColor} opacity="0.95" />
+      {luxury && <circle cx="60" cy="46.2" r="2.8" fill="#ffffff" stroke="#d97706" strokeWidth="1" />}
+      {/* Pleated flared skirt */}
+      <path d={luxury ? 'M48 48 L72 48 L90 83 Q60 89 30 83 Z' : 'M49 48 L71 48 L84 82 Q60 87 36 82 Z'} fill={mainColor} stroke={luxury ? trimColor : '#0f172a'} strokeOpacity={luxury ? 0.55 : 0.16} strokeWidth={luxury ? 1.4 : 1} />
+      {/* Soft pleat lines */}
+      <path d="M54 48 L45 83 M60 48 L60 85 M66 48 L75 83" stroke={luxury ? trimColor : '#0f172a'} strokeOpacity={luxury ? 0.38 : 0.14} strokeWidth="1.2" />
+      {/* Subtle sheen & hem embroidery */}
+      <path d={luxury ? 'M35 77 Q60 83 85 77' : 'M41 77 Q60 82 79 77'} fill="none" stroke={trimColor} strokeWidth={luxury ? 2.2 : 1.6} strokeDasharray={luxury ? '4 2' : '3 3'} opacity="0.95" />
+      {luxury && <path d="M32 72 Q60 77 88 72" fill="none" stroke={trimColor} strokeWidth="1.2" opacity="0.7" />}
+      {luxury && <SparkleDots color="#f59e0b" />}
+    </svg>
+  );
+};
 
 export const OutfitPhoto: React.FC<{ outfitId: OutfitId; className?: string }> = ({
   outfitId,
   className = 'w-full h-24',
 }) => {
-  const palette: Record<OutfitId, { main: string; accent: string; trim: string }> = {
+  const palette: Record<OutfitId, { main: string; accent: string; trim: string; luxury?: boolean }> = {
     simple: { main: '#5eead4', accent: '#ecfdf5', trim: '#ffffff' },
     dress_rose: { main: '#fb7185', accent: '#fff1f2', trim: '#ffe4e6' },
     dress_sunflower: { main: '#f59e0b', accent: '#fffbeb', trim: '#fef3c7' },
     dress_crimson: { main: '#e11d48', accent: '#ffe4e6', trim: '#fde68a' },
     dress_emerald: { main: '#10b981', accent: '#ecfdf5', trim: '#fde68a' },
+    dress_pearl_anarkali: { main: '#fef3c7', accent: '#fdf2f8', trim: '#f472b6', luxury: true },
+    dress_golden_saree: { main: '#f59e0b', accent: '#fef3c7', trim: '#fef08a', luxury: true },
+    dress_bridal_red: { main: '#b91c1c', accent: '#fef2f2', trim: '#fbbf24', luxury: true },
+    dress_midnight_gown: { main: '#312e81', accent: '#e0e7ff', trim: '#cbd5e1', luxury: true },
     stylish: { main: '#a855f7', accent: '#faf5ff', trim: '#f3e8ff' },
     luxury: { main: '#0ea5e9', accent: '#f0f9ff', trim: '#fde68a' },
   };
   const p = palette[outfitId] ?? palette.simple;
   return (
-    <div className={`overflow-hidden rounded-xl border border-slate-200/80 ${className}`}>
-      <DressIllustration mainColor={p.main} accentColor={p.accent} trimColor={p.trim} />
+    <div className={`overflow-hidden rounded-xl border ${p.luxury ? 'border-amber-300 ring-1 ring-amber-200/70' : 'border-slate-200/80'} ${className}`}>
+      <DressIllustration mainColor={p.main} accentColor={p.accent} trimColor={p.trim} luxury={p.luxury} gradId={outfitId} />
     </div>
   );
 };
@@ -62,8 +85,9 @@ const ShoeIllustration: React.FC<{
   mainColor: string;
   soleColor: string;
   bg: string;
-  kind: 'sneakers' | 'sandals' | 'heels' | 'boots';
-}> = ({ mainColor, soleColor, bg, kind }) => (
+  kind: 'sneakers' | 'sandals' | 'heels' | 'boots' | 'jutti';
+  luxury?: boolean;
+}> = ({ mainColor, soleColor, bg, kind, luxury = false }) => (
   <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
     <rect width="120" height="96" rx="10" fill={bg} />
     <ellipse cx="60" cy="78" rx="38" ry="5" fill="#0f172a" opacity="0.12" />
@@ -72,13 +96,27 @@ const ShoeIllustration: React.FC<{
         <path
           d="M28 38 L42 38 L66 64 L92 67 Q97 72 91 75 L58 75 L40 52 L34 75 L28 75 Z"
           fill={mainColor}
-          stroke="#0f172a"
-          strokeOpacity="0.18"
+          stroke={luxury ? '#0ea5e9' : '#0f172a'}
+          strokeOpacity={luxury ? 0.55 : 0.18}
           strokeWidth="1.4"
         />
         <rect x="28" y="73" width="6" height="4" fill={soleColor} />
         <path d="M59 73 L92 73" stroke={soleColor} strokeWidth="2.5" strokeLinecap="round" />
-        <circle cx="80" cy="63" r="3" fill="#fde047" />
+        <circle cx="80" cy="63" r={luxury ? 4 : 3} fill={luxury ? '#38bdf8' : '#fde047'} />
+      </g>
+    ) : kind === 'jutti' ? (
+      <g>
+        <path
+          d="M24 52 Q36 52 52 60 Q72 60 88 50 Q98 40 94 56 Q90 72 62 74 L26 73 Q20 64 24 52 Z"
+          fill={mainColor}
+          stroke="#b45309"
+          strokeWidth="1.6"
+        />
+        <path d="M26 70 Q60 73 91 66" stroke={soleColor} strokeWidth="3" fill="none" strokeLinecap="round" />
+        <circle cx="48" cy="64" r="2.5" fill="#fffbeb" />
+        <circle cx="58" cy="64" r="2.5" fill="#fffbeb" />
+        <circle cx="68" cy="63" r="2.5" fill="#fffbeb" />
+        <circle cx="78" cy="60" r="2.8" fill="#fef08a" />
       </g>
     ) : kind === 'sandals' ? (
       <g>
@@ -92,13 +130,13 @@ const ShoeIllustration: React.FC<{
         <path
           d="M34 22 L60 22 L62 52 L88 58 Q94 64 90 72 L30 72 L32 24 Z"
           fill={mainColor}
-          stroke="#0f172a"
-          strokeOpacity="0.2"
+          stroke={luxury ? '#fbbf24' : '#0f172a'}
+          strokeOpacity={luxury ? 0.65 : 0.2}
           strokeWidth="1.5"
         />
         <rect x="29" y="68" width="63" height="7" rx="3" fill={soleColor} />
-        <line x1="40" y1="34" x2="54" y2="34" stroke="#f8fafc" strokeWidth="2" strokeLinecap="round" />
-        <line x1="40" y1="44" x2="54" y2="44" stroke="#f8fafc" strokeWidth="2" strokeLinecap="round" />
+        <line x1="40" y1="34" x2="54" y2="34" stroke={luxury ? '#fbbf24' : '#f8fafc'} strokeWidth="2" strokeLinecap="round" />
+        <line x1="40" y1="44" x2="54" y2="44" stroke={luxury ? '#fbbf24' : '#f8fafc'} strokeWidth="2" strokeLinecap="round" />
       </g>
     ) : (
       <g>
@@ -115,6 +153,7 @@ const ShoeIllustration: React.FC<{
         <path d="M36 52 L54 58" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" opacity="0.9" />
       </g>
     )}
+    {luxury && <SparkleDots color="#f59e0b" />}
   </svg>
 );
 
@@ -122,15 +161,18 @@ const SunglassesIllustration: React.FC<{
   frameColor: string;
   lensColor: string;
   bg: string;
-  shape: 'aviator' | 'rose' | 'wayfarer' | 'sport';
-}> = ({ frameColor, lensColor, bg, shape }) => (
+  shape: 'aviator' | 'rose' | 'wayfarer' | 'sport' | 'visor';
+  luxury?: boolean;
+}> = ({ frameColor, lensColor, bg, shape, luxury = false }) => (
   <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
     <rect width="120" height="96" rx="10" fill={bg} />
     <ellipse cx="60" cy="77" rx="38" ry="5" fill="#0f172a" opacity="0.1" />
     <line x1="16" y1="42" x2="26" y2="42" stroke={frameColor} strokeWidth="3.5" strokeLinecap="round" />
     <line x1="94" y1="42" x2="104" y2="42" stroke={frameColor} strokeWidth="3.5" strokeLinecap="round" />
     <path d="M52 40 Q60 36 68 40" fill="none" stroke={frameColor} strokeWidth="3" />
-    {shape === 'rose' ? (
+    {shape === 'visor' ? (
+      <path d="M19 36 L101 36 L96 58 Q60 66 24 58 Z" fill={lensColor} stroke={frameColor} strokeWidth="3" />
+    ) : shape === 'rose' ? (
       <>
         <ellipse cx="38" cy="48" rx="16" ry="13" fill={lensColor} stroke={frameColor} strokeWidth="3" />
         <ellipse cx="82" cy="48" rx="16" ry="13" fill={lensColor} stroke={frameColor} strokeWidth="3" />
@@ -151,8 +193,9 @@ const SunglassesIllustration: React.FC<{
         <path d="M66 39 Q82 34 97 36 Q97 59 83 61 Q68 60 66 39 Z" fill={lensColor} stroke={frameColor} strokeWidth="2.8" />
       </>
     )}
-    <line x1="29" y1="42" x2="38" y2="53" stroke="#ffffff" strokeWidth="2.5" strokeOpacity="0.45" strokeLinecap="round" />
-    <line x1="73" y1="42" x2="82" y2="53" stroke="#ffffff" strokeWidth="2.5" strokeOpacity="0.45" strokeLinecap="round" />
+    <line x1="29" y1="42" x2="38" y2="53" stroke="#ffffff" strokeWidth="2.5" strokeOpacity="0.48" strokeLinecap="round" />
+    <line x1="73" y1="42" x2="82" y2="53" stroke="#ffffff" strokeWidth="2.5" strokeOpacity="0.48" strokeLinecap="round" />
+    {luxury && <SparkleDots color="#f59e0b" />}
   </svg>
 );
 
@@ -162,16 +205,19 @@ export const ShoePhoto: React.FC<{ shoesId: ShoesId; className?: string }> = ({
 }) => {
   const map: Record<
     Exclude<ShoesId, 'barefoot'>,
-    { mainColor: string; soleColor: string; bg: string; kind: 'sneakers' | 'sandals' | 'heels' | 'boots' }
+    { mainColor: string; soleColor: string; bg: string; kind: 'sneakers' | 'sandals' | 'heels' | 'boots' | 'jutti'; luxury?: boolean }
   > = {
     shoes_sneakers: { mainColor: '#ffffff', soleColor: '#fb7185', bg: '#fff1f2', kind: 'sneakers' },
     shoes_sandals: { mainColor: '#d97706', soleColor: '#facc15', bg: '#fffbeb', kind: 'sandals' },
     shoes_heels: { mainColor: '#e11d48', soleColor: '#1e293b', bg: '#ffe4e6', kind: 'heels' },
     shoes_boots: { mainColor: '#7c2d12', soleColor: '#1e293b', bg: '#fef3c7', kind: 'boots' },
+    shoes_gold_jutti: { mainColor: '#f59e0b', soleColor: '#b45309', bg: '#fffbeb', kind: 'jutti', luxury: true },
+    shoes_diamond_heels: { mainColor: '#e0f2fe', soleColor: '#64748b', bg: '#f0f9ff', kind: 'heels', luxury: true },
+    shoes_velvet_boots: { mainColor: '#1e1b4b', soleColor: '#fbbf24', bg: '#eef2ff', kind: 'boots', luxury: true },
   };
   const cfg = shoesId === 'barefoot' ? map.shoes_sandals : map[shoesId];
   return (
-    <div className={`overflow-hidden rounded-xl border border-slate-200/80 ${className}`}>
+    <div className={`overflow-hidden rounded-xl border ${cfg.luxury && shoesId !== 'barefoot' ? 'border-amber-300 ring-1 ring-amber-200/70' : 'border-slate-200/80'} ${className}`}>
       {shoesId === 'barefoot' ? (
         <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
           <rect width="120" height="96" rx="10" fill="#fef2f2" />
@@ -197,15 +243,19 @@ export const SunglassesPhoto: React.FC<{ shadesId: SunglassesId; className?: str
 }) => {
   const map: Record<
     Exclude<SunglassesId, 'none'>,
-    { frameColor: string; lensColor: string; bg: string; shape: 'aviator' | 'rose' | 'wayfarer' | 'sport' }
+    { frameColor: string; lensColor: string; bg: string; shape: 'aviator' | 'rose' | 'wayfarer' | 'sport' | 'visor'; luxury?: boolean }
   > = {
     shades_aviator: { frameColor: '#eab308', lensColor: '#1e293b', bg: '#fefce8', shape: 'aviator' },
     shades_rose: { frameColor: '#be185d', lensColor: '#f43f5e', bg: '#fff1f2', shape: 'rose' },
     shades_wayfarer: { frameColor: '#0f172a', lensColor: '#1e293b', bg: '#f1f5f9', shape: 'wayfarer' },
     shades_sport: { frameColor: '#0284c7', lensColor: '#38bdf8', bg: '#eff6ff', shape: 'sport' },
+    shades_emerald_cat: { frameColor: '#eab308', lensColor: '#059669', bg: '#ecfdf5', shape: 'rose', luxury: true },
+    shades_diamond_gold: { frameColor: '#f59e0b', lensColor: '#475569', bg: '#fffbeb', shape: 'aviator', luxury: true },
+    shades_prism_visor: { frameColor: '#94a3b8', lensColor: '#7e22ce', bg: '#faf5ff', shape: 'visor', luxury: true },
   };
+  const cfg = shadesId === 'none' ? undefined : map[shadesId];
   return (
-    <div className={`overflow-hidden rounded-xl border border-slate-200/80 ${className}`}>
+    <div className={`overflow-hidden rounded-xl border ${cfg?.luxury ? 'border-amber-300 ring-1 ring-amber-200/70' : 'border-slate-200/80'} ${className}`}>
       {shadesId === 'none' ? (
         <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
           <rect width="120" height="96" rx="10" fill="#f8fafc" />
@@ -346,6 +396,14 @@ export const ShopItemPhoto: React.FC<{ itemId: ShopItemId; className?: string }>
         return <DressIllustration mainColor="#e11d48" accentColor="#ffe4e6" trimColor="#fde68a" />;
       case 'dress_emerald':
         return <DressIllustration mainColor="#10b981" accentColor="#ecfdf5" trimColor="#fde68a" />;
+      case 'dress_pearl_anarkali':
+        return <DressIllustration mainColor="#fef3c7" accentColor="#fdf2f8" trimColor="#f472b6" luxury gradId="shop_pearl" />;
+      case 'dress_golden_saree':
+        return <DressIllustration mainColor="#f59e0b" accentColor="#fef3c7" trimColor="#fef08a" luxury gradId="shop_gold" />;
+      case 'dress_bridal_red':
+        return <DressIllustration mainColor="#b91c1c" accentColor="#fef2f2" trimColor="#fbbf24" luxury gradId="shop_bridal" />;
+      case 'dress_midnight_gown':
+        return <DressIllustration mainColor="#312e81" accentColor="#e0e7ff" trimColor="#cbd5e1" luxury gradId="shop_midnight" />;
       case 'better_clothes':
         return <DressIllustration mainColor="#a855f7" accentColor="#f0f9ff" trimColor="#38bdf8" />;
       case 'refrigerator':
@@ -637,6 +695,12 @@ export const ShopItemPhoto: React.FC<{ itemId: ShopItemId; className?: string }>
         return <ShoeIllustration mainColor="#e11d48" soleColor="#1e293b" bg="#ffe4e6" kind="heels" />;
       case 'shoes_boots':
         return <ShoeIllustration mainColor="#7c2d12" soleColor="#1e293b" bg="#fef3c7" kind="boots" />;
+      case 'shoes_gold_jutti':
+        return <ShoeIllustration mainColor="#f59e0b" soleColor="#b45309" bg="#fffbeb" kind="jutti" luxury />;
+      case 'shoes_diamond_heels':
+        return <ShoeIllustration mainColor="#e0f2fe" soleColor="#64748b" bg="#f0f9ff" kind="heels" luxury />;
+      case 'shoes_velvet_boots':
+        return <ShoeIllustration mainColor="#1e1b4b" soleColor="#fbbf24" bg="#eef2ff" kind="boots" luxury />;
       case 'shades_aviator':
         return <SunglassesIllustration frameColor="#eab308" lensColor="#1e293b" bg="#fefce8" shape="aviator" />;
       case 'shades_rose':
@@ -645,6 +709,178 @@ export const ShopItemPhoto: React.FC<{ itemId: ShopItemId; className?: string }>
         return <SunglassesIllustration frameColor="#0f172a" lensColor="#1e293b" bg="#f1f5f9" shape="wayfarer" />;
       case 'shades_sport':
         return <SunglassesIllustration frameColor="#0284c7" lensColor="#38bdf8" bg="#eff6ff" shape="sport" />;
+      case 'shades_emerald_cat':
+        return <SunglassesIllustration frameColor="#eab308" lensColor="#059669" bg="#ecfdf5" shape="rose" luxury />;
+      case 'shades_diamond_gold':
+        return <SunglassesIllustration frameColor="#f59e0b" lensColor="#475569" bg="#fffbeb" shape="aviator" luxury />;
+      case 'shades_prism_visor':
+        return <SunglassesIllustration frameColor="#94a3b8" lensColor="#7e22ce" bg="#faf5ff" shape="visor" luxury />;
+      case 'tv_4k_oled':
+        return (
+          <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+            <rect width="120" height="96" rx="10" fill="#0f172a" />
+            <rect x="10" y="13" width="100" height="58" rx="4" fill="#38bdf8" opacity="0.22" />
+            <rect x="14" y="16" width="92" height="52" rx="3" fill="#020617" stroke="#eab308" strokeWidth="1.8" />
+            <rect x="18" y="20" width="84" height="44" rx="2" fill="#1e1b4b" />
+            <circle cx="44" cy="36" r="10" fill="#f59e0b" opacity="0.9" />
+            <path d="M18 54 L46 38 L66 50 L84 32 L102 52 L102 64 L18 64 Z" fill="#0ea5e9" opacity="0.7" />
+            <text x="60" y="34" textAnchor="middle" fill="#fde047" fontSize="11" fontWeight="bold" fontFamily="sans-serif">
+              4K OLED
+            </text>
+            <rect x="28" y="73" width="64" height="7" rx="3" fill="#334155" stroke="#eab308" strokeWidth="1" />
+            <rect x="4" y="24" width="6" height="46" rx="2" fill="#1e293b" stroke="#64748b" strokeWidth="0.8" />
+            <rect x="110" y="24" width="6" height="46" rx="2" fill="#1e293b" stroke="#64748b" strokeWidth="0.8" />
+            <SparkleDots color="#fde047" />
+          </svg>
+        );
+      case 'espresso_bar':
+        return (
+          <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+            <rect width="120" height="96" rx="10" fill="#fffbeb" />
+            <rect x="24" y="18" width="72" height="60" rx="7" fill="#1e293b" stroke="#eab308" strokeWidth="2" />
+            <rect x="30" y="24" width="60" height="16" rx="3" fill="#f59e0b" />
+            <circle cx="42" cy="32" r="4" fill="#fef08a" />
+            <circle cx="60" cy="32" r="4" fill="#fef08a" />
+            <circle cx="78" cy="32" r="4" fill="#fef08a" />
+            <rect x="34" y="45" width="52" height="28" rx="3" fill="#0f172a" />
+            <rect x="44" y="59" width="12" height="12" rx="2" fill="#ffffff" />
+            <rect x="64" y="59" width="12" height="12" rx="2" fill="#ffffff" />
+            <rect x="46" y="48" width="8" height="9" fill="#94a3b8" />
+            <rect x="66" y="48" width="8" height="9" fill="#94a3b8" />
+            <SparkleDots color="#f59e0b" />
+          </svg>
+        );
+      case 'sofa_royal_velvet':
+        return (
+          <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+            <rect width="120" height="96" rx="10" fill="#eff6ff" />
+            <ellipse cx="60" cy="82" rx="44" ry="5" fill="#0f172a" opacity="0.14" />
+            <rect x="20" y="28" width="80" height="30" rx="9" fill="#1e3a8a" stroke="#eab308" strokeWidth="1.6" />
+            <rect x="14" y="42" width="15" height="30" rx="6" fill="#172554" stroke="#eab308" strokeWidth="1.4" />
+            <rect x="91" y="42" width="15" height="30" rx="6" fill="#172554" stroke="#eab308" strokeWidth="1.4" />
+            <rect x="25" y="50" width="70" height="22" rx="5" fill="#1d4ed8" />
+            <rect x="34" y="38" width="16" height="13" rx="3" fill="#fde047" />
+            <rect x="70" y="38" width="16" height="13" rx="3" fill="#f472b6" />
+            <rect x="24" y="72" width="6" height="10" fill="#eab308" />
+            <rect x="90" y="72" width="6" height="10" fill="#eab308" />
+            <SparkleDots color="#eab308" />
+          </svg>
+        );
+      case 'bed_royal_canopy':
+        return (
+          <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+            <rect width="120" height="96" rx="10" fill="#fdf2f8" />
+            <rect x="20" y="14" width="6" height="68" fill="#eab308" />
+            <rect x="94" y="14" width="6" height="68" fill="#eab308" />
+            <rect x="18" y="12" width="84" height="6" rx="2" fill="#f59e0b" />
+            <path d="M26 18 Q60 32 94 18" fill="#fef3c7" stroke="#eab308" strokeWidth="1.5" />
+            <rect x="24" y="38" width="72" height="18" rx="4" fill="#ffffff" />
+            <rect x="30" y="41" width="24" height="12" rx="3" fill="#fde68a" />
+            <rect x="66" y="41" width="24" height="12" rx="3" fill="#fde68a" />
+            <rect x="20" y="54" width="80" height="22" rx="4" fill="#9f1239" stroke="#eab308" strokeWidth="1.5" />
+            <SparkleDots color="#f59e0b" />
+          </svg>
+        );
+      case 'dining_crystal_set':
+        return (
+          <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+            <rect width="120" height="96" rx="10" fill="#ecfdf5" />
+            <ellipse cx="60" cy="48" rx="44" ry="15" fill="#065f46" stroke="#eab308" strokeWidth="2.5" />
+            <rect x="34" y="58" width="8" height="24" fill="#eab308" />
+            <rect x="78" y="58" width="8" height="24" fill="#eab308" />
+            <circle cx="60" cy="44" r="7" fill="#fde047" />
+            <circle cx="60" cy="44" r="3" fill="#f43f5e" />
+            <circle cx="38" cy="48" r="5" fill="#ffffff" stroke="#eab308" strokeWidth="1.2" />
+            <circle cx="82" cy="48" r="5" fill="#ffffff" stroke="#eab308" strokeWidth="1.2" />
+            <SparkleDots color="#eab308" />
+          </svg>
+        );
+      case 'fountain_chandelier':
+        return (
+          <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+            <rect width="120" height="96" rx="10" fill="#0f172a" />
+            <line x1="60" y1="6" x2="60" y2="24" stroke="#eab308" strokeWidth="3" />
+            <path d="M24 38 Q60 58 96 38" fill="none" stroke="#eab308" strokeWidth="3" />
+            <path d="M34 52 Q60 72 86 52" fill="none" stroke="#fde047" strokeWidth="2.5" />
+            {[24, 42, 60, 78, 96].map((cx) => (
+              <circle key={cx} cx={cx} cy="34" r="5" fill="#fef08a" />
+            ))}
+            {[38, 52, 68, 82].map((cx) => (
+              <polygon key={cx} points={`${cx},54 ${cx - 4},66 ${cx + 4},66`} fill="#e0f2fe" opacity="0.9" />
+            ))}
+            <circle cx="60" cy="75" r="6" fill="#38bdf8" />
+            <SparkleDots color="#fde047" />
+          </svg>
+        );
+      case 'cat_persian_white':
+        return (
+          <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+            <rect width="120" height="96" rx="10" fill="#fdf2f8" />
+            <ellipse cx="60" cy="74" rx="22" ry="13" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+            <polygon points="39,34 45,15 56,28" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+            <polygon points="81,34 75,15 64,28" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+            <circle cx="60" cy="44" r="22" fill="#ffffff" stroke="#cbd5e1" strokeWidth="1.5" />
+            <circle cx="51" cy="42" r="4.5" fill="#0284c7" />
+            <circle cx="69" cy="42" r="4.5" fill="#0284c7" />
+            <circle cx="50" cy="40" r="1.5" fill="#ffffff" />
+            <circle cx="68" cy="40" r="1.5" fill="#ffffff" />
+            <polygon points="57,49 63,49 60,53" fill="#f472b6" />
+            {/* Cute pink bow collar */}
+            <circle cx="60" cy="64" r="4" fill="#facc15" />
+            <polygon points="48,60 58,64 48,68" fill="#ec4899" />
+            <polygon points="72,60 62,64 72,68" fill="#ec4899" />
+            <SparkleDots color="#f472b6" />
+          </svg>
+        );
+      case 'dog_fluffy_pom':
+        return (
+          <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+            <rect width="120" height="96" rx="10" fill="#fffbeb" />
+            <ellipse cx="60" cy="72" rx="23" ry="14" fill="#fde68a" stroke="#f59e0b" strokeWidth="1.4" />
+            <circle cx="38" cy="44" r="9" fill="#f59e0b" />
+            <circle cx="82" cy="44" r="9" fill="#f59e0b" />
+            <circle cx="60" cy="43" r="22" fill="#fef3c7" stroke="#f59e0b" strokeWidth="1.4" />
+            <circle cx="51" cy="40" r="4" fill="#0f172a" />
+            <circle cx="69" cy="40" r="4" fill="#0f172a" />
+            <circle cx="50" cy="38.5" r="1.4" fill="#ffffff" />
+            <circle cx="68" cy="38.5" r="1.4" fill="#ffffff" />
+            <ellipse cx="60" cy="48" rx="4.5" ry="3.2" fill="#1e293b" />
+            <path d="M56 54 Q60 59 64 54" stroke="#f43f5e" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+            <polygon points="48,62 58,66 48,70" fill="#fb7185" />
+            <polygon points="72,62 62,66 72,70" fill="#fb7185" />
+            <SparkleDots color="#f59e0b" />
+          </svg>
+        );
+      case 'aquarium_reef_royal':
+        return (
+          <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+            <rect width="120" height="96" rx="10" fill="#1e1b4b" />
+            <rect x="16" y="16" width="88" height="62" rx="6" fill="#0284c7" stroke="#eab308" strokeWidth="3" />
+            <rect x="19" y="19" width="82" height="7" fill="#c084fc" opacity="0.85" />
+            <rect x="20" y="65" width="80" height="9" fill="#fde68a" />
+            <path d="M32 66 Q30 50 38 40" stroke="#f472b6" strokeWidth="5" fill="none" strokeLinecap="round" />
+            <path d="M88 66 Q92 48 84 39" stroke="#2dd4bf" strokeWidth="5" fill="none" strokeLinecap="round" />
+            <ellipse cx="52" cy="42" rx="10" ry="6" fill="#facc15" />
+            <polygon points="42,42 35,36 35,48" fill="#fde047" />
+            <ellipse cx="72" cy="52" rx="9" ry="5" fill="#fb7185" />
+            <polygon points="81,52 88,47 88,57" fill="#fda4af" />
+            <SparkleDots color="#c084fc" />
+          </svg>
+        );
+      case 'gaming_cinema_rig':
+        return (
+          <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+            <rect width="120" height="96" rx="10" fill="#0f172a" />
+            <line x1="60" y1="50" x2="60" y2="82" stroke="#eab308" strokeWidth="4" />
+            <line x1="60" y1="74" x2="40" y2="86" stroke="#eab308" strokeWidth="3" strokeLinecap="round" />
+            <line x1="60" y1="74" x2="80" y2="86" stroke="#eab308" strokeWidth="3" strokeLinecap="round" />
+            <circle cx="60" cy="34" r="20" fill="none" stroke="#c084fc" strokeWidth="6" />
+            <circle cx="60" cy="34" r="14" fill="none" stroke="#fde047" strokeWidth="2.5" />
+            <rect x="16" y="24" width="14" height="32" rx="3" fill="#38bdf8" stroke="#eab308" strokeWidth="1.5" />
+            <rect x="90" y="24" width="14" height="32" rx="3" fill="#f472b6" stroke="#eab308" strokeWidth="1.5" />
+            <SparkleDots color="#fde047" />
+          </svg>
+        );
     }
   };
 

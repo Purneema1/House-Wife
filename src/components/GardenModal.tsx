@@ -7,6 +7,7 @@ import {
   Flower2,
   Leaf,
   ShoppingBasket,
+  Snowflake,
   Sprout,
   Sun,
   Trash2,
@@ -268,12 +269,18 @@ export const GardenModal: React.FC<GardenModalProps> = ({
               <span>{mastery.title}</span>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1">
-                {weather === 'rainy' ? (
+                {weather === 'snowy' ? (
+                  <Snowflake className="w-3.5 h-3.5 text-white" />
+                ) : weather === 'rainy' ? (
                   <CloudRain className="w-3.5 h-3.5 text-sky-200" />
                 ) : (
                   <Sun className="w-3.5 h-3.5 text-amber-200" />
                 )}
-                {weather === 'rainy' ? 'Rainy (Auto-Watered)' : 'Sunny Valley Sky'}
+                {weather === 'snowy'
+                  ? 'White Snow (Frost-Moist)'
+                  : weather === 'rainy'
+                    ? 'Rainy (Auto-Watered)'
+                    : 'Sunny Valley Sky'}
               </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">{stats.mature} Ready</span>
@@ -595,9 +602,11 @@ export const GardenModal: React.FC<GardenModalProps> = ({
                               {mature
                                 ? 'Ready to Harvest!'
                                 : watered
-                                  ? weather === 'rainy'
-                                    ? `Rain Hydrated · ${remainLabel}`
-                                    : remainLabel
+                                  ? weather === 'snowy'
+                                    ? `Frost-Moist · ${remainLabel}`
+                                    : weather === 'rainy'
+                                      ? `Rain Hydrated · ${remainLabel}`
+                                      : remainLabel
                                   : 'Dry Soil — Water Today'}
                             </span>
                             <span className="font-mono tabular-nums text-slate-700 shrink-0">

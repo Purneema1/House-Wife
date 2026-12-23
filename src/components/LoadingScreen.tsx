@@ -24,6 +24,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
   const [isPortraitView, setIsPortraitView] = useState(() =>
     typeof window !== 'undefined' ? window.innerHeight >= window.innerWidth : true
   );
+  const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {
     const syncOrientation = () => {
@@ -31,10 +32,12 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
     };
     window.addEventListener('resize', syncOrientation);
     window.addEventListener('orientationchange', syncOrientation);
+    window.visualViewport?.addEventListener('resize', syncOrientation);
     document.addEventListener('fullscreenchange', syncOrientation);
     return () => {
       window.removeEventListener('resize', syncOrientation);
       window.removeEventListener('orientationchange', syncOrientation);
+      window.visualViewport?.removeEventListener('resize', syncOrientation);
       document.removeEventListener('fullscreenchange', syncOrientation);
     };
   }, []);
@@ -49,17 +52,23 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
       role="status"
       aria-live="polite"
       aria-label={`Loading game world ${clampedPct}%`}
-      className={`fixed inset-0 w-full h-full z-[120] overflow-hidden select-none bg-gradient-to-b from-sky-400 via-amber-200 to-emerald-600 transition-opacity duration-300 ease-out ${
+      className={`fixed inset-0 w-screen h-[100dvh] min-h-[100dvh] z-[120] overflow-hidden select-none bg-gradient-to-b from-sky-400 via-amber-200 to-emerald-600 transition-opacity duration-300 ease-out ${
         exiting ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
       }`}
     >
       {/* Crisp full-bleed scenic game artwork matching TitleScreen (100% full screen edge-to-edge) */}
-      <img
-        src={bgSrc}
-        alt="Dream Life sunny home and garden"
-        decoding="sync"
-        className="absolute inset-0 w-full h-full object-cover object-center"
-      />
+      {!imageFailed && (
+        <img
+          src={bgSrc}
+          alt="Dream Life sunny home and garden"
+          fetchPriority="high"
+          loading="eager"
+          decoding="sync"
+          referrerPolicy="no-referrer"
+          onError={() => setImageFailed(true)}
+          className="absolute inset-0 w-full h-full object-cover object-center"
+        />
+      )}
 
       {/* Warm sunlit glow & gentle floating garden sparkles */}
       <div className="pointer-events-none absolute -top-16 left-1/2 -translate-x-1/2 w-[520px] h-[260px] rounded-full bg-radial from-amber-200/45 via-yellow-200/15 to-transparent blur-2xl title-sun-glow" />
@@ -71,9 +80,9 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t from-emerald-950/75 via-emerald-950/35 to-transparent" />
 
       {/* Full-Screen Scenic Layout: Top Game Logo + Open Center Scene + Clean Bottom Loading Bar */}
-      <div className="relative z-10 w-full h-full flex flex-col items-center justify-between pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] landscape:pt-[max(0.45rem,env(safe-area-inset-top))] landscape:pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+      <div className="relative z-10 w-full h-full overflow-y-auto flex flex-col items-center justify-between gap-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] landscape:pt-[max(0.5rem,env(safe-area-inset-top))] landscape:pb-[max(0.85rem,env(safe-area-inset-bottom))]">
         {/* Top Matching Sculpted 3D "DREAM LIFE" Crest + Day Badge */}
-        <div className="flex flex-col items-center w-full max-w-[350px] sm:max-w-[430px] landscape:max-w-[290px] lg:landscape:max-w-[380px] mt-3 sm:mt-5 landscape:mt-1.5">
+        <div className="flex flex-col items-center w-full max-w-[340px] sm:max-w-[430px] landscape:max-w-[270px] lg:landscape:max-w-[380px] mt-2 sm:mt-5 landscape:mt-1 shrink-0">
           <DreamLifeLogo compact className="w-full" />
 
           <div className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 border-2 border-amber-950 shadow-[0_3px_0_#78350f] px-3.5 py-1 text-amber-950 font-display font-extrabold text-xs tracking-wide">
@@ -85,10 +94,10 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
         </div>
 
         {/* Open Scenic Center Window */}
-        <div className="flex-1" />
+        <div className="flex-1 min-h-4" />
 
-        {/* Clean Bottom Game-Matched Progress Dock (no extra hint message) */}
-        <div className="w-full max-w-xl rounded-2xl sm:rounded-3xl bg-slate-900/95 border-2 border-amber-300/75 px-4 py-3.5 sm:px-6 sm:py-4 shadow-[0_8px_0_rgba(120,53,15,0.6),0_18px_36px_rgba(15,23,42,0.5)] flex flex-col gap-2.5">
+        {/* Clean Bottom Game-Matched Progress Dock */}
+        <div className="w-full max-w-xl shrink-0 rounded-2xl sm:rounded-3xl bg-slate-900/95 border-2 border-amber-300/75 px-4 py-3.5 sm:px-6 sm:py-4 shadow-[0_8px_0_rgba(120,53,15,0.6),0_18px_36px_rgba(15,23,42,0.5)] flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-amber-300 via-amber-400 to-orange-500 border-2 border-amber-950 shadow-[0_3px_0_#78350f] flex items-center justify-center text-amber-950 shrink-0">

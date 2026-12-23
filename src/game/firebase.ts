@@ -357,6 +357,10 @@ export function hydrateCloudGameState(raw: Partial<GameState>): GameState {
     ...base,
     ...raw,
     started: raw.started ?? true,
+    diamonds: Math.max(0, Math.floor(Number(raw.diamonds ?? base.diamonds ?? 0))),
+    claimedPaymentSessions: Array.isArray(raw.claimedPaymentSessions)
+      ? raw.claimedPaymentSessions.filter((s): s is string => typeof s === 'string')
+      : [],
     equippedOutfit: raw.equippedOutfit ?? base.equippedOutfit,
     equippedShoes: raw.equippedShoes ?? base.equippedShoes,
     equippedSunglasses: raw.equippedSunglasses ?? base.equippedSunglasses,

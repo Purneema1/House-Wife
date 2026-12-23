@@ -296,6 +296,257 @@ async function startServer() {
     res.json(getOnlineStatsSnapshot());
   });
 
+  // --- Real-Money Diamond Top-Ups via Stripe Checkout (server-verified) ---
+  interface ServerDiamondPack {
+    id: 'pack_starter' | 'pack_popular' | 'pack_royal' | 'pack_maharani';
+    name: string;
+    diamonds: number;
+    bonusDiamonds: number;
+    priceUsdCents: number;
+    displayPrice: string;
+    badge?: string;
+    tagline: string;
+  }
+
+  const SERVER_DIAMOND_PACKS: ServerDiamondPack[] = [
+    {
+      id: 'pack_starter',
+      name: 'Starter Sparkle',
+      diamonds: 50,
+      bonusDiamonds: 0,
+      priceUsdCents: 99,
+      displayPrice: '$0.99',
+      tagline: 'Great for your first luxury shades or royal jutti',
+    },
+    {
+      id: 'pack_popular',
+      name: 'Popular Pouch',
+      diamonds: 160,
+      bonusDiamonds: 30,
+      priceUsdCents: 249,
+      displayPrice: '$2.49',
+      badge: 'POPULAR',
+      tagline: '130 + 30 bonus diamonds for a complete royal outfit',
+    },
+    {
+      id: 'pack_royal',
+      name: 'Royal Vault',
+      diamonds: 400,
+      bonusDiamonds: 100,
+      priceUsdCents: 499,
+      displayPrice: '$4.99',
+      badge: 'BEST VALUE',
+      tagline: '300 + 100 bonus diamonds for bridal & luxury sets',
+    },
+    {
+      id: 'pack_maharani',
+      name: 'Maharani Treasure',
+      diamonds: 950,
+      bonusDiamonds: 250,
+      priceUsdCents: 999,
+      displayPrice: '$9.99',
+      badge: 'MAX BONUS',
+      tagline: '700 + 250 bonus diamonds to unlock every premium look',
+    },
+  ];
+
+  const DIAMOND_PACK_MAP = new Map<string, ServerDiamondPack>(
+    SERVER_DIAMOND_PACKS.map((p) => [p.id, p])
+  );
+  const redeemedStripeSessions = new Set<string>();
+  const STRIPE_SESSION_ID_RE = /^cs_(test|live)_[A-Za-z0-9_]{8,160}$/;
+
+  function resolveStripeSecretKey(): string {
+    const raw = (process.env.STRIPE_SECRET_KEY || '').trim();
+    if (!raw || raw.startsWith('MY_STRIPE') || raw === 'sk_test_...' || raw === 'sk_live_...') {
+      return '';
+    }
+    return raw;
+  }
+
+  function resolveSafeBaseUrl(req: express.Request): string | null {
+    const envUrl = (process.env.APP_URL || '').trim();
+    if (envUrl && envUrl !== 'MY_APP_URL') {
+      try {
+        const parsed = new URL(envUrl);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          return parsed.origin;
+        }
+      } catch {
+        // Fall back to request host
+      }
+    }
+    const host = (req.get('host') || '').trim();
+    if (!host || !/^[A-Za-z0-9.:-]+$/.test(host)) return null;
+    const proto = req.protocol === 'https' ? 'https' : 'http';
+    return `${proto}://${host}`;
+  }
+
+  app.get('/api/payments/config', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      stripeConfigured: Boolean(resolveStripeSecretKey()),
+      currency: 'usd',
+      packs: SERVER_DIAMOND_PACKS,
+    });
+  });
+
+  app.post('/api/payments/create-checkout-session', async (req, res) => {
+    const stripeKey = resolveStripeSecretKey();
+    if (!stripeKey) {
+      res.status(503).json({
+        error:
+          'Live payment gateway is not configured yet. Add STRIPE_SECRET_KEY in Settings > Secrets to enable real-money Diamond purchases.',
+      });
+      return;
+    }
+
+    const packId = typeof req.body?.packId === 'string' ? req.body.packId.trim() : '';
+    const pack = DIAMOND_PACK_MAP.get(packId);
+    if (!pack) {
+      res.status(400).json({ error: 'Invalid diamond pack selected.' });
+      return;
+    }
+
+    const baseUrl = resolveSafeBaseUrl(req);
+    if (!baseUrl) {
+      res.status(400).json({ error: 'Could not determine return URL for checkout.' });
+      return;
+    }
+
+    try {
+      const params = new URLSearchParams();
+      params.set('mode', 'payment');
+      params.set('success_url', `${baseUrl}/?diamond_checkout=success&session_id={CHECKOUT_SESSION_ID}`);
+      params.set('cancel_url', `${baseUrl}/?diamond_checkout=cancel`);
+      params.set('line_items[0][quantity]', '1');
+      params.set('line_items[0][price_data][currency]', 'usd');
+      params.set('line_items[0][price_data][unit_amount]', String(pack.priceUsdCents));
+      params.set('line_items[0][price_data][product_data][name]', `${pack.name} (${pack.diamonds} Diamonds)`);
+      params.set('line_items[0][price_data][product_data][description]', pack.tagline);
+      params.set('metadata[packId]', pack.id);
+      params.set('metadata[diamonds]', String(pack.diamonds));
+
+      const stripeRes = await withTimeout(
+        fetch('https://api.stripe.com/v1/checkout/sessions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${stripeKey}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: params.toString(),
+        }),
+        10000,
+        'Stripe checkout session'
+      );
+
+      const stripeData = (await stripeRes.json().catch(() => ({}))) as {
+        id?: string;
+        url?: string;
+        error?: { message?: string };
+      };
+
+      if (!stripeRes.ok || !stripeData.url || !stripeData.id) {
+        res.status(502).json({
+          error: stripeData.error?.message || 'Unable to start Stripe Checkout session.',
+        });
+        return;
+      }
+
+      let safeCheckout = false;
+      try {
+        const parsed = new URL(stripeData.url);
+        safeCheckout = parsed.protocol === 'https:' && parsed.hostname === 'checkout.stripe.com';
+      } catch {
+        safeCheckout = false;
+      }
+      if (!safeCheckout) {
+        res.status(502).json({ error: 'Received an unexpected checkout URL.' });
+        return;
+      }
+
+      res.json({ url: stripeData.url, sessionId: stripeData.id });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Payment gateway error.';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  app.post('/api/payments/verify-session', async (req, res) => {
+    const stripeKey = resolveStripeSecretKey();
+    if (!stripeKey) {
+      res.status(503).json({ error: 'Payment gateway is not configured on the server.' });
+      return;
+    }
+
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
+    if (!STRIPE_SESSION_ID_RE.test(sessionId)) {
+      res.status(400).json({ error: 'Invalid payment session ID.' });
+      return;
+    }
+
+    if (redeemedStripeSessions.has(sessionId)) {
+      res.status(409).json({ error: 'This payment session has already been credited.' });
+      return;
+    }
+
+    try {
+      const stripeRes = await withTimeout(
+        fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${stripeKey}`,
+          },
+        }),
+        10000,
+        'Stripe verify session'
+      );
+
+      const session = (await stripeRes.json().catch(() => ({}))) as {
+        id?: string;
+        mode?: string;
+        payment_status?: string;
+        amount_total?: number;
+        currency?: string;
+        metadata?: { packId?: string };
+        error?: { message?: string };
+      };
+
+      if (!stripeRes.ok || !session.id) {
+        res.status(502).json({ error: session.error?.message || 'Unable to verify payment.' });
+        return;
+      }
+
+      if (session.mode !== 'payment' || session.payment_status !== 'paid') {
+        res.status(402).json({ error: 'Payment has not been completed yet.' });
+        return;
+      }
+
+      const pack = session.metadata?.packId ? DIAMOND_PACK_MAP.get(session.metadata.packId) : undefined;
+      if (
+        !pack ||
+        session.currency?.toLowerCase() !== 'usd' ||
+        session.amount_total !== pack.priceUsdCents
+      ) {
+        res.status(400).json({ error: 'Payment amount does not match a valid diamond pack.' });
+        return;
+      }
+
+      redeemedStripeSessions.add(sessionId);
+      res.json({
+        ok: true,
+        diamonds: pack.diamonds,
+        packId: pack.id,
+        packName: pack.name,
+        sessionId,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to verify payment right now.';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+
   app.get('/manifest.webmanifest', (_req, res) => {
     const builtManifest = path.resolve(process.cwd(), 'dist', 'manifest.webmanifest');
     res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');

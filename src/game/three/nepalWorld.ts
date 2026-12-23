@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AirportRig, createAirportComplex } from './airport';
 import {
+  AircraftBuildingBox,
   CityWorldRig,
   ROUNDABOUT_CENTERS,
   createCityWorld,
@@ -28,6 +29,7 @@ export interface NepalSurroundingsRig {
   group: THREE.Group;
   airport: AirportRig;
   cityWorld: CityWorldRig;
+  aircraftBuildings: AircraftBuildingBox[];
   viewZones: NepalViewZone[];
   waterTexture: THREE.CanvasTexture;
   prayerFlagMeshes: THREE.Mesh[];
@@ -57,13 +59,62 @@ export function getNepalRiverCenterX(z: number): number {
 }
 
 export function isInNepalRiverWater(x: number, z: number): boolean {
-  if (z < -220 || z > 210) return false;
+  if (z < -580 || z > 580) return false;
   // Clear on Arched Road Bridge + Bridge Sidewalks (main z: 9.95..17.65, North z: -39..-33, South z: 53..59) & Jholunge Bridge (z: 21.48..23.52)
   if (z >= 9.95 && z <= 17.65) return false;
   if (z >= 21.48 && z <= 23.52) return false;
   if (z >= -39.0 && z <= -33.0) return false;
   if (z >= 53.0 && z <= 59.0) return false;
   return Math.abs(x - getNepalRiverCenterX(z)) < 3.15;
+}
+
+// Endless Tributary Mountain Streams ("Khola haru") stretching past the far horizon into Phewa Lake & East Jungle Valley
+export const HARPAN_KHOLA_PTS: [number, number][] = [
+  [-540, -320],
+  [-475, -245],
+  [-420, -172],
+  [-382, -108],
+  [-356, -48],
+  [-338, 6],
+  [-326, 48],
+  [-306, 78],
+];
+
+export const EAST_FOREST_KHOLA_PTS: [number, number][] = [
+  [510, -420],
+  [458, -320],
+  [412, -225],
+  [368, -142],
+  [348, -86],
+  [338, -32],
+  [336, 16],
+  [324, 72],
+  [292, 132],
+  [262, 225],
+  [235, 340],
+  [212, 460],
+];
+
+function distToPolyline2D(px: number, pz: number, pts: [number, number][]): number {
+  let minD = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, z1] = pts[i];
+    const [x2, z2] = pts[i + 1];
+    const vx = x2 - x1;
+    const vz = z2 - z1;
+    const lenSq = vx * vx + vz * vz;
+    const t = lenSq > 0 ? THREE.MathUtils.clamp(((px - x1) * vx + (pz - z1) * vz) / lenSq, 0, 1) : 0;
+    const d = Math.hypot(px - (x1 + vx * t), pz - (z1 + vz * t));
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
+export function isNearTributaryStream(x: number, z: number, margin = 4.2): boolean {
+  return (
+    distToPolyline2D(x, z, HARPAN_KHOLA_PTS) < margin ||
+    distToPolyline2D(x, z, EAST_FOREST_KHOLA_PTS) < margin
+  );
 }
 
 function smoothHillDome(
@@ -116,7 +167,16 @@ export function getNepalHillHeight(x: number, z: number): number {
     smoothHillDome(x, z, -20, -96, 52, 22, 9.0), // Far North Alpine Foothill
     smoothHillDome(x, z, 6, 104, 48, 24, 5.4), // Far South Meadow Rise (clear of river bank!)
     smoothHillDome(x, z, 274, -66, 36, 24, 7.6), // Far East Pine Ridge (clear of Birat Metro)
-    smoothHillDome(x, z, 276, 100, 36, 22, 5.6) // Far South-East Hill (clear of Birat Metro)
+    smoothHillDome(x, z, 276, 100, 36, 22, 5.6), // Far South-East Hill (clear of Birat Metro)
+    // Expanded Outer Valley Scenic Rolling Pahad Hills
+    smoothHillDome(x, z, -345, -80, 48, 36, 11.2), // NW Harpan Foothills
+    smoothHillDome(x, z, -338, 112, 46, 34, 8.8), // SW Phewa Ridge
+    smoothHillDome(x, z, -120, -148, 56, 30, 11.5), // Far NW Foothill
+    smoothHillDome(x, z, 148, -146, 56, 30, 11.0), // Far NE Foothill
+    smoothHillDome(x, z, 378, -42, 46, 38, 10.6), // Far East Ridge
+    smoothHillDome(x, z, 362, 112, 48, 34, 8.4), // Far SE Jungle Hill
+    smoothHillDome(x, z, -65, 168, 58, 30, 7.8), // Far South-West Valley Slope
+    smoothHillDome(x, z, 140, 172, 58, 30, 7.6) // Far South-East Valley Slope
   );
   if (rawH <= 0.001) return 0;
 
@@ -130,9 +190,14 @@ export function getNepalHillHeight(x: number, z: number): number {
     roadMask = THREE.MathUtils.smoothstep(z - 21.0, 0, 6.0);
   }
 
-  // 2. Keep Khola river channel and sandy banks completely flat and scenic
+  // 2. Keep Khola river channel and both tributary streams flat and scenic
   const riverDist = Math.abs(x - getNepalRiverCenterX(z));
   const riverMask = THREE.MathUtils.smoothstep(riverDist, 7.6, 13.8);
+  const harpanDist = distToPolyline2D(x, z, HARPAN_KHOLA_PTS);
+  const eastKholaDist = distToPolyline2D(x, z, EAST_FOREST_KHOLA_PTS);
+  const streamMask =
+    THREE.MathUtils.smoothstep(harpanDist, 4.2, 10.5) *
+    THREE.MathUtils.smoothstep(eastKholaDist, 4.2, 10.5);
 
   // 3. Keep Village compound, Dream Mart, Office, Neighbors, Mandir & Stupa flat
   const villageMask = boxClearMask(x, z, -48, 54, -25, 40, 8.5);
@@ -145,6 +210,7 @@ export function getNepalHillHeight(x: number, z: number): number {
     rawH *
     roadMask *
     riverMask *
+    streamMask *
     villageMask *
     westPlazaMask *
     eastPlazaMask *
@@ -573,9 +639,22 @@ export function createNepalSurroundings(
 ): NepalSurroundingsRig {
   const group = new THREE.Group();
   const disposables: { dispose: () => void }[] = [];
+  const aircraftBuildings: AircraftBuildingBox[] = [];
   const prayerFlagMeshes: THREE.Mesh[] = [];
   const diyoFlames: THREE.Mesh[] = [];
   const foamRings: THREE.Mesh[] = [];
+  const hutWindowGlowMats: THREE.MeshStandardMaterial[] = [];
+  const tributaryWaterTextures: THREE.CanvasTexture[] = [];
+
+  // Register core village buildings (Dream Mart Shop, Skyline Office, Police Office) for aircraft collision
+  aircraftBuildings.push(
+    { minX: -18.9, maxX: -12.3, minZ: 1.4, maxZ: 7.6, maxY: 5.5 }, // Dream Mart Shop
+    { minX: 14.7, maxX: 22.3, minZ: 1.0, maxZ: 7.4, maxY: 6.9 }, // Skyline Office
+    { minX: 66.75, maxX: 74.45, minZ: 1.25, maxZ: 5.75, maxY: 5.8 }, // Nepal Police Office
+    { minX: 125.8, maxX: 146.2, minZ: -1.2, maxZ: 7.5, maxY: 7.4 }, // Airport Terminal
+    { minX: 148.8, maxX: 154.2, minZ: 1.8, maxZ: 7.2, maxY: 14.3 }, // ATC Control Tower
+    { minX: 117.8, maxX: 129.2, minZ: 36.6, maxZ: 45.8, maxY: 6.2 } // Airport Hangar
+  );
 
   const track = <T extends { dispose: () => void }>(item: T): T => {
     disposables.push(item);
@@ -701,6 +780,7 @@ export function createNepalSurroundings(
       flatShading: true,
     })
   );
+  peakMat.userData.snowRole = 'lawn';
   const hillMat = track(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -708,8 +788,9 @@ export function createNepalSurroundings(
       flatShading: true,
     })
   );
+  hillMat.userData.snowRole = 'lawn';
 
-  // Ring A: Iconic High Snow-Capped Himalayan Peaks arching far behind North & outer skyline
+  // Ring A: Iconic High Snow-Capped Himalayan Peaks arching completely around the expanded valley skyline
   const himalPeakSpecs: {
     x: number;
     z: number;
@@ -718,18 +799,32 @@ export function createNepalSurroundings(
     seed: number;
     fishtail?: boolean;
   }[] = [
-    { x: -232, z: -120, r: 34, h: 52, seed: 0.7 },
-    { x: -182, z: -146, r: 36, h: 58, seed: 1.2 },
-    { x: -124, z: -158, r: 38, h: 64, seed: 2.6 },
-    { x: -64, z: -166, r: 40, h: 70, seed: 3.9 },
-    { x: -12, z: -176, r: 44, h: 78, seed: 5.1, fishtail: true }, // Machhapuchhre twin spire
-    { x: 42, z: -180, r: 46, h: 84, seed: 6.4 }, // Sagarmatha majestic central peak
-    { x: 96, z: -170, r: 42, h: 74, seed: 7.8 },
-    { x: 152, z: -158, r: 38, h: 66, seed: 9.1 },
-    { x: 208, z: -148, r: 36, h: 58, seed: 10.5 },
-    { x: -242, z: -48, r: 30, h: 44, seed: 11.7 },
-    { x: 268, z: -136, r: 36, h: 56, seed: 12.9 },
-    { x: 312, z: -120, r: 34, h: 54, seed: 14.1, fishtail: true },
+    // Far North Grand Himalaya Arc
+    { x: -342, z: -188, r: 46, h: 68, seed: 0.3 },
+    { x: -272, z: -206, r: 48, h: 74, seed: 0.9 },
+    { x: -202, z: -222, r: 50, h: 78, seed: 1.5 },
+    { x: -132, z: -234, r: 52, h: 82, seed: 2.3 },
+    { x: -64, z: -242, r: 52, h: 88, seed: 3.4 },
+    { x: -8, z: -252, r: 56, h: 96, seed: 5.1, fishtail: true }, // Machhapuchhre twin spire
+    { x: 52, z: -256, r: 58, h: 102, seed: 6.4 }, // Sagarmatha majestic central peak
+    { x: 118, z: -244, r: 54, h: 90, seed: 7.8 },
+    { x: 184, z: -230, r: 50, h: 80, seed: 9.1 },
+    { x: 252, z: -214, r: 48, h: 74, seed: 10.5 },
+    { x: 324, z: -198, r: 48, h: 72, seed: 12.1 },
+    { x: 386, z: -176, r: 46, h: 68, seed: 13.7, fishtail: true },
+    // West & East Flank Alpine Peaks enclosing the expanded valley
+    { x: -398, z: -102, r: 46, h: 66, seed: 14.3 },
+    { x: -412, z: -8, r: 44, h: 62, seed: 15.6 },
+    { x: -404, z: 98, r: 42, h: 58, seed: 16.9 },
+    { x: 426, z: -88, r: 46, h: 68, seed: 18.2 },
+    { x: 438, z: 16, r: 44, h: 62, seed: 19.5 },
+    { x: 426, z: 120, r: 44, h: 60, seed: 20.8 },
+    // Distant South Horizon Snow-Ridge Silhouettes
+    { x: -315, z: 248, r: 44, h: 56, seed: 22.1 },
+    { x: -165, z: 266, r: 46, h: 60, seed: 23.4 },
+    { x: 14, z: 274, r: 48, h: 64, seed: 24.7 },
+    { x: 192, z: 264, r: 46, h: 60, seed: 26.0 },
+    { x: 344, z: 244, r: 44, h: 58, seed: 27.3 },
   ];
 
   himalPeakSpecs.forEach((p) => {
@@ -740,17 +835,29 @@ export function createNepalSurroundings(
     himalBackdropGroup.add(mesh);
   });
 
-  // Ring B: Distant Scenic Foothill Backdrop ("Pahad") pushed cleanly outside cities & river gorge vista
+  // Ring B: Scenic Terraced Foothill Backdrop ("Pahad") framing all four sides of the huge valley
   const terracedHillSpecs: { x: number; z: number; rx: number; rz: number; h: number; seed: number }[] = [
-    { x: -165, z: -120, rx: 32, rz: 20, h: 17.5, seed: 1.1 },
-    { x: -95, z: -126, rx: 32, rz: 20, h: 18.5, seed: 2.4 },
-    { x: -14, z: -134, rx: 34, rz: 20, h: 20.0, seed: 3.7 },
-    { x: 90, z: -134, rx: 32, rz: 20, h: 18.5, seed: 4.9 }, // Opens clear canyon vista for far-reaching Khola river!
-    { x: 146, z: -124, rx: 32, rz: 20, h: 17.5, seed: 6.2 },
-    { x: -236, z: -44, rx: 24, rz: 24, h: 15.0, seed: 7.4 },
-    { x: -232, z: 72, rx: 24, rz: 24, h: 14.0, seed: 8.6 },
-    { x: 215, z: -118, rx: 30, rz: 20, h: 17.0, seed: 9.8 },
-    { x: 318, z: 86, rx: 24, rz: 20, h: 15.0, seed: 10.9 },
+    // North Foothills
+    { x: -292, z: -158, rx: 38, rz: 24, h: 20.5, seed: 0.5 },
+    { x: -210, z: -176, rx: 40, rz: 24, h: 22.0, seed: 1.1 },
+    { x: -124, z: -186, rx: 40, rz: 24, h: 23.0, seed: 2.4 },
+    { x: -22, z: -194, rx: 42, rz: 24, h: 24.5, seed: 3.7 },
+    { x: 102, z: -194, rx: 40, rz: 24, h: 22.5, seed: 4.9 }, // Opens clear canyon vista for far-reaching Khola river!
+    { x: 186, z: -180, rx: 40, rz: 24, h: 22.0, seed: 6.2 },
+    { x: 272, z: -168, rx: 38, rz: 24, h: 21.0, seed: 9.8 },
+    { x: 356, z: -150, rx: 36, rz: 24, h: 20.0, seed: 11.4 },
+    // West & East Side Pahad Hills
+    { x: -358, z: -56, rx: 32, rz: 30, h: 19.0, seed: 7.4 },
+    { x: -368, z: 54, rx: 32, rz: 28, h: 18.0, seed: 8.1 },
+    { x: -348, z: 164, rx: 34, rz: 28, h: 19.5, seed: 8.6 },
+    { x: 386, z: -48, rx: 32, rz: 28, h: 19.5, seed: 10.2 },
+    { x: 394, z: 58, rx: 32, rz: 28, h: 18.5, seed: 10.9 },
+    { x: 376, z: 158, rx: 34, rz: 28, h: 18.5, seed: 12.6 },
+    // South Terraced Pahad Hills
+    { x: -225, z: 206, rx: 40, rz: 24, h: 17.5, seed: 13.8 },
+    { x: -92, z: 218, rx: 42, rz: 24, h: 18.5, seed: 14.9 },
+    { x: 132, z: 218, rx: 40, rz: 24, h: 18.0, seed: 16.2 },
+    { x: 266, z: 204, rx: 38, rz: 24, h: 17.5, seed: 17.5 },
   ];
 
   terracedHillSpecs.forEach((h) => {
@@ -760,20 +867,73 @@ export function createNepalSurroundings(
     himalBackdropGroup.add(mesh);
   });
 
-  // Ring C: Continuous Walkable & Drivable 3D Dhadha Hills & Jungle Terrain Heightfield!
-  const terrainW = 620;
-  const terrainD = 480;
-  const terrainGeo = track(new THREE.PlaneGeometry(terrainW, terrainD, 200, 140));
+  // Ring C: Continuous Walkable & Drivable 3D Dhadha Hills & Jungle Terrain Heightfield stretching to the horizon!
+  const terrainW = 1260;
+  const terrainD = 1140;
+  const terrainGeo = track(new THREE.PlaneGeometry(terrainW, terrainD, 240, 175));
   terrainGeo.rotateX(-Math.PI / 2);
-  terrainGeo.translate(42, 0, 0);
+  terrainGeo.translate(14, 0, 0);
   const tPos = terrainGeo.attributes.position as THREE.BufferAttribute;
   const tColors = new Float32Array(tPos.count * 3);
-  const cGrass = new THREE.Color(0x22c55e);
-  const cKhet = new THREE.Color(0x65a30d);
-  const cJungle = new THREE.Color(0x15803d);
-  const cSummit = new THREE.Color(0x16a34a);
-  const cTrail = new THREE.Color(0xb45309);
+  const cGrass = new THREE.Color(0xffffff); // Matches flat lawn plane 1:1 seamlessly!
+  const cKhet = new THREE.Color(0xd2e48a);
+  const cJungle = new THREE.Color(0x7fb37a);
+  const cSummit = new THREE.Color(0x9fd19b);
+  const cTrail = new THREE.Color(0xd9a06a);
   const cWork = new THREE.Color();
+
+  // Matching fine meadow turf texture for Himalayan terrain so ZERO sharp seam exists against the village lawn!
+  const terrainGrassCanvas = document.createElement('canvas');
+  terrainGrassCanvas.width = isSoftwareGl ? 128 : 256;
+  terrainGrassCanvas.height = isSoftwareGl ? 128 : 256;
+  const tgCtx = terrainGrassCanvas.getContext('2d');
+  if (tgCtx) {
+    const tw = terrainGrassCanvas.width;
+    const th = terrainGrassCanvas.height;
+    tgCtx.fillStyle = '#4e8a43';
+    tgCtx.fillRect(0, 0, tw, th);
+    for (let i = 0; i < 120; i++) {
+      const cx = (i * 97 + 31) % tw;
+      const cy = (i * 151 + 19) % th;
+      const rad = 10 + (i % 4) * 7;
+      const grad = tgCtx.createRadialGradient(cx, cy, 1, cx, cy, rad);
+      grad.addColorStop(
+        0,
+        i % 3 === 0
+          ? 'rgba(104, 166, 78, 0.16)'
+          : i % 2 === 0
+            ? 'rgba(54, 110, 48, 0.14)'
+            : 'rgba(130, 174, 86, 0.1)'
+      );
+      grad.addColorStop(1, 'rgba(78, 138, 67, 0)');
+      tgCtx.fillStyle = grad;
+      tgCtx.beginPath();
+      tgCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+      tgCtx.fill();
+    }
+    for (let i = 0; i < 720; i++) {
+      const bx = (i * 73 + 11) % tw;
+      const by = (i * 139 + 17) % th;
+      tgCtx.strokeStyle =
+        i % 4 === 0
+          ? 'rgba(148, 198, 92, 0.22)'
+          : i % 2 === 0
+            ? 'rgba(92, 152, 72, 0.2)'
+            : 'rgba(42, 92, 38, 0.18)';
+      tgCtx.lineWidth = 1.0;
+      tgCtx.beginPath();
+      tgCtx.moveTo(bx, by + 2);
+      tgCtx.lineTo(bx + ((i % 3) - 1) * 1.1, by - 2);
+      tgCtx.stroke();
+    }
+  }
+  const terrainGrassTex = track(new THREE.CanvasTexture(terrainGrassCanvas));
+  terrainGrassTex.colorSpace = THREE.SRGBColorSpace;
+  terrainGrassTex.wrapS = THREE.RepeatWrapping;
+  terrainGrassTex.wrapT = THREE.RepeatWrapping;
+  terrainGrassTex.repeat.set(Math.round(terrainW / 6.2), Math.round(terrainD / 6.2));
+  terrainGrassTex.anisotropy = isSoftwareGl ? 1 : 8;
+  terrainGrassTex.needsUpdate = true;
 
   // Distance to a segment (helper for Dhadha footpath trail tinting)
   const distToSeg = (px: number, pz: number, x1: number, z1: number, x2: number, z2: number) => {
@@ -788,25 +948,26 @@ export function createNepalSurroundings(
     const wx = tPos.getX(i);
     const wz = tPos.getZ(i);
     const hy = getNepalHillHeight(wx, wz);
-    tPos.setY(i, hy <= 0.008 ? -0.032 : hy);
+    // Smooth vertical transition with zero cliff-step where hills meet the flat valley lawn!
+    const hBlend = THREE.MathUtils.smoothstep(hy, 0.0, 0.42);
+    tPos.setY(i, THREE.MathUtils.lerp(-0.026, hy, hBlend));
 
     const onWestTrail = distToSeg(wx, wz, -64, 9.5, -82, -28) < 2.25;
     const onEastTrail = distToSeg(wx, wz, 68, 9.5, 86, -28) < 2.25;
     const onNorthTrail = distToSeg(wx, wz, -20, -20, -8, -46) < 2.1;
 
     if (onWestTrail || onEastTrail || onNorthTrail) {
-      cWork.copy(cTrail).lerp(cKhet, 0.25);
-    } else if (hy > 0.2) {
+      cWork.copy(cTrail).lerp(cKhet, 0.2);
+    } else if (hy > 0.08) {
+      const hillFade = THREE.MathUtils.smoothstep(hy, 0.08, 1.4);
       const band = (hy * 0.78) % 1;
       if (hy > 5.8) {
-        cWork.copy(cSummit).lerp(cGrass, 0.35);
+        cWork.copy(cSummit).lerp(cGrass, 0.25);
       } else if (band < 0.28) {
-        cWork.copy(cKhet);
+        cWork.copy(cGrass).lerp(cKhet, 0.72 * hillFade);
       } else {
-        cWork.copy(cGrass).lerp(cJungle, Math.min(0.75, Math.abs(wx) > 54 ? 0.45 : 0.2));
+        cWork.copy(cGrass).lerp(cJungle, Math.min(0.65, (Math.abs(wx) > 54 ? 0.5 : 0.24) * hillFade));
       }
-    } else if (Math.abs(wx) > 54 || wz > 36) {
-      cWork.copy(cJungle).lerp(cGrass, 0.45);
     } else {
       cWork.copy(cGrass);
     }
@@ -818,12 +979,15 @@ export function createNepalSurroundings(
   terrainGeo.computeVertexNormals();
   const terrainMat = track(
     new THREE.MeshStandardMaterial({
+      map: terrainGrassTex,
       vertexColors: true,
       roughness: 0.9,
-      metalness: 0.02,
+      metalness: 0.0,
     })
   );
+  terrainMat.userData.snowRole = 'lawn';
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+  terrainMesh.userData.snowRole = 'lawn';
   terrainMesh.receiveShadow = true;
   himalGroup.add(terrainMesh);
 
@@ -925,7 +1089,9 @@ export function createNepalSurroundings(
     if (Math.abs(px - getNepalRiverCenterX(pz)) < 6.8) return; // Keep river gorge open
     if (px > -48 && px < 52 && pz > -24 && pz < 38) return; // Keep main neighborhood clear
     if (px > 112 && px < 248 && pz > -24 && pz < 54) return; // Keep airport tarmac, runway & apron clear
-    // Keep summit overlooks, curved roads, roundabouts, Phewa Lake & cities clear
+    // Keep summit overlooks, curved roads, roundabouts, huge Phewa Lake & cities clear
+    if (isInPhewaLake(px, pz)) return;
+    if (isNearTributaryStream(px, pz, 4.8)) return;
     if (Math.hypot(px + 82, pz + 28) < 5.5) return;
     if (Math.hypot(px - 86, pz + 28) < 5.5) return;
     if (Math.hypot(px + 8, pz + 46) < 5.5) return;
@@ -945,22 +1111,30 @@ export function createNepalSurroundings(
     });
   };
 
-  const maxPines = isSoftwareGl ? 84 : 156;
+  const maxPines = isSoftwareGl ? 132 : 284;
   for (let i = 0; i < maxPines; i++) {
     let px = 0;
     let pz = 0;
-    if (i < maxPines * 0.48) {
-      const t = i / (maxPines * 0.48);
-      px = -195 + t * 475 + Math.sin(i * 2.9) * 4.5;
-      pz = -34 - (i % 7) * 9.5;
-    } else if (i < maxPines * 0.74) {
-      const j = i - Math.floor(maxPines * 0.48);
-      px = -58 - (j % 10) * 14.2;
-      pz = j % 2 === 0 ? -6 - (j % 5) * 14.5 : 26 + (j % 4) * 16.5;
+    if (i < maxPines * 0.42) {
+      // North Foothills & Alpine Slopes across expanded valley
+      const t = i / (maxPines * 0.42);
+      px = -330 + t * 680 + Math.sin(i * 2.9) * 6.5;
+      pz = -34 - (i % 9) * 14.5;
+    } else if (i < maxPines * 0.64) {
+      // West Harpan Hills & Phewa Rim Woods
+      const j = i - Math.floor(maxPines * 0.42);
+      px = -66 - (j % 14) * 20.5 + Math.cos(j * 1.7) * 5.0;
+      pz = j % 2 === 0 ? -12 - (j % 6) * 19.5 : 32 + (j % 6) * 22.0;
+    } else if (i < maxPines * 0.84) {
+      // East Birat & Forest Khola Slopes
+      const j = i - Math.floor(maxPines * 0.64);
+      px = 64 + (j % 15) * 21.0 + Math.sin(j * 2.3) * 4.5;
+      pz = j % 2 === 0 ? -10 - (j % 6) * 18.5 : 30 + (j % 6) * 22.0;
     } else {
-      const j = i - Math.floor(maxPines * 0.74);
-      px = 60 + (j % 12) * 17.5;
-      pz = j % 2 === 0 ? -6 - (j % 5) * 14.5 : 28 + (j % 4) * 16.5;
+      // Far South Valley Forest Belt
+      const j = i - Math.floor(maxPines * 0.84);
+      px = -310 + ((j * 43) % 640);
+      pz = 112 + (j % 5) * 17.5 + Math.cos(j * 3.1) * 4.0;
     }
     tryAddPine(px, pz, i);
   }
@@ -973,6 +1147,9 @@ export function createNepalSurroundings(
   const pineLeafMat1 = track(new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.86 }));
   const pineLeafMat2 = track(new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.82 }));
   const pineLeafMat3 = track(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 }));
+  pineLeafMat1.userData.snowRole = 'foliage';
+  pineLeafMat2.userData.snowRole = 'foliage';
+  pineLeafMat3.userData.snowRole = 'foliage';
 
   const dummy = new THREE.Object3D();
   if (pineCoords.length > 0) {
@@ -1010,8 +1187,107 @@ export function createNepalSurroundings(
     himalGroup.add(pineTrunks, pineTier1, pineTier2, pineTier3);
   }
 
-  // Rural Terraced Pahad Cottages ("Ghar") resting cleanly on Hillsides (never touching the road!)
-  const hutSpecs: [number, number, number][] = [
+  // Dense Instanced Broadleaf Sal / Jungle Trees & Lush Undergrowth Shrubs across Expanded Valley
+  const broadCoords: { x: number; z: number; sc: number; rot: number; tint: number }[] = [];
+  const shrubCoords: { x: number; z: number; sc: number; rot: number; tint: number }[] = [];
+  const maxBroad = isSoftwareGl ? 105 : 230;
+  for (let i = 0; i < maxBroad; i++) {
+    const u = ((i * 73) % 1000) / 1000;
+    const v = ((i * 197 + 31) % 1000) / 1000;
+    const bx = -355 + u * 725;
+    const bz = -165 + v * 340;
+    if (bz >= 6.8 && bz <= 21.2) continue;
+    if (Math.abs(bx - getNepalRiverCenterX(bz)) < 6.8) continue;
+    if (bx > -50 && bx < 54 && bz > -26 && bz < 40) continue; // Main village
+    if (bx > 110 && bx < 248 && bz > -24 && bz < 54) continue; // Airport
+    if (isInPhewaLake(bx, bz)) continue;
+    if (isNearTributaryStream(bx, bz, 4.4)) continue;
+    if (isOnCurvedRoadOrCity(bx, bz, 2.8)) continue;
+    const sc = 0.85 + (i % 5) * 0.16;
+    broadCoords.push({ x: bx, z: bz, sc, rot: i * 1.61, tint: i % 4 });
+  }
+  if (broadCoords.length > 0) {
+    const bTrunkGeo = track(new THREE.CylinderGeometry(0.14, 0.24, 1.8, 7));
+    const bCrown1Geo = track(new THREE.IcosahedronGeometry(1.45, 1));
+    const bCrown2Geo = track(new THREE.DodecahedronGeometry(1.05, 1));
+    const bTrunkMat = track(new THREE.MeshStandardMaterial({ color: 0x54331d, roughness: 0.92 }));
+    const bCrownMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 }));
+    bCrownMat.userData.snowRole = 'foliage';
+    const bPalette = [0x15803d, 0x16a34a, 0x166534, 0x4d7c0f];
+    const tmpCol = new THREE.Color();
+
+    const bTrunks = new THREE.InstancedMesh(bTrunkGeo, bTrunkMat, broadCoords.length);
+    const bC1 = new THREE.InstancedMesh(bCrown1Geo, bCrownMat, broadCoords.length);
+    const bC2 = new THREE.InstancedMesh(bCrown2Geo, bCrownMat, broadCoords.length);
+    broadCoords.forEach((b, i) => {
+      const by = getNepalSurfaceFloorY(b.x, b.z);
+      dummy.position.set(b.x, by + 0.88 * b.sc, b.z);
+      dummy.scale.setScalar(b.sc);
+      dummy.rotation.set(0, b.rot, 0);
+      dummy.updateMatrix();
+      bTrunks.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(b.x, by + 2.35 * b.sc, b.z);
+      dummy.scale.set(1.12 * b.sc, 0.88 * b.sc, 1.08 * b.sc);
+      dummy.updateMatrix();
+      bC1.setMatrixAt(i, dummy.matrix);
+      bC1.setColorAt(i, tmpCol.setHex(bPalette[b.tint]));
+
+      dummy.position.set(b.x + Math.cos(b.rot) * 0.55 * b.sc, by + 3.05 * b.sc, b.z + Math.sin(b.rot) * 0.55 * b.sc);
+      dummy.scale.set(0.88 * b.sc, 0.72 * b.sc, 0.85 * b.sc);
+      dummy.updateMatrix();
+      bC2.setMatrixAt(i, dummy.matrix);
+      bC2.setColorAt(i, tmpCol.setHex(bPalette[(b.tint + 1) % bPalette.length]));
+    });
+    [bTrunks, bC1, bC2].forEach((im) => {
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere();
+    });
+    if (bC1.instanceColor) bC1.instanceColor.needsUpdate = true;
+    if (bC2.instanceColor) bC2.instanceColor.needsUpdate = true;
+    himalGroup.add(bTrunks, bC1, bC2);
+  }
+
+  const maxShrubs = isSoftwareGl ? 85 : 180;
+  for (let i = 0; i < maxShrubs; i++) {
+    const u = ((i * 113 + 17) % 1000) / 1000;
+    const v = ((i * 251 + 61) % 1000) / 1000;
+    const sx = -355 + u * 725;
+    const sz = -160 + v * 335;
+    if (sz >= 6.8 && sz <= 21.2) continue;
+    if (Math.abs(sx - getNepalRiverCenterX(sz)) < 5.6) continue;
+    if (sx > -48 && sx < 52 && sz > -24 && sz < 38) continue;
+    if (sx > 110 && sx < 248 && sz > -24 && sz < 54) continue;
+    if (isInPhewaLake(sx, sz)) continue;
+    if (isNearTributaryStream(sx, sz, 3.6)) continue;
+    if (isOnCurvedRoadOrCity(sx, sz, 2.2)) continue;
+    shrubCoords.push({ x: sx, z: sz, sc: 0.72 + (i % 4) * 0.22, rot: i * 1.29, tint: i % 3 });
+  }
+  if (shrubCoords.length > 0) {
+    const sGeo = track(new THREE.DodecahedronGeometry(0.68, 0));
+    const sMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 }));
+    sMat.userData.snowRole = 'foliage';
+    const sPalette = [0x15803d, 0x16a34a, 0x3f6212];
+    const tmpCol = new THREE.Color();
+    const shrubs = new THREE.InstancedMesh(sGeo, sMat, shrubCoords.length);
+    shrubCoords.forEach((s, i) => {
+      const sy = getNepalSurfaceFloorY(s.x, s.z);
+      dummy.position.set(s.x, sy + 0.24 * s.sc, s.z);
+      dummy.scale.set(1.25 * s.sc, 0.58 * s.sc, 1.15 * s.sc);
+      dummy.rotation.set(0, s.rot, 0);
+      dummy.updateMatrix();
+      shrubs.setMatrixAt(i, dummy.matrix);
+      shrubs.setColorAt(i, tmpCol.setHex(sPalette[s.tint]));
+    });
+    shrubs.instanceMatrix.needsUpdate = true;
+    if (shrubs.instanceColor) shrubs.instanceColor.needsUpdate = true;
+    shrubs.computeBoundingSphere();
+    himalGroup.add(shrubs);
+  }
+
+  // Rural Terraced Pahad & Valley Cottages ("Ghar haru") across 5 scenic Nepalese settlements!
+  const rawHutSpecs: [number, number, number][] = [
+    // Inner Foothill Terraces (original 12)
     [-70, -34, 0.3],
     [-92, -38, -0.4],
     [-22, -52, 0.15],
@@ -1024,49 +1300,283 @@ export function createNepalSurroundings(
     [94, 42, -0.75],
     [58, -42, 0.25],
     [-54, -44, -0.15],
-  ].filter(([hx, hz]) => !isOnCurvedRoadOrCity(hx, hz, 3.0)) as [number, number, number][];
-  const hutCount = isSoftwareGl ? Math.min(8, hutSpecs.length) : hutSpecs.length;
-  const hutPlinthGeo = track(new THREE.BoxGeometry(3.15, 0.36, 2.55));
-  const hutBandGeo = track(new THREE.BoxGeometry(2.86, 0.68, 2.26));
-  const hutWallGeo = track(new THREE.BoxGeometry(2.8, 1.82, 2.2));
-  const hutRoofGeo = track(new THREE.ConeGeometry(2.65, 1.28, 4));
-  const hutDoorGeo = track(new THREE.BoxGeometry(0.62, 1.12, 0.1));
-  const hutWinGeo = track(new THREE.BoxGeometry(0.48, 0.48, 0.1));
+    // Settlement 1: NW Harpan Foothill Hamlet (beside Harpan Khola)
+    [-286, -68, 0.4],
+    [-294, -56, 0.6],
+    [-272, -54, -0.3],
+    [-264, -76, 0.2],
+    [-278, -96, -0.25],
+    [-248, -92, 0.5],
+    [-262, -24, 1.1],
+    [-316, -12, -0.5],
+    [-324, -72, 0.8],
+    // Settlement 2: SW Phewa Ridge Village
+    [-292, 56, 0.7],
+    [-298, 72, 0.35],
+    [-280, 96, -0.4],
+    [-262, 112, 0.15],
+    [-234, 118, -0.1],
+    [-202, 122, 0.25],
+    [-168, 116, -0.3],
+    // Settlement 3: North Alpine Valley Settlement
+    [-142, -74, 0.15],
+    [-112, -82, -0.25],
+    [-76, -86, 0.3],
+    [-38, -88, 0.05],
+    [4, -84, -0.2],
+    [66, -82, 0.35],
+    [118, -76, -0.3],
+    [168, -72, 0.2],
+    // Settlement 4: East Birat & Forest Khola Hamlet
+    [318, -68, -0.4],
+    [324, -22, -1.2],
+    [320, 26, -1.4],
+    [314, 72, 0.65],
+    [352, -12, 0.9],
+    [358, 42, -0.7],
+    [346, 92, -0.4],
+    [262, 92, 0.25],
+    [224, 108, -0.35],
+    [184, 126, 0.18],
+    [136, 124, -0.22],
+    [82, 122, 0.32],
+  ];
+  const hutSpecs = rawHutSpecs.filter(
+    ([hx, hz]) =>
+      !isOnCurvedRoadOrCity(hx, hz, 3.8) &&
+      !isInPhewaLake(hx, hz) &&
+      !isNearTributaryStream(hx, hz, 5.2) &&
+      Math.abs(hx - getNepalRiverCenterX(hz)) > 7.5 &&
+      !(hx > 110 && hx < 248 && hz > -24 && hz < 54)
+  );
+  const hutCount = isSoftwareGl ? Math.min(32, hutSpecs.length) : hutSpecs.length;
 
-  const hutPlinthMat = track(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 }));
-  const hutBandMat = track(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.86 }));
-  const hutWallMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84 }));
-  const hutRoofMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68 }));
+  // Procedural Nepali stone plinth, plaster/mud wall & slate/corrugated tile roof textures
+  const makeTileTex = (
+    draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+    repX = 1,
+    repY = 1
+  ): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    if (ctx) draw(ctx, 128, 128);
+    const t = track(new THREE.CanvasTexture(c));
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(repX, repY);
+    t.anisotropy = isSoftwareGl ? 1 : 8;
+    t.needsUpdate = true;
+    return t;
+  };
+
+  const hutStoneTex = makeTileTex((ctx, w, h) => {
+    ctx.fillStyle = '#6b7280';
+    ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 16) {
+      const off = (y / 16) % 2 === 0 ? 0 : 12;
+      for (let x = -12; x < w; x += 26) {
+        const shade = 92 + (((x * 13 + y * 7) & 31) % 34);
+        ctx.fillStyle = `rgb(${shade},${shade + 2},${shade + 5})`;
+        ctx.fillRect(x + off + 1, y + 1, 24, 14);
+      }
+      ctx.fillStyle = 'rgba(15,23,42,0.45)';
+      ctx.fillRect(0, y, w, 1.5);
+    }
+  }, 2, 1);
+
+  const hutPlasterTex = makeTileTex((ctx, w, h) => {
+    ctx.fillStyle = '#f8f8f6';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 420; i++) {
+      const px = (i * 53) % w;
+      const py = (i * 97) % h;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.045)' : 'rgba(255,255,255,0.22)';
+      ctx.fillRect(px, py, 3, 2);
+    }
+    // Subtle plaster horizontal troweling lines
+    ctx.fillStyle = 'rgba(0,0,0,0.035)';
+    for (let y = 0; y < h; y += 22) ctx.fillRect(0, y, w, 1);
+  }, 1, 1);
+
+  const hutRoofTex = makeTileTex((ctx, w, h) => {
+    ctx.fillStyle = '#d4d4d4';
+    ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 14) {
+      ctx.fillStyle = 'rgba(0,0,0,0.24)';
+      ctx.fillRect(0, y, w, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.fillRect(0, y + 2, w, 2);
+    }
+    for (let x = 0; x < w; x += 12) {
+      ctx.fillStyle = 'rgba(0,0,0,0.16)';
+      ctx.fillRect(x, 0, 1.5, h);
+    }
+  }, 3, 2);
+
+  const hutPlinthGeo = track(new THREE.BoxGeometry(3.62, 1.0, 3.05));
+  const hutCourtyardGeo = track(new THREE.BoxGeometry(4.4, 1.0, 2.2));
+  const hutStepGeo = track(new THREE.BoxGeometry(1.1, 1.0, 0.42));
+  const hutPierGeo = track(new THREE.BoxGeometry(0.36, 1.0, 0.36));
+  const hutTankPadGeo = track(new THREE.CylinderGeometry(0.46, 0.54, 1.0, 10));
+  const hutBandGeo = track(new THREE.BoxGeometry(3.08, 0.72, 2.48));
+  const hutWallGeo = track(new THREE.BoxGeometry(3.02, 2.18, 2.42));
+  const hutGableTrimGeo = track(new THREE.BoxGeometry(3.26, 0.12, 2.66));
+  const hutRoofGeo = track(new THREE.ConeGeometry(3.04, 1.54, 4));
+  const hutRoofCapGeo = track(new THREE.ConeGeometry(0.46, 0.34, 4));
+  const hutPorchGeo = track(new THREE.BoxGeometry(3.48, 0.12, 1.24));
+  const hutPostGeo = track(new THREE.CylinderGeometry(0.055, 0.068, 1.56, 6));
+  const hutBalconySlabGeo = track(new THREE.BoxGeometry(2.68, 0.09, 0.56));
+  const hutBalconyRailGeo = track(new THREE.BoxGeometry(2.68, 0.08, 0.08));
+  const hutChimneyGeo = track(new THREE.BoxGeometry(0.44, 1.25, 0.44));
+  const hutChimneyCapGeo = track(new THREE.BoxGeometry(0.62, 0.11, 0.62));
+  const hutDoorFrameGeo = track(new THREE.BoxGeometry(0.84, 1.34, 0.12));
+  const hutDoorGeo = track(new THREE.BoxGeometry(0.66, 1.22, 0.13));
+  const hutDoorLintelGeo = track(new THREE.BoxGeometry(1.06, 0.12, 0.24));
+  const hutWinFrameGeo = track(new THREE.BoxGeometry(0.66, 0.64, 0.12));
+  const hutWinGeo = track(new THREE.BoxGeometry(0.5, 0.48, 0.14));
+  const hutWinBarGeo = track(new THREE.BoxGeometry(0.52, 0.045, 0.16));
+  const hutSideWinGeo = track(new THREE.BoxGeometry(0.14, 0.48, 0.52));
+  const hutSideWinFrameGeo = track(new THREE.BoxGeometry(0.12, 0.64, 0.68));
+  const hutWaterTankGeo = track(new THREE.CylinderGeometry(0.32, 0.32, 0.66, 10));
+
+  const hutPlinthMat = track(new THREE.MeshStandardMaterial({ map: hutStoneTex, roughness: 0.9 }));
+  const hutBandMat = track(new THREE.MeshStandardMaterial({ color: 0x9a3412, map: hutPlasterTex, roughness: 0.86 }));
+  const hutWallMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, map: hutPlasterTex, roughness: 0.84 }));
+  const hutRoofMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, map: hutRoofTex, roughness: 0.64, metalness: 0.12 }));
+  hutRoofMat.userData.snowRole = 'roof';
   const hutTimberMat = track(new THREE.MeshStandardMaterial({ color: 0x3b2113, roughness: 0.72 }));
+  const hutDarkTrimMat = track(new THREE.MeshStandardMaterial({ color: 0x24130b, roughness: 0.66 }));
+  const hutWaterTankMat = track(new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45, metalness: 0.15 }));
+  const hutWinGlowMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      emissive: 0xfde68a,
+      emissiveIntensity: 0,
+      roughness: 0.28,
+    })
+  );
+  hutWindowGlowMats.push(hutWinGlowMat);
 
-  const hutWallPalette = [0xfef3c7, 0xf2be74, 0xe8a868, 0xfde68a, 0xdbeafe, 0xfce7f3];
-  const hutRoofPalette = [0xc2410c, 0x1d4ed8, 0x15803d, 0x991b1b];
+  const hutWallPalette = [0xfef3c7, 0xf2be74, 0xe8a868, 0xfde68a, 0xdbeafe, 0xfce7f3, 0xf8fafc, 0xffedd5];
+  const hutRoofPalette = [0xc2410c, 0x1d4ed8, 0x15803d, 0x991b1b, 0x7c2d12, 0x475569];
   const tmpHutCol = new THREE.Color();
 
-  const hutPlinths = new THREE.InstancedMesh(hutPlinthGeo, hutPlinthMat, hutCount);
-  const hutBands = new THREE.InstancedMesh(hutBandGeo, hutBandMat, hutCount);
-  const hutWalls = new THREE.InstancedMesh(hutWallGeo, hutWallMat, hutCount);
-  const hutRoofs = new THREE.InstancedMesh(hutRoofGeo, hutRoofMat, hutCount);
-  const hutDoors = new THREE.InstancedMesh(hutDoorGeo, hutTimberMat, hutCount);
-  const hutWinsL = new THREE.InstancedMesh(hutWinGeo, hutTimberMat, hutCount);
-  const hutWinsR = new THREE.InstancedMesh(hutWinGeo, hutTimberMat, hutCount);
+  const mkInst = (g: THREE.BufferGeometry, m: THREE.Material, n = hutCount) => new THREE.InstancedMesh(g, m, n);
+  const hutPlinths = mkInst(hutPlinthGeo, hutPlinthMat);
+  const hutCourtyards = mkInst(hutCourtyardGeo, hutPlinthMat);
+  const hutSteps = mkInst(hutStepGeo, hutPlinthMat);
+  const hutPierL = mkInst(hutPierGeo, hutPlinthMat);
+  const hutPierR = mkInst(hutPierGeo, hutPlinthMat);
+  const hutPierC = mkInst(hutPierGeo, hutPlinthMat);
+  const hutTankPads = mkInst(hutTankPadGeo, hutPlinthMat);
+  const hutBands = mkInst(hutBandGeo, hutBandMat);
+  const hutWalls = mkInst(hutWallGeo, hutWallMat);
+  const hutGableTrims = mkInst(hutGableTrimGeo, hutTimberMat);
+  const hutRoofs = mkInst(hutRoofGeo, hutRoofMat);
+  hutRoofs.userData.snowRole = 'roof';
+  const hutRoofCaps = mkInst(hutRoofCapGeo, hutDarkTrimMat);
+  hutRoofCaps.userData.snowRole = 'roof';
+  const hutPorches = mkInst(hutPorchGeo, hutRoofMat);
+  hutPorches.userData.snowRole = 'roof';
+  const hutPostL = mkInst(hutPostGeo, hutTimberMat);
+  const hutPostR = mkInst(hutPostGeo, hutTimberMat);
+  const hutPostC = mkInst(hutPostGeo, hutTimberMat);
+  const hutBalcSlabs = mkInst(hutBalconySlabGeo, hutTimberMat);
+  const hutBalcRails = mkInst(hutBalconyRailGeo, hutDarkTrimMat);
+  const hutChimneys = mkInst(hutChimneyGeo, hutBandMat);
+  const hutChimneyCaps = mkInst(hutChimneyCapGeo, hutDarkTrimMat);
+  hutChimneyCaps.userData.snowRole = 'roof';
+  const hutDoorFrames = mkInst(hutDoorFrameGeo, hutDarkTrimMat);
+  const hutDoors = mkInst(hutDoorGeo, hutTimberMat);
+  const hutDoorLintels = mkInst(hutDoorLintelGeo, hutDarkTrimMat);
+  const hutWinFramesL = mkInst(hutWinFrameGeo, hutDarkTrimMat);
+  const hutWinFramesR = mkInst(hutWinFrameGeo, hutDarkTrimMat);
+  const hutWinFramesU = mkInst(hutWinFrameGeo, hutDarkTrimMat);
+  const hutWinsL = mkInst(hutWinGeo, hutWinGlowMat);
+  const hutWinsR = mkInst(hutWinGeo, hutWinGlowMat);
+  const hutWinsU = mkInst(hutWinGeo, hutWinGlowMat);
+  const hutWinBarsL = mkInst(hutWinBarGeo, hutDarkTrimMat);
+  const hutWinBarsR = mkInst(hutWinBarGeo, hutDarkTrimMat);
+  const hutSideWinFramesL = mkInst(hutSideWinFrameGeo, hutDarkTrimMat);
+  const hutSideWinFramesR = mkInst(hutSideWinFrameGeo, hutDarkTrimMat);
+  const hutSideWinsL = mkInst(hutSideWinGeo, hutWinGlowMat);
+  const hutSideWinsR = mkInst(hutSideWinGeo, hutWinGlowMat);
+  const hutWaterTanks = mkInst(hutWaterTankGeo, hutWaterTankMat);
 
   for (let i = 0; i < hutCount; i++) {
     const [hx, hz, hrot] = hutSpecs[i];
-    const baseH = getNepalHillHeight(hx, hz);
-    const hy = baseH + 1.06;
     const fwdX = Math.sin(hrot);
     const fwdZ = Math.cos(hrot);
     const rightX = Math.cos(hrot);
     const rightZ = -Math.sin(hrot);
 
-    dummy.position.set(hx, baseH + 0.16, hz);
-    dummy.scale.setScalar(1);
+    // Sample terrain across entire house footprint so foundations anchor deeply into steep hillsides
+    const centerH = getNepalHillHeight(hx, hz);
+    const plinthSamples = [
+      centerH,
+      getNepalHillHeight(hx - rightX * 1.81 - fwdX * 1.52, hz - rightZ * 1.81 - fwdZ * 1.52),
+      getNepalHillHeight(hx + rightX * 1.81 - fwdX * 1.52, hz + rightZ * 1.81 - fwdZ * 1.52),
+      getNepalHillHeight(hx - rightX * 1.81 + fwdX * 1.52, hz - rightZ * 1.81 + fwdZ * 1.52),
+      getNepalHillHeight(hx + rightX * 1.81 + fwdX * 1.52, hz + rightZ * 1.81 + fwdZ * 1.52),
+      getNepalHillHeight(hx - rightX * 1.81, hz - rightZ * 1.81),
+      getNepalHillHeight(hx + rightX * 1.81, hz + rightZ * 1.81),
+      getNepalHillHeight(hx - fwdX * 1.52, hz - fwdZ * 1.52),
+      getNepalHillHeight(hx + fwdX * 1.52, hz + fwdZ * 1.52),
+    ];
+    const minPlinthY = Math.min(...plinthSamples);
+    const maxPlinthY = Math.max(...plinthSamples);
+    const baseH = Math.max(centerH, maxPlinthY - 0.34);
+    const hy = baseH + 1.28;
+
+    const cyCx = hx + fwdX * 1.65;
+    const cyCz = hz + fwdZ * 1.65;
+    const cySamples = [
+      getNepalHillHeight(cyCx, cyCz),
+      getNepalHillHeight(cyCx - rightX * 2.2 - fwdX * 1.1, cyCz - rightZ * 2.2 - fwdZ * 1.1),
+      getNepalHillHeight(cyCx + rightX * 2.2 - fwdX * 1.1, cyCz + rightZ * 2.2 - fwdZ * 1.1),
+      getNepalHillHeight(cyCx - rightX * 2.2 + fwdX * 1.1, cyCz - rightZ * 2.2 + fwdZ * 1.1),
+      getNepalHillHeight(cyCx + rightX * 2.2 + fwdX * 1.1, cyCz + rightZ * 2.2 + fwdZ * 1.1),
+      getNepalHillHeight(cyCx + fwdX * 1.1, cyCz + fwdZ * 1.1),
+    ];
+    const minCourtyardY = Math.min(...cySamples);
+
+    const stepX = hx + fwdX * 1.66;
+    const stepZ = hz + fwdZ * 1.66;
+    const minStepY = Math.min(getNepalHillHeight(stepX, stepZ), minCourtyardY);
+
+    // Deep stacked-stone retaining courtyard pad ("aangan"), plinth & front step
     dummy.rotation.set(0, hrot, 0);
+    const cyTop = baseH + 0.12;
+    const cyBot = Math.min(minCourtyardY - 1.35, baseH - 0.25);
+    const cyH = cyTop - cyBot;
+    dummy.scale.set(1, cyH, 1);
+    dummy.position.set(cyCx, (cyTop + cyBot) * 0.5, cyCz);
+    dummy.updateMatrix();
+    hutCourtyards.setMatrixAt(i, dummy.matrix);
+
+    const plTop = baseH + 0.42;
+    const plBot = Math.min(minPlinthY - 1.35, baseH - 0.25);
+    const plH = plTop - plBot;
+    dummy.scale.set(1, plH, 1);
+    dummy.position.set(hx, (plTop + plBot) * 0.5, hz);
     dummy.updateMatrix();
     hutPlinths.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(hx, baseH + 0.52, hz);
+    const stTop = baseH + 0.25;
+    const stBot = Math.min(minStepY - 0.9, baseH + 0.02);
+    const stH = stTop - stBot;
+    dummy.scale.set(1, stH, 1);
+    dummy.position.set(stepX, (stTop + stBot) * 0.5, stepZ);
+    dummy.updateMatrix();
+    hutSteps.setMatrixAt(i, dummy.matrix);
+
+    dummy.scale.setScalar(1);
+
+    // Terracotta lower wall dado band + textured plaster upper story + timber frieze trim
+    dummy.position.set(hx, baseH + 0.62, hz);
     dummy.updateMatrix();
     hutBands.setMatrixAt(i, dummy.matrix);
 
@@ -1075,44 +1585,319 @@ export function createNepalSurroundings(
     hutWalls.setMatrixAt(i, dummy.matrix);
     hutWalls.setColorAt(i, tmpHutCol.setHex(hutWallPalette[i % hutWallPalette.length]));
 
-    dummy.position.set(hx, hy + 1.48, hz);
+    dummy.position.set(hx, baseH + 2.38, hz);
+    dummy.updateMatrix();
+    hutGableTrims.setMatrixAt(i, dummy.matrix);
+
+    // Pitched slate/corrugated tile roof + dark ridge finial cap
+    dummy.position.set(hx, hy + 1.82, hz);
     dummy.rotation.set(0, hrot + Math.PI / 4, 0);
     dummy.updateMatrix();
     hutRoofs.setMatrixAt(i, dummy.matrix);
     hutRoofs.setColorAt(i, tmpHutCol.setHex(hutRoofPalette[i % hutRoofPalette.length]));
 
-    // Carved dark timber doorway & twin side windows on +Z local front facade
+    dummy.position.set(hx, hy + 2.52, hz);
+    dummy.updateMatrix();
+    hutRoofCaps.setMatrixAt(i, dummy.matrix);
+
+    // Front veranda awning ("pindhi") with 3 turned timber pillars seated on courtyard + stone piers
+    dummy.rotation.set(0.2, hrot, 0);
+    dummy.position.set(hx + fwdX * 1.64, baseH + 1.72, hz + fwdZ * 1.64);
+    dummy.updateMatrix();
+    hutPorches.setMatrixAt(i, dummy.matrix);
+    hutPorches.setColorAt(i, tmpHutCol.setHex(hutRoofPalette[i % hutRoofPalette.length]));
+
     dummy.rotation.set(0, hrot, 0);
-    dummy.position.set(hx + fwdX * 1.11, baseH + 0.8, hz + fwdZ * 1.11);
+    const postLX = hx + fwdX * 2.08 - rightX * 1.48;
+    const postLZ = hz + fwdZ * 2.08 - rightZ * 1.48;
+    const postRX = hx + fwdX * 2.08 + rightX * 1.48;
+    const postRZ = hz + fwdZ * 2.08 + rightZ * 1.48;
+    const postCX = hx + fwdX * 2.08 + rightX * 0.52;
+    const postCZ = hz + fwdZ * 2.08 + rightZ * 0.52;
+
+    dummy.position.set(postLX, baseH + 0.9, postLZ);
+    dummy.updateMatrix();
+    hutPostL.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(postRX, baseH + 0.9, postRZ);
+    dummy.updateMatrix();
+    hutPostR.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(postCX, baseH + 0.9, postCZ);
+    dummy.updateMatrix();
+    hutPostC.setMatrixAt(i, dummy.matrix);
+
+    // Stone corner support piers extending beneath each veranda post deep into hillside
+    const pierPlace = (px: number, pz: number, im: THREE.InstancedMesh) => {
+      const pGround = getNepalHillHeight(px, pz);
+      const pTop = baseH + 0.14;
+      const pBot = Math.min(pGround - 1.15, baseH - 0.35);
+      dummy.scale.set(1, pTop - pBot, 1);
+      dummy.position.set(px, (pTop + pBot) * 0.5, pz);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+    };
+    pierPlace(postLX, postLZ, hutPierL);
+    pierPlace(postRX, postRZ, hutPierR);
+    pierPlace(postCX, postCZ, hutPierC);
+    dummy.scale.setScalar(1);
+
+    // Upper carved timber balcony ("balkoni") + railing bar
+    dummy.position.set(hx + fwdX * 1.38, baseH + 1.84, hz + fwdZ * 1.38);
+    dummy.updateMatrix();
+    hutBalcSlabs.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(hx + fwdX * 1.62, baseH + 2.16, hz + fwdZ * 1.62);
+    dummy.updateMatrix();
+    hutBalcRails.setMatrixAt(i, dummy.matrix);
+
+    // Brick chimney with overhanging rain cap + rear blue Nepali household water tank on stone pillar
+    dummy.position.set(hx - rightX * 0.78 - fwdX * 0.52, hy + 1.98, hz - rightZ * 0.78 - fwdZ * 0.52);
+    dummy.updateMatrix();
+    hutChimneys.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(hx - rightX * 0.78 - fwdX * 0.52, hy + 2.64, hz - rightZ * 0.78 - fwdZ * 0.52);
+    dummy.updateMatrix();
+    hutChimneyCaps.setMatrixAt(i, dummy.matrix);
+
+    const tankX = hx + rightX * 0.86 - fwdX * 1.36;
+    const tankZ = hz + rightZ * 0.86 - fwdZ * 1.36;
+    const tankGround = Math.min(
+      getNepalHillHeight(tankX, tankZ),
+      getNepalHillHeight(tankX + 0.45, tankZ + 0.45),
+      getNepalHillHeight(tankX - 0.45, tankZ - 0.45)
+    );
+    const tpTop = baseH + 0.4;
+    const tpBot = Math.min(tankGround - 1.15, baseH - 0.3);
+    dummy.scale.set(1, tpTop - tpBot, 1);
+    dummy.position.set(tankX, (tpTop + tpBot) * 0.5, tankZ);
+    dummy.updateMatrix();
+    hutTankPads.setMatrixAt(i, dummy.matrix);
+    dummy.scale.setScalar(1);
+
+    dummy.position.set(tankX, baseH + 0.72, tankZ);
+    dummy.updateMatrix();
+    hutWaterTanks.setMatrixAt(i, dummy.matrix);
+
+    // Carved timber doorway with deep frame & overhanging lintel
+    dummy.position.set(hx + fwdX * 1.22, baseH + 0.95, hz + fwdZ * 1.22);
+    dummy.updateMatrix();
+    hutDoorFrames.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(hx + fwdX * 1.23, baseH + 0.92, hz + fwdZ * 1.23);
     dummy.updateMatrix();
     hutDoors.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(hx + fwdX * 1.11 - rightX * 0.85, baseH + 1.24, hz + fwdZ * 1.11 - rightZ * 0.85);
+    dummy.position.set(hx + fwdX * 1.28, baseH + 1.64, hz + fwdZ * 1.28);
     dummy.updateMatrix();
+    hutDoorLintels.setMatrixAt(i, dummy.matrix);
+
+    // Ground & upper framed glowing windows with horizontal mullion bars
+    dummy.position.set(hx + fwdX * 1.22 - rightX * 0.94, baseH + 1.36, hz + fwdZ * 1.22 - rightZ * 0.94);
+    dummy.updateMatrix();
+    hutWinFramesL.setMatrixAt(i, dummy.matrix);
     hutWinsL.setMatrixAt(i, dummy.matrix);
+    hutWinBarsL.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(hx + fwdX * 1.11 + rightX * 0.85, baseH + 1.24, hz + fwdZ * 1.11 + rightZ * 0.85);
+    dummy.position.set(hx + fwdX * 1.22 + rightX * 0.94, baseH + 1.36, hz + fwdZ * 1.22 + rightZ * 0.94);
     dummy.updateMatrix();
+    hutWinFramesR.setMatrixAt(i, dummy.matrix);
     hutWinsR.setMatrixAt(i, dummy.matrix);
+    hutWinBarsR.setMatrixAt(i, dummy.matrix);
 
-    const halfHX = Math.abs(Math.cos(hrot)) * 1.56 + Math.abs(Math.sin(hrot)) * 1.26;
-    const halfHZ = Math.abs(Math.sin(hrot)) * 1.56 + Math.abs(Math.cos(hrot)) * 1.26;
+    dummy.position.set(hx + fwdX * 1.22, baseH + 2.08, hz + fwdZ * 1.22);
+    dummy.scale.set(1.18, 0.72, 1);
+    dummy.updateMatrix();
+    hutWinFramesU.setMatrixAt(i, dummy.matrix);
+    hutWinsU.setMatrixAt(i, dummy.matrix);
+    dummy.scale.setScalar(1);
+
+    // 360° side wall framed windows (visible from roads & aircraft!)
+    dummy.position.set(hx - rightX * 1.52, baseH + 1.48, hz - rightZ * 1.52);
+    dummy.updateMatrix();
+    hutSideWinFramesL.setMatrixAt(i, dummy.matrix);
+    hutSideWinsL.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(hx + rightX * 1.52, baseH + 1.48, hz + rightZ * 1.52);
+    dummy.updateMatrix();
+    hutSideWinFramesR.setMatrixAt(i, dummy.matrix);
+    hutSideWinsR.setMatrixAt(i, dummy.matrix);
+
+    const halfHX = Math.abs(Math.cos(hrot)) * 1.82 + Math.abs(Math.sin(hrot)) * 1.52;
+    const halfHZ = Math.abs(Math.sin(hrot)) * 1.82 + Math.abs(Math.cos(hrot)) * 1.52;
     obstacles.push({
       minX: hx - halfHX,
       maxX: hx + halfHX,
       minZ: hz - halfHZ,
       maxZ: hz + halfHZ,
     });
+    aircraftBuildings.push({
+      minX: hx - halfHX,
+      maxX: hx + halfHX,
+      minZ: hz - halfHZ,
+      maxZ: hz + halfHZ,
+      maxY: baseH + 4.15,
+    });
   }
-  [hutPlinths, hutBands, hutWalls, hutRoofs, hutDoors, hutWinsL, hutWinsR].forEach((im) => {
+  const allHutMeshes = [
+    hutPlinths, hutCourtyards, hutSteps, hutPierL, hutPierR, hutPierC, hutTankPads,
+    hutBands, hutWalls, hutGableTrims,
+    hutRoofs, hutRoofCaps, hutPorches, hutPostL, hutPostR, hutPostC,
+    hutBalcSlabs, hutBalcRails, hutChimneys, hutChimneyCaps,
+    hutDoorFrames, hutDoors, hutDoorLintels,
+    hutWinFramesL, hutWinFramesR, hutWinFramesU,
+    hutWinsL, hutWinsR, hutWinsU, hutWinBarsL, hutWinBarsR,
+    hutSideWinFramesL, hutSideWinFramesR, hutSideWinsL, hutSideWinsR,
+    hutWaterTanks,
+  ];
+  allHutMeshes.forEach((im) => {
     im.instanceMatrix.needsUpdate = true;
     im.computeBoundingSphere();
   });
   if (hutWalls.instanceColor) hutWalls.instanceColor.needsUpdate = true;
   if (hutRoofs.instanceColor) hutRoofs.instanceColor.needsUpdate = true;
+  if (hutPorches.instanceColor) hutPorches.instanceColor.needsUpdate = true;
   if (hutCount > 0) {
-    himalGroup.add(hutPlinths, hutBands, hutWalls, hutRoofs, hutDoors, hutWinsL, hutWinsR);
+    himalGroup.add(...allHutMeshes);
   }
+
+  // =========================================================================
+  // TWO WINDING TRIBUTARY MOUNTAIN STREAMS ("KHOLA HARU") WITH FOOTBRIDGES
+  // =========================================================================
+  const buildTributaryStream = (
+    rawPts: [number, number][],
+    width: number,
+    bridgeFracs: number[]
+  ) => {
+    const curve = new THREE.CatmullRomCurve3(
+      rawPts.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+      false,
+      'catmullrom',
+      0.45
+    );
+    const totalLen = curve.getLength();
+    const segs = Math.max(40, Math.round(totalLen / 3.5));
+
+    const bedPos: number[] = [];
+    const bedUv: number[] = [];
+    const bedIdx: number[] = [];
+    const watPos: number[] = [];
+    const watUv: number[] = [];
+    const watIdx: number[] = [];
+
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const p = curve.getPointAt(t);
+      const tan = curve.getTangentAt(t);
+      const nx = -tan.z;
+      const nz = tan.x;
+      const len = Math.hypot(nx, nz) || 1;
+      const px = nx / len;
+      const pz = nz / len;
+      const wScale = 0.72 + Math.sin(t * Math.PI) * 0.28 + t * 0.32;
+      const halfBed = width * 0.62 * wScale;
+      const halfWat = width * 0.5 * wScale;
+      const uvV = (t * totalLen) / 14;
+
+      bedPos.push(
+        p.x - px * halfBed, 0.015, p.z - pz * halfBed,
+        p.x + px * halfBed, 0.015, p.z + pz * halfBed
+      );
+      bedUv.push(0, uvV, 1, uvV);
+
+      watPos.push(
+        p.x - px * halfWat, 0.055, p.z - pz * halfWat,
+        p.x + px * halfWat, 0.055, p.z + pz * halfWat
+      );
+      watUv.push(0, uvV, 1, uvV);
+
+      if (i < segs) {
+        const b = i * 2;
+        bedIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        watIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+    }
+
+    const bedGeo = track(new THREE.BufferGeometry());
+    bedGeo.setAttribute('position', new THREE.Float32BufferAttribute(bedPos, 3));
+    bedGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bedUv, 2));
+    bedGeo.setIndex(bedIdx);
+    bedGeo.computeVertexNormals();
+    const bedMat = track(new THREE.MeshStandardMaterial({ color: 0x3b4d54, roughness: 0.96 }));
+    const bedMesh = new THREE.Mesh(bedGeo, bedMat);
+    bedMesh.receiveShadow = true;
+    himalGroup.add(bedMesh);
+
+    const streamWaterTex = track(createHimalayanWaterTexture());
+    streamWaterTex.repeat.set(1, 1);
+    tributaryWaterTextures.push(streamWaterTex);
+    const watGeo = track(new THREE.BufferGeometry());
+    watGeo.setAttribute('position', new THREE.Float32BufferAttribute(watPos, 3));
+    watGeo.setAttribute('uv', new THREE.Float32BufferAttribute(watUv, 2));
+    watGeo.setIndex(watIdx);
+    watGeo.computeVertexNormals();
+    const watMat = track(
+      new THREE.MeshStandardMaterial({
+        map: streamWaterTex,
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.78,
+        roughness: 0.14,
+        metalness: 0.25,
+      })
+    );
+    const watMesh = new THREE.Mesh(watGeo, watMat);
+    watMesh.receiveShadow = true;
+    himalGroup.add(watMesh);
+
+    // Bank boulders lining both sides of the winding stream
+    const bGeo = track(new THREE.DodecahedronGeometry(0.68, 0));
+    const bMat = track(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 }));
+    const bCount = isSoftwareGl ? 24 : 52;
+    const boulders = new THREE.InstancedMesh(bGeo, bMat, bCount);
+    for (let i = 0; i < bCount; i++) {
+      const t = (i + 0.5) / bCount;
+      const p = curve.getPointAt(t);
+      const tan = curve.getTangentAt(t);
+      const side = i % 2 === 0 ? 1 : -1;
+      const distOff = width * (0.52 + (i % 3) * 0.12);
+      const nx = -tan.z;
+      const nz = tan.x;
+      const l = Math.hypot(nx, nz) || 1;
+      dummy.position.set(p.x + (nx / l) * side * distOff, 0.22, p.z + (nz / l) * side * distOff);
+      const sc = 0.65 + (i % 4) * 0.3;
+      dummy.scale.set(sc * 1.25, sc * 0.55, sc);
+      dummy.rotation.set(0.1, i * 1.4, 0.08);
+      dummy.updateMatrix();
+      boulders.setMatrixAt(i, dummy.matrix);
+    }
+    boulders.instanceMatrix.needsUpdate = true;
+    boulders.computeBoundingSphere();
+    himalGroup.add(boulders);
+
+    // Charming rustic wooden footbridges spanning the tributary stream
+    const brWoodMat = track(new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 }));
+    bridgeFracs.forEach((bf) => {
+      const bp = curve.getPointAt(bf);
+      const bt = curve.getTangentAt(bf);
+      const brGrp = new THREE.Group();
+      brGrp.position.set(bp.x, 0.36, bp.z);
+      brGrp.rotation.y = Math.atan2(bt.x, bt.z);
+      const deck = new THREE.Mesh(track(new THREE.BoxGeometry(width + 3.2, 0.18, 2.2)), brWoodMat);
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      brGrp.add(deck);
+      [-0.95, 0.95].forEach((rz) => {
+        const rail = new THREE.Mesh(track(new THREE.BoxGeometry(width + 3.0, 0.12, 0.12)), brWoodMat);
+        rail.position.set(0, 0.86, rz);
+        brGrp.add(rail);
+        [-width * 0.45, 0, width * 0.45].forEach((px) => {
+          const post = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 0.92, 0.14)), brWoodMat);
+          post.position.set(px, 0.46, rz);
+          brGrp.add(post);
+        });
+      });
+      himalGroup.add(brGrp);
+    });
+  };
+  buildTributaryStream(HARPAN_KHOLA_PTS, 5.2, [0.42, 0.78]);
+  buildTributaryStream(EAST_FOREST_KHOLA_PTS, 4.8, [0.52]);
 
   // Detailed Instanced 3D Meadow Grass Tufts & Himalayan Wildflowers across Hills, Riverbanks & Parks
   const valleyGrassGeo = track(createDetailedGrassTuftGeometry());
@@ -1124,6 +1909,7 @@ export function createNepalSurroundings(
       side: THREE.DoubleSide,
     })
   );
+  valleyGrassMat.userData.snowRole = 'foliage';
   const valleyFlowerGeo = track(createMeadowFlowerGeometry());
   const valleyFlowerMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.56 }));
 
@@ -1326,6 +2112,7 @@ export function createNepalSurroundings(
 
     const rBarkMat = track(new THREE.MeshStandardMaterial({ color: 0x4b3222, roughness: 0.92 }));
     const rLeafMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.74 }));
+    rLeafMat.userData.snowRole = 'foliage';
     const rBloomMat = track(
       new THREE.MeshStandardMaterial({
         color: 0xffffff,
@@ -1606,9 +2393,13 @@ export function createNepalSurroundings(
   const stupaGroup = new THREE.Group();
   stupaGroup.position.set(-24.5, 0, -18.5);
   obstacles.push({ minX: -27.2, maxX: -21.8, minZ: -21.2, maxZ: -15.8 });
+  aircraftBuildings.push({ minX: -27.2, maxX: -21.8, minZ: -21.2, maxZ: -15.8, maxY: 4.9 });
 
-  const stupaMound = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 5.2, 0.85, 16), hillMat);
+  const stupaMoundMat = track(new THREE.MeshStandardMaterial({ color: 0x4e8a43, roughness: 0.92 }));
+  stupaMoundMat.userData.snowRole = 'lawn';
+  const stupaMound = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 5.2, 0.85, 16), stupaMoundMat);
   stupaMound.position.y = 0.42;
+  stupaMound.receiveShadow = true;
   stupaGroup.add(stupaMound);
 
   const plinth1 = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.45, 3.8), stoneGreyMat);
@@ -1671,9 +2462,9 @@ export function createNepalSurroundings(
   // 3. FLOWING 3D HIMALAYAN KHOLA RIVER + STONES + ROAD BRIDGE + JHOLUNGE PUL
   // =========================================================================
   const riverGroup = new THREE.Group();
-  const zMin = -225;
-  const zMax = 215;
-  const zSegs = 260;
+  const zMin = -580;
+  const zMax = 580;
+  const zSegs = 420;
   const riverHalfW = 3.25;
 
   const riverBedTex = track(createRiverBedPebbleTexture());
@@ -1781,10 +2572,10 @@ export function createNepalSurroundings(
   causticMesh.renderOrder = 3;
   riverGroup.add(causticMesh);
 
-  // Distant Far-North Himalayan Headwater Waterfall Cascade (z ≈ -184) feeding the Khola!
+  // Far-horizon Himalayan Gorge Mist Waterfall Cascade (tucked past the distant peaks at z ≈ -510 so river feels endless!)
   const wfGroup = new THREE.Group();
-  const wfCx = getNepalRiverCenterX(-184);
-  wfGroup.position.set(wfCx, 0, -184);
+  const wfCx = getNepalRiverCenterX(-510);
+  wfGroup.position.set(wfCx, 0, -510);
   const cliffMat = track(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9, flatShading: true }));
   const mossCliffMat = track(new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.92 }));
   const fallCurtainMat = track(
@@ -1833,7 +2624,7 @@ export function createNepalSurroundings(
   const bankRocks: { x: number; y: number; z: number; sx: number; sy: number; sz: number; rot: number; col: number }[] = [];
   const rockTints = [0x94a3b8, 0x64748b, 0xa8a29e, 0x78716c, 0xcbd5e1, 0x8a9a5b];
 
-  for (let rz = -205; rz <= 195; rz += 2.3) {
+  for (let rz = -360; rz <= 340; rz += 2.8) {
     // Keep Road Bridges (main z: 9.4..18.2, North z: -39.5..-32.5, South z: 52.5..59.5) and Ghat steps clear
     const cx = getNepalRiverCenterX(rz);
     const bankW = riverHalfW + 0.35 + Math.sin(rz * 0.14) * 0.3;
@@ -2155,7 +2946,7 @@ export function createNepalSurroundings(
     length: 3.15,
     beam: 0.98,
   });
-  dungaBoat.position.set(40.15, 0.14, 24.8);
+  dungaBoat.position.set(40.15, 0.165, 24.8);
   dungaBoat.rotation.y = 0.12;
   obstacles.push({ minX: 39.6, maxX: 40.75, minZ: 23.3, maxZ: 26.2 });
 
@@ -2165,7 +2956,7 @@ export function createNepalSurroundings(
     track(new THREE.MeshStandardMaterial({ color: 0xa3a33e, roughness: 0.65 }))
   );
   bambooPole.rotation.set(Math.PI / 2 - 0.04, 0, 0.18);
-  bambooPole.position.set(-0.22, 0.34, 0.12);
+  bambooPole.position.set(-0.22, 0.4, 0.12);
   dungaBoat.add(bambooPole);
 
   // Curved mooring rope linking Dunga bow ring to the Ghat Aarti lamp pillar
@@ -3185,6 +3976,7 @@ export function createNepalSurroundings(
     { minX: 29.66, maxX: 30.24, minZ: 19.7, maxZ: 20.4 },   // Singha Lion West
     { minX: 26.25, maxX: 27.15, minZ: 19.65, maxZ: 20.65 }  // Sacred Nandi Plinth
   );
+  aircraftBuildings.push({ minX: 26.0, maxX: 31.2, minZ: 20.2, maxZ: 25.4, maxY: 8.8 }); // Pashupati Mandir
 
   mandirZoneGroup.add(mandirRoot);
   group.add(mandirZoneGroup);
@@ -3233,6 +4025,7 @@ export function createNepalSurroundings(
   gGajur.position.y = 4.55;
   gazebo.add(gGajur);
   eastParkGroup.add(gazebo);
+  aircraftBuildings.push({ minX: 57.1, maxX: 63.9, minZ: 19.1, maxZ: 25.9, maxY: 5.0 }); // East Viewpoint Gazebo
 
   // East Bank Peepal Chautara Resting Terrace (x: 56.5, z: 6.0)
   const eastChautara = new THREE.Group();
@@ -3557,6 +4350,7 @@ export function createNepalSurroundings(
   festGroup.add(foodStall);
   southParkGroup.add(festGroup);
   obstacles.push({ minX: 8.4, maxX: 11.6, minZ: 33.45, maxZ: 34.75 });
+  aircraftBuildings.push({ minX: 8.3, maxX: 11.7, minZ: 33.3, maxZ: 34.9, maxY: 2.5 });
 
   // West Village Roadside Plaza & Tea Stall Pavilion (x: -48, z: 5.5)
   const westPlaza = new THREE.Group();
@@ -3575,6 +4369,7 @@ export function createNepalSurroundings(
   westPlaza.add(stallAwning);
   westPlazaGroup.add(westPlaza);
   obstacles.push({ minX: -50.4, maxX: -46.6, minZ: 3.6, maxZ: 6.4 });
+  aircraftBuildings.push({ minX: -50.6, maxX: -46.4, minZ: 3.4, maxZ: 6.6, maxY: 2.6 });
 
   group.add(eastParkGroup, southParkGroup, westPlazaGroup);
 
@@ -3617,9 +4412,9 @@ export function createNepalSurroundings(
     { id: 'west_forest', group: westForestGroup, x: -78, z: 10, radius: 52, hideWhenEnclosed: true },
     { id: 'east_forest', group: eastForestGroup, x: 78, z: 12, radius: 52, hideWhenEnclosed: true },
     { id: 'airport_static', group: airport.staticGroup, x: 178, z: 18, radius: 74, hideWhenEnclosed: true },
-    { id: 'river', group: riverGroup, x: 42.5, z: 0, radius: 265, hideWhenEnclosed: true },
-    { id: 'himal_terrain', group: himalGroup, detailGroup: himalDetailGroup, x: 42, z: 0, radius: 410, hideWhenEnclosed: true },
-    { id: 'himal_backdrop', group: himalBackdropGroup, x: 40, z: -40, radius: 340, hideWhenEnclosed: true },
+    { id: 'river', group: riverGroup, x: 42.5, z: 0, radius: 660, hideWhenEnclosed: true },
+    { id: 'himal_terrain', group: himalGroup, detailGroup: himalDetailGroup, x: 14, z: 0, radius: 740, hideWhenEnclosed: true },
+    { id: 'himal_backdrop', group: himalBackdropGroup, x: 14, z: -20, radius: 740, hideWhenEnclosed: true },
   ];
 
   // Bell oscillation physics state
@@ -3655,8 +4450,8 @@ export function createNepalSurroundings(
           const sc = 0.9 + Math.sin(elapsed * 3.8 + ph) * 0.16;
           fm.scale.set(sc, sc, 1);
         }
-        dungaBoat.position.y = 0.14 + Math.sin(elapsed * 2.1) * 0.035;
-        dungaBoat.rotation.z = Math.sin(elapsed * 1.6) * 0.045;
+        dungaBoat.position.y = 0.165 + Math.sin(elapsed * 2.1) * 0.022;
+        dungaBoat.rotation.z = Math.sin(elapsed * 1.6) * 0.03;
         wfMist.scale.set(1 + Math.sin(elapsed * 3.2) * 0.08, 1, 1 + Math.cos(elapsed * 2.8) * 0.08);
 
         // 2b. Animate 20 detailed swimming Himalayan fish (+ 3 leaping trout with splash ripples!)
@@ -3777,7 +4572,18 @@ export function createNepalSurroundings(
     // 6. Airport ATC Radar, Windsock, Runway Lights & Flyable Jet/Heli Rotors
     airport.update(elapsed, delta, isNightOrDusk, planeDriven, planeBoost, heliDriven, heliBoost);
 
-    // 7. Curved Highways, Phewa Lake Boats & 4 City District Lights
+    // 7. Scroll tributary mountain streams & illuminate dusk/night rural house windows
+    if (himalGroup.visible) {
+      for (let i = 0; i < tributaryWaterTextures.length; i++) {
+        tributaryWaterTextures[i].offset.y -= delta * 0.42;
+      }
+      const wGlow = isNightOrDusk ? 1.15 : 0;
+      for (let i = 0; i < hutWindowGlowMats.length; i++) {
+        hutWindowGlowMats[i].emissiveIntensity = wGlow;
+      }
+    }
+
+    // 8. Curved Highways, Phewa Lake Boats & 4 City District Lights
     cityWorld.update(elapsed, delta, isNightOrDusk, highDetail);
   };
 
@@ -3785,6 +4591,7 @@ export function createNepalSurroundings(
     group,
     airport,
     cityWorld,
+    aircraftBuildings,
     viewZones,
     waterTexture,
     prayerFlagMeshes,

@@ -49,6 +49,8 @@ export interface HouseWorldRefs {
   aquarium: AquariumRig;
   cat: PetRig;
   dog: PetRig;
+  diamondCat?: PetRig;
+  diamondDog?: PetRig;
   catFeeding: PetFeedingStationRig;
   dogFeeding: PetFeedingStationRig;
   petTower: PetPlayTowerRig;
@@ -230,7 +232,11 @@ export function getInteractiveStations(
     stations.push(
       {
         id: 'bedroom_bed',
-        label: has('bed_upgrade') ? 'King Luxury Bed' : 'Cozy Bed',
+        label: has('bed_royal_canopy')
+          ? 'Maharani Canopy Bed'
+          : has('bed_upgrade')
+            ? 'King Luxury Bed'
+            : 'Cozy Bed',
         actionLabel: 'Sleep (Next Day)',
         x: -4.05,
         z: -3.75,
@@ -294,7 +300,11 @@ export function getInteractiveStations(
     },
     {
       id: 'dining_table',
-      label: has('dining_table_upgrade') ? 'Marble Dining Table' : 'Dining Table',
+      label: has('dining_crystal_set')
+        ? 'Royal Crystal Dining'
+        : has('dining_table_upgrade')
+          ? 'Marble Dining Table'
+          : 'Dining Table',
       actionLabel: 'Eat Meal Together',
       x: 4.75,
       z: 2.72,
@@ -312,7 +322,13 @@ export function getInteractiveStations(
     },
     {
       id: 'sofa_tv',
-      label: has('television') ? 'Smart TV & Sofa' : 'Living Lounge',
+      label: has('tv_4k_oled')
+        ? '85" 4K OLED Cinema TV'
+        : has('television')
+          ? 'Smart TV & Sofa'
+          : has('sofa_royal_velvet')
+            ? 'Royal Velvet Lounge'
+            : 'Living Lounge',
       actionLabel: 'Watch TV & Relax',
       x: -0.15,
       z: -1.12,
@@ -321,7 +337,11 @@ export function getInteractiveStations(
     },
     {
       id: 'creator_corner',
-      label: has('ring_light') ? 'Creator Ring-Light Studio' : 'TikTok Phone Corner',
+      label: has('gaming_cinema_rig')
+        ? 'Gold Creator Pro Studio'
+        : has('ring_light')
+          ? 'Creator Ring-Light Studio'
+          : 'TikTok Phone Corner',
       actionLabel: 'Record TikTok',
       x: 2.15,
       z: 2.45,
@@ -371,10 +391,10 @@ export function getInteractiveStations(
     }
   );
 
-  if (has('aquarium_fish')) {
+  if (has('aquarium_fish') || has('aquarium_reef_royal')) {
     stations.push({
       id: 'aquarium',
-      label: 'Fish Aquarium',
+      label: has('aquarium_reef_royal') ? 'Royal Reef 4K Aquarium' : 'Fish Aquarium',
       actionLabel: 'Feed & Clean Fish',
       x: -2.35,
       z: -3.85,
@@ -383,10 +403,10 @@ export function getInteractiveStations(
     });
   }
 
-  if (has('cat')) {
+  if (has('cat') || has('cat_persian_white')) {
     stations.push({
       id: 'cat_spot',
-      label: 'Whiskers (Cat)',
+      label: has('cat_persian_white') ? 'Snowy & Whiskers (Cats)' : 'Whiskers (Cat)',
       actionLabel: 'Feed & Pet Cat',
       x: -1.2,
       z: 0.2,
@@ -395,10 +415,10 @@ export function getInteractiveStations(
     });
   }
 
-  if (has('dog')) {
+  if (has('dog') || has('dog_fluffy_pom')) {
     stations.push({
       id: 'dog_spot',
-      label: 'Bruno (Dog)',
+      label: has('dog_fluffy_pom') ? 'Cloud & Bruno (Pups)' : 'Bruno (Dog)',
       actionLabel: 'Feed & Play Fetch',
       x: -4.4,
       z: 7.4,
@@ -1225,7 +1245,8 @@ export function buildHouseWorld(
   // Detailed Bedroom Furniture (Spacious: Bed at North z=-4.18, 1.8m walkway, Daraz against South wall z=-0.98)
   const bedGroup = new THREE.Group();
   bedGroup.position.set(-5.45, 0.14, -4.18);
-  const isKingBed = has('bed_upgrade') || level >= 4;
+  const isCanopyBed = has('bed_royal_canopy');
+  const isKingBed = isCanopyBed || has('bed_upgrade') || level >= 4;
   const bedW = isKingBed ? 2.02 : 1.54;
   obstacles.push({
     minX: -5.45 - bedW / 2,
@@ -1239,9 +1260,19 @@ export function buildHouseWorld(
     minZ: -5.25,
     maxZ: -4.75,
   });
+  const royalGoldMat = new THREE.MeshStandardMaterial({
+    color: 0xeab308,
+    roughness: 0.22,
+    metalness: 0.85,
+  });
+  const royalBurgundyMat = new THREE.MeshStandardMaterial({
+    color: 0x881337,
+    roughness: 0.65,
+    metalness: 0.12,
+  });
   const bedFrame = new THREE.Mesh(
     new THREE.BoxGeometry(bedW, 0.32, 2.2),
-    isKingBed ? mats.woodDark : mats.woodLight
+    isCanopyBed ? royalGoldMat : isKingBed ? mats.woodDark : mats.woodLight
   );
   bedFrame.position.y = 0.16;
   bedFrame.castShadow = true;
@@ -1253,21 +1284,66 @@ export function buildHouseWorld(
 
   const blanket = new THREE.Mesh(
     new THREE.BoxGeometry(bedW - 0.1, 0.24, 1.35),
-    isKingBed ? mats.fabricTeal : mats.fabricCoral
+    isCanopyBed ? royalBurgundyMat : isKingBed ? mats.fabricTeal : mats.fabricCoral
   );
   blanket.position.set(0, 0.43, 0.32);
   bedGroup.add(blanket);
 
   const headboard = new THREE.Mesh(
-    new THREE.BoxGeometry(bedW, isKingBed ? 1.05 : 0.72, 0.14),
-    mats.woodDark
+    new THREE.BoxGeometry(bedW, isCanopyBed ? 1.25 : isKingBed ? 1.05 : 0.72, 0.14),
+    isCanopyBed ? royalBurgundyMat : mats.woodDark
   );
-  headboard.position.set(0, isKingBed ? 0.55 : 0.4, -1.04);
+  headboard.position.set(0, isCanopyBed ? 0.65 : isKingBed ? 0.55 : 0.4, -1.04);
   headboard.castShadow = true;
   bedGroup.add(headboard);
 
+  if (isCanopyBed) {
+    // 4-poster gold Maharani canopy frame & soft sheer cream valances
+    [-bedW / 2 + 0.05, bedW / 2 - 0.05].forEach((px) => {
+      [-1.04, 1.04].forEach((pz) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 2.38, 10), royalGoldMat);
+        post.position.set(px, 1.19, pz);
+        bedGroup.add(post);
+        const finial = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 10), royalGoldMat);
+        finial.position.set(px, 2.42, pz);
+        bedGroup.add(finial);
+      });
+    });
+    const canopyRailX = new THREE.CylinderGeometry(0.026, 0.026, bedW - 0.06, 8);
+    canopyRailX.rotateZ(Math.PI / 2);
+    [-1.04, 1.04].forEach((pz) => {
+      const r = new THREE.Mesh(canopyRailX, royalGoldMat);
+      r.position.set(0, 2.36, pz);
+      bedGroup.add(r);
+    });
+    const canopyRailZ = new THREE.CylinderGeometry(0.026, 0.026, 2.1, 8);
+    canopyRailZ.rotateX(Math.PI / 2);
+    [-bedW / 2 + 0.05, bedW / 2 - 0.05].forEach((px) => {
+      const r = new THREE.Mesh(canopyRailZ, royalGoldMat);
+      r.position.set(px, 2.36, 0);
+      bedGroup.add(r);
+    });
+    const sheerMat = new THREE.MeshStandardMaterial({
+      color: 0xfffbeb,
+      roughness: 0.7,
+      transparent: true,
+      opacity: 0.58,
+      side: THREE.DoubleSide,
+    });
+    const canopyTop = new THREE.Mesh(new THREE.PlaneGeometry(bedW - 0.1, 2.08), sheerMat);
+    canopyTop.rotation.x = Math.PI / 2;
+    canopyTop.position.set(0, 2.36, 0);
+    bedGroup.add(canopyTop);
+    const frontValance = new THREE.Mesh(new THREE.BoxGeometry(bedW - 0.1, 0.24, 0.03), sheerMat);
+    frontValance.position.set(0, 2.24, 1.04);
+    bedGroup.add(frontValance);
+  }
+
   [-bedW * 0.25, bedW * 0.25].forEach((px) => {
-    const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.13, 0.36), mats.ceramicWhite);
+    const pillow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.13, 0.36),
+      isCanopyBed ? new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.55 }) : mats.ceramicWhite
+    );
     pillow.position.set(px, 0.56, -0.75);
     bedGroup.add(pillow);
   });
@@ -1420,8 +1496,12 @@ export function buildHouseWorld(
 
     const dressMat = new THREE.MeshStandardMaterial({
       color: dress.swatchHex,
-      roughness: 0.52,
-      metalness: dress.id === 'dress_emerald' || dress.id === 'luxury' ? 0.22 : 0.05,
+      roughness: dress.isPremium ? 0.28 : 0.52,
+      metalness: dress.isPremium
+        ? 0.52
+        : dress.id === 'dress_emerald' || dress.id === 'luxury'
+          ? 0.22
+          : 0.05,
     });
     const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.06), dressMat);
     shoulders.position.y = -0.14;
@@ -1917,6 +1997,31 @@ export function buildHouseWorld(
     root.add(mw);
   }
 
+  if (has('espresso_bar')) {
+    const espGrp = new THREE.Group();
+    espGrp.position.set(4.18 + kShiftX, 1.02, -3.62 + kShiftZ);
+    const espGold = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.2, metalness: 0.85 });
+    const espDark = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.28, metalness: 0.4 });
+    const espBody = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.44, 0.34), espDark);
+    espBody.position.y = 0.22;
+    espGrp.add(espBody);
+    const espTop = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.06, 0.36), espGold);
+    espTop.position.y = 0.45;
+    espGrp.add(espTop);
+    const espTrim = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.09, 0.04), espGold);
+    espTrim.position.set(0, 0.34, 0.17);
+    espGrp.add(espTrim);
+    [-0.1, 0.1].forEach((cx) => {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.028, 0.068, 10), mats.ceramicWhite);
+      cup.position.set(cx, 0.075, 0.1);
+      espGrp.add(cup);
+      const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.07, 8), mats.chrome);
+      spout.position.set(cx, 0.22, 0.14);
+      espGrp.add(spout);
+    });
+    root.add(espGrp);
+  }
+
   if (has('refrigerator') || level >= 2) {
     const fridge = new THREE.Group();
     fridge.position.set(6.26, 0.14, -4.78);
@@ -2336,16 +2441,47 @@ export function buildHouseWorld(
   const diningGroup = new THREE.Group();
   diningGroup.position.set(4.75, 0.14, 1.85);
   obstacles.push({ minX: 3.82, maxX: 5.68, minZ: 1.25, maxZ: 2.45 });
-  const isMarbleDining = has('dining_table_upgrade') || level >= 5;
+  const isCrystalDining = has('dining_crystal_set');
+  const isMarbleDining = isCrystalDining || has('dining_table_upgrade') || level >= 5;
   const tableTop = new THREE.Mesh(
-    new THREE.BoxGeometry(1.75, 0.1, 1.15),
-    isMarbleDining ? mats.marbleFloor : mats.woodDark
+    new THREE.BoxGeometry(isCrystalDining ? 1.92 : 1.75, 0.1, isCrystalDining ? 1.24 : 1.15),
+    isCrystalDining
+      ? new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.14, metalness: 0.35 })
+      : isMarbleDining
+        ? mats.marbleFloor
+        : mats.woodDark
   );
   tableTop.position.y = 0.78;
   tableTop.castShadow = true;
   diningGroup.add(tableTop);
 
-  const runner = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.015, 0.34), mats.fabricCoral);
+  if (isCrystalDining) {
+    const goldEdge = new THREE.Mesh(
+      new THREE.BoxGeometry(1.96, 0.04, 1.28),
+      new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.2, metalness: 0.88 })
+    );
+    goldEdge.position.y = 0.76;
+    diningGroup.add(goldEdge);
+    const centerBowl = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.1, 0.1, 14),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.18, metalness: 0.88 })
+    );
+    centerBowl.position.set(0, 0.88, 0);
+    diningGroup.add(centerBowl);
+    const bouquet = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 12, 10),
+      new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xfb7185, emissiveIntensity: 0.15, roughness: 0.55 })
+    );
+    bouquet.position.set(0, 1.0, 0);
+    diningGroup.add(bouquet);
+  }
+
+  const runner = new THREE.Mesh(
+    new THREE.BoxGeometry(1.48, 0.015, 0.34),
+    isCrystalDining
+      ? new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.42, metalness: 0.3 })
+      : mats.fabricCoral
+  );
   runner.position.y = 0.84;
   diningGroup.add(runner);
 
@@ -2938,34 +3074,95 @@ export function buildHouseWorld(
       const tickerOffset = (elapsed * 78) % 980;
       tvCtx.fillText(tickerMsg + tickerMsg, w - tickerOffset, h - 15);
     }
+    if (isOn && has('tv_4k_oled')) {
+      tvCtx.fillStyle = 'rgba(15,23,42,0.72)';
+      tvCtx.fillRect(w - 92, 10, 82, 24);
+      tvCtx.strokeStyle = '#facc15';
+      tvCtx.lineWidth = 1.6;
+      tvCtx.strokeRect(w - 92, 10, 82, 24);
+      tvCtx.fillStyle = '#fde047';
+      tvCtx.font = 'bold 12px sans-serif';
+      tvCtx.textAlign = 'center';
+      tvCtx.fillText('4K OLED', w - 51, 26);
+    }
     tvTexture.needsUpdate = true;
   };
   updateTvScreen(0, 0, false);
 
-  const isSmartTv = has('television') || level >= 2;
+  const is4kOled = has('tv_4k_oled');
+  const isSmartTv = is4kOled || has('television') || level >= 2;
   const tvStand = new THREE.Mesh(
-    new THREE.BoxGeometry(isSmartTv ? 1.8 : 1.25, 0.52, 0.48),
-    mats.woodDark
+    new THREE.BoxGeometry(is4kOled ? 2.45 : isSmartTv ? 1.8 : 1.25, 0.52, 0.48),
+    is4kOled
+      ? new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.24, metalness: 0.52 })
+      : mats.woodDark
   );
   tvStand.position.set(-0.15, 0.4, -4.74);
   tvStand.castShadow = true;
   root.add(tvStand);
   obstacles.push({
-    minX: isSmartTv ? -1.07 : -0.79,
-    maxX: isSmartTv ? 0.77 : 0.49,
+    minX: is4kOled ? -1.4 : isSmartTv ? -1.07 : -0.79,
+    maxX: is4kOled ? 1.1 : isSmartTv ? 0.77 : 0.49,
     minZ: -5.02,
     maxZ: -4.46,
   });
 
+  if (is4kOled) {
+    // Glowing RGB ambient cinema halo behind 85" OLED TV
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0x8b5cf6,
+      transparent: true,
+      opacity: 0.36,
+    });
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(2.58, 1.48), haloMat);
+    halo.position.set(-0.15, 1.42, -4.92);
+    root.add(halo);
+
+    // Gold-trimmed Dolby Soundbar
+    const sbGold = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.22, metalness: 0.85 });
+    const soundbar = new THREE.Mesh(
+      new THREE.BoxGeometry(1.75, 0.11, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.28, metalness: 0.5 })
+    );
+    soundbar.position.set(-0.15, 0.73, -4.64);
+    root.add(soundbar);
+    const sbTrim = new THREE.Mesh(new THREE.BoxGeometry(1.77, 0.02, 0.15), sbGold);
+    sbTrim.position.set(-0.15, 0.78, -4.64);
+    root.add(sbTrim);
+
+    // Twin floor-standing cinema tower speakers
+    [-1.42, 1.12].forEach((sx) => {
+      const spk = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 1.18, 0.3),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3, metalness: 0.45 })
+      );
+      spk.position.set(sx, 0.73, -4.74);
+      root.add(spk);
+      [0.48, 0.82, 1.08].forEach((wy) => {
+        const cone = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.08, 0.025, 14),
+          new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.24, metalness: 0.8 })
+        );
+        cone.rotation.x = Math.PI / 2;
+        cone.position.set(sx, wy, -4.58);
+        root.add(cone);
+      });
+    });
+  }
+
   const tvFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(isSmartTv ? 1.56 : 0.96, isSmartTv ? 0.9 : 0.68, isSmartTv ? 0.08 : 0.34),
+    new THREE.BoxGeometry(
+      is4kOled ? 2.3 : isSmartTv ? 1.56 : 0.96,
+      is4kOled ? 1.28 : isSmartTv ? 0.9 : 0.68,
+      is4kOled ? 0.05 : isSmartTv ? 0.08 : 0.34
+    ),
     new THREE.MeshStandardMaterial({
-      color: isSmartTv ? 0x0f172a : 0x475569,
-      roughness: 0.32,
-      metalness: 0.35,
+      color: is4kOled ? 0xeab308 : isSmartTv ? 0x0f172a : 0x475569,
+      roughness: is4kOled ? 0.2 : 0.32,
+      metalness: is4kOled ? 0.88 : 0.35,
     })
   );
-  tvFrame.position.set(-0.15, isSmartTv ? 1.25 : 1.04, isSmartTv ? -4.79 : -4.76);
+  tvFrame.position.set(-0.15, is4kOled ? 1.44 : isSmartTv ? 1.25 : 1.04, isSmartTv ? -4.79 : -4.76);
   root.add(tvFrame);
 
   if (!isSmartTv) {
@@ -2981,56 +3178,75 @@ export function buildHouseWorld(
     map: tvTexture,
     emissive: 0xffffff,
     emissiveMap: tvTexture,
-    emissiveIntensity: 0.25,
-    roughness: 0.15,
+    emissiveIntensity: is4kOled ? 0.55 : 0.25,
+    roughness: is4kOled ? 0.08 : 0.15,
   });
   const tvScreen = new THREE.Mesh(
-    new THREE.PlaneGeometry(isSmartTv ? 1.44 : 0.78, isSmartTv ? 0.78 : 0.5),
+    new THREE.PlaneGeometry(is4kOled ? 2.18 : isSmartTv ? 1.44 : 0.78, is4kOled ? 1.18 : isSmartTv ? 0.78 : 0.5),
     tvScreenMat
   );
-  tvScreen.position.set(-0.15, isSmartTv ? 1.25 : 1.05, isSmartTv ? -4.74 : -4.58);
+  tvScreen.position.set(-0.15, is4kOled ? 1.44 : isSmartTv ? 1.25 : 1.05, isSmartTv ? -4.74 : -4.58);
   root.add(tvScreen);
 
-  const tvGlowLight = new THREE.PointLight(0x38bdf8, 0, 5.5, 1.8);
-  tvGlowLight.position.set(-0.15, 1.25, -4.05);
+  const tvGlowLight = new THREE.PointLight(is4kOled ? 0xa855f7 : 0x38bdf8, 0, is4kOled ? 7.5 : 5.5, 1.8);
+  tvGlowLight.position.set(-0.15, is4kOled ? 1.44 : 1.25, -4.05);
   root.add(tvGlowLight);
 
   // Living Room Sofa (centered cleanly in front of TV with spacious walking aisles all around)
-  const isPlushSofa = has('sofa') || level >= 3;
+  const isRoyalSofa = has('sofa_royal_velvet');
+  const isPlushSofa = isRoyalSofa || has('sofa') || level >= 3;
+  const royalSapphireMat = new THREE.MeshStandardMaterial({
+    color: 0x1e3a8a,
+    roughness: 0.42,
+    metalness: 0.16,
+  });
+  const sofaGoldMat = new THREE.MeshStandardMaterial({
+    color: 0xeab308,
+    roughness: 0.2,
+    metalness: 0.88,
+  });
   const sofaGroup = new THREE.Group();
   sofaGroup.position.set(-0.15, 0.14, -1.95);
   obstacles.push({ minX: -1.18, maxX: 0.88, minZ: -2.38, maxZ: -1.52 });
   const sofaBase = new THREE.Mesh(
-    new THREE.BoxGeometry(2.05, 0.4, 0.86),
-    isPlushSofa ? mats.fabricCoral : mats.woodLight
+    new THREE.BoxGeometry(isRoyalSofa ? 2.22 : 2.05, 0.4, 0.86),
+    isRoyalSofa ? royalSapphireMat : isPlushSofa ? mats.fabricCoral : mats.woodLight
   );
   sofaBase.position.y = 0.22;
   sofaBase.castShadow = true;
   sofaGroup.add(sofaBase);
   const sofaSeatPad = new THREE.Mesh(
-    new THREE.BoxGeometry(1.9, 0.1, 0.76),
-    isPlushSofa ? mats.fabricCoral : mats.fabricTeal
+    new THREE.BoxGeometry(isRoyalSofa ? 2.02 : 1.9, 0.1, 0.76),
+    isRoyalSofa ? new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4 }) : isPlushSofa ? mats.fabricCoral : mats.fabricTeal
   );
   sofaSeatPad.position.set(0, 0.44, -0.02);
   sofaGroup.add(sofaSeatPad);
   const sofaBack = new THREE.Mesh(
-    new THREE.BoxGeometry(2.05, 0.56, 0.2),
-    isPlushSofa ? mats.fabricCoral : mats.woodDark
+    new THREE.BoxGeometry(isRoyalSofa ? 2.22 : 2.05, 0.56, 0.2),
+    isRoyalSofa ? royalSapphireMat : isPlushSofa ? mats.fabricCoral : mats.woodDark
   );
   sofaBack.position.set(0, 0.58, 0.34);
   sofaGroup.add(sofaBack);
-  [-0.92, 0.92].forEach((ax) => {
+  [isRoyalSofa ? -1.02 : -0.92, isRoyalSofa ? 1.02 : 0.92].forEach((ax) => {
     const arm = new THREE.Mesh(
       new THREE.BoxGeometry(0.18, 0.45, 0.86),
-      isPlushSofa ? mats.fabricCoral : mats.woodDark
+      isRoyalSofa ? royalSapphireMat : isPlushSofa ? mats.fabricCoral : mats.woodDark
     );
     arm.position.set(ax, 0.43, 0);
     sofaGroup.add(arm);
+    if (isRoyalSofa) {
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.04, 0.88), sofaGoldMat);
+      trim.position.set(ax, 0.66, 0);
+      sofaGroup.add(trim);
+    }
   });
   [-0.52, 0, 0.52].forEach((cx, i) => {
     const cush = new THREE.Mesh(
       new THREE.BoxGeometry(0.32, 0.26, 0.12),
-      new THREE.MeshStandardMaterial({ color: i === 1 ? 0xfbbf24 : 0x38bdf8, roughness: 0.88 })
+      new THREE.MeshStandardMaterial({
+        color: isRoyalSofa ? (i === 1 ? 0xfde047 : 0xf472b6) : i === 1 ? 0xfbbf24 : 0x38bdf8,
+        roughness: isRoyalSofa ? 0.48 : 0.88,
+      })
     );
     cush.position.set(cx, 0.56, 0.16);
     cush.rotation.x = -0.25;
@@ -3041,20 +3257,31 @@ export function buildHouseWorld(
   const coffeeTable = new THREE.Group();
   coffeeTable.position.set(-0.15, 0.14, -3.28);
   obstacles.push({ minX: -0.73, maxX: 0.43, minZ: -3.59, maxZ: -2.97 });
-  const ctTop = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.08, 0.62), mats.woodLight);
+  const ctTop = new THREE.Mesh(
+    new THREE.BoxGeometry(1.15, 0.08, 0.62),
+    isRoyalSofa ? mats.glass : mats.woodLight
+  );
   ctTop.position.y = 0.38;
   ctTop.castShadow = true;
   coffeeTable.add(ctTop);
+  if (isRoyalSofa) {
+    const ctGoldRim = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.035, 0.66), sofaGoldMat);
+    ctGoldRim.position.y = 0.35;
+    coffeeTable.add(ctGoldRim);
+  }
   [-0.42, 0.42].forEach((lx) => {
     [-0.2, 0.2].forEach((lz) => {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.36, 8), mats.woodDark);
+      const leg = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.03, 0.03, 0.36, 8),
+        isRoyalSofa ? sofaGoldMat : mats.woodDark
+      );
       leg.position.set(lx, 0.18, lz);
       coffeeTable.add(leg);
     });
   });
   const vase = new THREE.Mesh(
     new THREE.CylinderGeometry(0.06, 0.08, 0.18, 10),
-    new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.3 })
+    new THREE.MeshStandardMaterial({ color: isRoyalSofa ? 0xeab308 : 0xf43f5e, roughness: 0.25, metalness: isRoyalSofa ? 0.8 : 0.1 })
   );
   vase.position.set(-0.34, 0.5, -0.08);
   coffeeTable.add(vase);
@@ -3481,11 +3708,32 @@ export function buildHouseWorld(
   creatorGroup.add(ballSphere);
 
   let tiktokRingMat: THREE.MeshStandardMaterial | null = null;
-  const hasRingLight = has('ring_light') || level >= 3;
+  const hasRingLight = has('ring_light') || has('gaming_cinema_rig') || level >= 3;
   const phonePivot = new THREE.Group();
   phonePivot.position.set(0, hasRingLight ? 1.61 : 1.43, hasRingLight ? 0.02 : 0.012);
   phonePivot.rotation.x = -0.06;
   creatorGroup.add(phonePivot);
+
+  if (has('gaming_cinema_rig')) {
+    const proGoldMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.22, metalness: 0.85 });
+    [-0.58, 0.58].forEach((sx, idx) => {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 1.56, 8), proGoldMat);
+      pole.position.set(sx, 0.78, -0.18);
+      creatorGroup.add(pole);
+      const panel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.44, 0.04),
+        new THREE.MeshStandardMaterial({
+          color: idx === 0 ? 0x38bdf8 : 0xf472b6,
+          emissive: idx === 0 ? 0x38bdf8 : 0xf472b6,
+          emissiveIntensity: 1.4,
+          roughness: 0.2,
+        })
+      );
+      panel.position.set(sx, 1.46, -0.14);
+      panel.rotation.y = idx === 0 ? 0.42 : -0.42;
+      creatorGroup.add(panel);
+    });
+  }
 
   if (hasRingLight) {
     // Tilt yoke bracket sitting atop ball head
@@ -3760,31 +4008,87 @@ export function buildHouseWorld(
     root.add(potPlant);
   }
 
+  if (has('fountain_chandelier')) {
+    const chandGrp = new THREE.Group();
+    chandGrp.position.set(-0.15, 3.32, -2.15);
+    const chGold = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.18, metalness: 0.9 });
+    const crystalMat = new THREE.MeshStandardMaterial({
+      color: 0xe0f2fe,
+      emissive: 0xfef08a,
+      emissiveIntensity: 1.35,
+      roughness: 0.08,
+      metalness: 0.4,
+    });
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.48, 8), chGold);
+    rod.position.y = 0.24;
+    chandGrp.add(rod);
+    const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.026, 8, 24), chGold);
+    ring1.rotation.x = Math.PI / 2;
+    chandGrp.add(ring1);
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.022, 8, 20), chGold);
+    ring2.rotation.x = Math.PI / 2;
+    ring2.position.y = -0.24;
+    chandGrp.add(ring2);
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 8), crystalMat);
+      bulb.position.set(Math.cos(ang) * 0.56, -0.06, Math.sin(ang) * 0.56);
+      chandGrp.add(bulb);
+      if (i % 2 === 0) {
+        const drop = new THREE.Mesh(new THREE.OctahedronGeometry(0.065), crystalMat);
+        drop.position.set(Math.cos(ang) * 0.32, -0.34, Math.sin(ang) * 0.32);
+        chandGrp.add(drop);
+      }
+    }
+    const chGlow = new THREE.PointLight(0xfef08a, 1.5, 9.5, 1.6);
+    chGlow.position.set(0, -0.25, 0);
+    chandGrp.add(chGlow);
+    indoorLights.push(chGlow);
+    root.add(chandGrp);
+  }
+
   // 10. PETS, AQUARIUM, REALISTIC DOGHOUSE & DELUXE PET PLAY TOWER (pre-built & visibility-toggled to avoid hangs)
-  const aquarium = createAquariumModel(level >= 4);
+  const hasRoyalReef = has('aquarium_reef_royal');
+  const aquarium = createAquariumModel(hasRoyalReef || level >= 4);
   aquarium.group.position.set(-2.35, 0.14, -4.72);
-  aquarium.group.visible = has('aquarium_fish');
+  aquarium.group.visible = has('aquarium_fish') || hasRoyalReef;
+  if (hasRoyalReef) {
+    const reefGlow = new THREE.PointLight(0xc084fc, 1.65, 5.2, 1.7);
+    reefGlow.position.set(0, 1.25, 0.25);
+    aquarium.group.add(reefGlow);
+    indoorLights.push(reefGlow);
+  }
   root.add(aquarium.group);
   const aquariumObstacle: ObstacleBox = { minX: -2.88, maxX: -1.82, minZ: -5.04, maxZ: -4.4 };
 
-  const cat = createCatModel();
+  const cat = createCatModel('classic');
   cat.group.position.set(-1.22, 0.14, -0.25);
   cat.group.visible = has('cat');
   root.add(cat.group);
 
+  const diamondCat = createCatModel('persian');
+  diamondCat.group.position.set(-0.55, 0.14, -0.65);
+  diamondCat.group.visible = has('cat_persian_white');
+  root.add(diamondCat.group);
+
   const catFeeding = createPetFeedingStationModel('cat');
   catFeeding.group.position.set(-1.22, 0.14, 0.16);
-  catFeeding.group.visible = has('cat');
+  catFeeding.group.visible = has('cat') || has('cat_persian_white');
   root.add(catFeeding.group);
 
-  const dog = createDogModel();
+  const dog = createDogModel('classic');
   dog.group.position.set(-4.65, 0, 7.45);
   dog.group.visible = has('dog');
   root.add(dog.group);
 
+  const diamondDog = createDogModel('pomeranian');
+  diamondDog.group.position.set(-3.75, 0, 7.25);
+  diamondDog.group.visible = has('dog_fluffy_pom');
+  root.add(diamondDog.group);
+
   const dogFeeding = createPetFeedingStationModel('dog');
   dogFeeding.group.position.set(-4.65, 0, 7.95);
-  dogFeeding.group.visible = has('dog');
+  dogFeeding.group.visible = has('dog') || has('dog_fluffy_pom');
   root.add(dogFeeding.group);
 
   // Detailed Timber Doghouse + Cushioned Interior + Bruno Nameplate + Steel Water Bowl
@@ -4106,6 +4410,7 @@ export function buildHouseWorld(
       roughness: 0.88,
       metalness: 0.02,
     });
+    segMat.userData.snowRole = 'sidewalk';
     const seg = new THREE.Mesh(new THREE.BoxGeometry(len, 0.044, 1.35), segMat);
     seg.position.set((x1 + x2) * 0.5, 0.022, 10.28);
     seg.receiveShadow = true;
@@ -5289,24 +5594,28 @@ export function buildHouseWorld(
 
   const syncOwnedItems = (nextOwned: ShopItemId[]) => {
     const curHas = (id: ShopItemId) => nextOwned.includes(id);
-    const hasFish = curHas('aquarium_fish');
+    const hasFish = curHas('aquarium_fish') || curHas('aquarium_reef_royal');
     const hasCat = curHas('cat');
+    const hasPersianCat = curHas('cat_persian_white');
     const hasDog = curHas('dog');
+    const hasPomDog = curHas('dog_fluffy_pom');
     const hasPetAcc = curHas('pet_accessories');
 
     aquarium.group.visible = hasFish;
     cat.group.visible = hasCat;
-    catFeeding.group.visible = hasCat;
+    diamondCat.group.visible = hasPersianCat;
+    catFeeding.group.visible = hasCat || hasPersianCat;
     dog.group.visible = hasDog;
-    dogFeeding.group.visible = hasDog;
-    dogHouse.visible = hasDog;
+    diamondDog.group.visible = hasPomDog;
+    dogFeeding.group.visible = hasDog || hasPomDog;
+    dogHouse.visible = hasDog || hasPomDog;
     petTower.group.visible = hasPetAcc;
     syncDarazHangers(curHas);
 
     obstacles.length = 0;
     for (let i = 0; i < baseHouseObstacles.length; i++) obstacles.push(baseHouseObstacles[i]);
     if (hasFish) obstacles.push(aquariumObstacle);
-    if (hasDog) obstacles.push(dogHouseObstacle);
+    if (hasDog || hasPomDog) obstacles.push(dogHouseObstacle);
     if (hasPetAcc) obstacles.push(petTowerObstacle);
     for (let i = 0; i < outdoorObstacles.length; i++) obstacles.push(outdoorObstacles[i]);
     for (let i = 0; i < staticExteriorObstacles.length; i++) obstacles.push(staticExteriorObstacles[i]);
@@ -5924,6 +6233,8 @@ export function buildHouseWorld(
     aquarium,
     cat,
     dog,
+    diamondCat,
+    diamondDog,
     catFeeding,
     dogFeeding,
     petTower,
@@ -6046,6 +6357,8 @@ export function buildHouseWorld(
       aquarium.dispose();
       cat.dispose();
       dog.dispose();
+      diamondCat.dispose();
+      diamondDog.dispose();
       catFeeding.dispose();
       dogFeeding.dispose();
       petTower.dispose();

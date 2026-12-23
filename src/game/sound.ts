@@ -18,7 +18,7 @@ export interface AmbientAudioState {
   swimSpeed?: number;
   playerDriveActive?: boolean;
   playerDriveSpeed?: number;
-  playerDriveKind?: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter' | null;
+  playerDriveKind?: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter' | 'boat' | null;
   playerTurbo?: boolean;
   policeChaseActive?: boolean;
   policeProximity?: number; // 0..1

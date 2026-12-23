@@ -3,6 +3,7 @@ import {
   Award,
   Check,
   Coins,
+  Crown,
   Fish,
   Footprints,
   Gamepad2,
@@ -11,13 +12,16 @@ import {
   Home,
   Images,
   Lock,
+  LogOut,
   Monitor,
   Move,
   Music,
   Package,
   PartyPopper,
   PawPrint,
+  Pencil,
   Play,
+  Plus,
   RotateCcw,
   Settings,
   Shirt,
@@ -26,6 +30,8 @@ import {
   Sparkles,
   Sprout,
   TrendingUp,
+  UserRound,
+  Users,
   Volume2,
   VolumeX,
   Wallet,
@@ -39,7 +45,16 @@ import {
   SHOP_CATALOG,
   SUNGLASSES_CATALOG,
 } from '../game/catalog';
+import { resolveCharacterPair } from '../game/characterPresets';
 import { getFestivalSchedule } from '../game/festival';
+import {
+  DiamondPackDef,
+  FALLBACK_DIAMOND_PACKS,
+  createDiamondCheckoutSession,
+  estimateDiamondRealValue,
+  fetchPaymentConfig,
+  isRunningInIframe,
+} from '../game/payments';
 import { sound } from '../game/sound';
 import {
   ActiveModal,
@@ -48,6 +63,7 @@ import {
   HouseLevel,
   JoystickColorTheme,
   PetType,
+  PlayableCharacterId,
   ShoesId,
   ShopCategory,
   ShopItemDef,
@@ -59,8 +75,12 @@ import {
   PhotoCategory,
   PhotoFilterTone,
 } from '../game/photoAlbum';
+import { CharacterFacePortrait } from './CharacterFacePortrait';
+import { CharacterFacePickerBody, CharacterSelectModal } from './CharacterSelectModal';
+import { DiamondDetailsPanel } from './DiamondDetailsPanel';
 import { PhotoAlbumModal } from './PhotoAlbumModal';
 import { PWAInstallButton } from './PWAInstallButton';
+import { RealDiamondIcon } from './RealDiamondIcon';
 import { OutfitPhoto, ShoePhoto, ShopItemPhoto, SunglassesPhoto } from './ShopItemPhoto';
 
 interface GameModalsProps {
@@ -72,6 +92,7 @@ interface GameModalsProps {
   onContinueGame: () => void;
   onOpenModal: (modal: ActiveModal) => void;
   onOpenShop: () => void;
+  requestedShopTab?: { tab: ShopCategory; nonce: number } | null;
   onBackToTitle?: () => void;
   onBuyItem: (item: ShopItemDef) => void;
   onUpgradeHouse: (targetLevel: HouseLevel) => void;
@@ -104,12 +125,26 @@ interface GameModalsProps {
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
   onResetSave: () => void;
+  onlineUserName?: string | null;
+  onlineUserEmail?: string | null;
+  onlineUserPhoto?: string | null;
+  playerAlias?: string;
+  onChangePlayerAlias?: (name: string) => void;
+  menuTitle?: string;
+  onChangeMenuTitle?: (title: string) => void;
+  onSelectCharacterPair?: (playerId: PlayableCharacterId, partnerId: PlayableCharacterId) => void;
+  isAuthenticated?: boolean;
+  isGuest?: boolean;
+  onSignInGoogle?: () => void;
+  onSwitchAccount?: () => void;
 }
 
 interface ModalShellProps {
   title: string;
   subtitle?: string;
   money: number;
+  diamonds?: number;
+  onAddDiamonds?: () => void;
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -118,6 +153,8 @@ const ModalShell: React.FC<ModalShellProps> = ({
   title,
   subtitle,
   money,
+  diamonds,
+  onAddDiamonds,
   onClose,
   children,
 }) => (
@@ -138,11 +175,23 @@ const ModalShell: React.FC<ModalShellProps> = ({
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <div className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-mono-num text-xs sm:text-sm font-bold flex items-center gap-1.5">
-            <Coins className="w-4 h-4" />
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-mono-num text-[11px] sm:text-sm font-bold flex items-center gap-1">
+            <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             <span>${money.toLocaleString()}</span>
           </div>
+          {typeof diamonds === 'number' && (
+            <button
+              type="button"
+              onClick={onAddDiamonds}
+              title="Buy Diamonds"
+              className="px-2 sm:px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-50 to-fuchsia-50 border border-violet-200 hover:border-violet-400 text-violet-700 font-mono-num text-[11px] sm:text-sm font-bold flex items-center gap-1 transition active:scale-95"
+            >
+              <RealDiamondIcon className="w-4 h-4" sparkle />
+              <span>{diamonds.toLocaleString()}</span>
+              {onAddDiamonds && <Plus className="w-3 h-3 text-violet-500" />}
+            </button>
+          )}
           <button
             onClick={onClose}
             aria-label="Close"
@@ -416,6 +465,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
   onContinueGame,
   onOpenModal,
   onOpenShop,
+  requestedShopTab,
   onBackToTitle,
   onBuyItem,
   onUpgradeHouse,
@@ -441,11 +491,84 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
   isFullscreen = false,
   onToggleFullscreen,
   onResetSave,
+  onlineUserName = null,
+  onlineUserEmail = null,
+  onlineUserPhoto = null,
+  playerAlias,
+  onChangePlayerAlias,
+  menuTitle = 'Purnima & Umesh',
+  onChangeMenuTitle,
+  onSelectCharacterPair,
+  isAuthenticated = false,
+  isGuest = false,
+  onSignInGoogle,
+  onSwitchAccount,
 }) => {
   const [shopTab, setShopTab] = useState<ShopCategory>('groceries');
   const [darazTab, setDarazTab] = useState<'dresses' | 'shoes' | 'sunglasses'>('dresses');
-  const [settingsTab, setSettingsTab] = useState<'sound' | 'display' | 'controls' | 'game'>('sound');
+  const [settingsTab, setSettingsTab] = useState<'sound' | 'display' | 'controls' | 'characters' | 'game'>('sound');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [editingMenuTitle, setEditingMenuTitle] = useState(false);
+  const [draftMenuTitle, setDraftMenuTitle] = useState(menuTitle);
+  const [editingUserName, setEditingUserName] = useState(false);
+  const [draftUserName, setDraftUserName] = useState('');
+  const [diamondPacks, setDiamondPacks] = useState<DiamondPackDef[]>(FALLBACK_DIAMOND_PACKS);
+  const [stripeConfigured, setStripeConfigured] = useState<boolean | null>(null);
+  const [paymentLoadingPack, setPaymentLoadingPack] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [readyCheckoutUrl, setReadyCheckoutUrl] = useState<{ packName: string; url: string } | null>(null);
+
+  React.useEffect(() => {
+    setDraftMenuTitle(menuTitle);
+  }, [menuTitle]);
+
+  React.useEffect(() => {
+    if (requestedShopTab) {
+      setShopTab(requestedShopTab.tab);
+    }
+  }, [requestedShopTab]);
+
+  React.useEffect(() => {
+    if (activeModal !== 'shop') return;
+    let cancelled = false;
+    fetchPaymentConfig()
+      .then((cfg) => {
+        if (cancelled) return;
+        setStripeConfigured(cfg.stripeConfigured);
+        if (Array.isArray(cfg.packs) && cfg.packs.length > 0) {
+          setDiamondPacks(cfg.packs);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setStripeConfigured(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeModal]);
+
+  const diamondBalance = Math.max(0, Math.floor(gameState.diamonds ?? 0));
+
+  const handleStartDiamondPurchase = async (pack: DiamondPackDef) => {
+    sound.playTap();
+    setPaymentError(null);
+    setReadyCheckoutUrl(null);
+    setPaymentLoadingPack(pack.id);
+    try {
+      const { url } = await createDiamondCheckoutSession(pack.id);
+      if (isRunningInIframe()) {
+        setReadyCheckoutUrl({ packName: pack.name, url });
+      } else {
+        window.location.assign(url);
+      }
+    } catch (err) {
+      setPaymentError(
+        err instanceof Error ? err.message : 'Unable to start payment checkout right now.'
+      );
+    } finally {
+      setPaymentLoadingPack(null);
+    }
+  };
 
   if (!activeModal) return null;
 
@@ -482,13 +605,73 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
           {/* Elevated Atmospheric Header */}
           <div className="relative px-5 pt-5 pb-4 sm:px-6 sm:pt-6 sm:pb-5 border-b border-white/10 shrink-0 bg-[radial-gradient(ellipse_at_top_left,rgba(245,158,11,0.18),transparent_58%),radial-gradient(ellipse_at_top_right,rgba(16,185,129,0.12),transparent_55%)]">
             <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="text-[11px] font-medium tracking-wide text-amber-300/90">
                   Dream Life Simulator
                 </div>
-                <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-white mt-0.5 leading-tight">
-                  Purnima &amp; Umesh
-                </h1>
+                {editingMenuTitle ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const clean = draftMenuTitle.trim().slice(0, 32);
+                      if (clean && onChangeMenuTitle) {
+                        sound.playTap();
+                        onChangeMenuTitle(clean);
+                      }
+                      setEditingMenuTitle(false);
+                    }}
+                    className="flex items-center gap-1.5 mt-1"
+                  >
+                    <input
+                      type="text"
+                      value={draftMenuTitle}
+                      onChange={(e) => setDraftMenuTitle(e.target.value)}
+                      maxLength={32}
+                      autoFocus
+                      placeholder="Enter menu name"
+                      className="min-w-0 flex-1 px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-amber-400/60 text-white text-sm sm:text-base font-display font-bold focus:outline-none focus:ring-2 focus:ring-amber-400/50"
+                    />
+                    <button
+                      type="submit"
+                      aria-label="Save menu name"
+                      className="w-8 h-8 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 transition active:scale-95"
+                    >
+                      <Check className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftMenuTitle(menuTitle);
+                        setEditingMenuTitle(false);
+                      }}
+                      aria-label="Cancel editing menu name"
+                      className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 flex items-center justify-center shrink-0 transition"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </form>
+                ) : (
+                  <div className="flex items-center gap-2 mt-0.5 min-w-0">
+                    <h1 className="font-display text-2xl sm:text-[26px] font-bold tracking-tight text-white leading-tight truncate">
+                      {menuTitle}
+                    </h1>
+                    {onChangeMenuTitle && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sound.playTap();
+                          setDraftMenuTitle(menuTitle);
+                          setEditingMenuTitle(true);
+                        }}
+                        aria-label="Change menu name"
+                        title="Change menu name"
+                        className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-amber-200 shrink-0 transition active:scale-95"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1.5 text-xs text-slate-300 tabular-nums">
                   <span>Day {gameState.day}</span>
                   <span className="text-white/25" aria-hidden="true">·</span>
@@ -496,6 +679,11 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                   <span className="text-white/25" aria-hidden="true">·</span>
                   <span className="font-mono font-semibold text-emerald-300">
                     ${gameState.money.toLocaleString()}
+                  </span>
+                  <span className="text-white/25" aria-hidden="true">·</span>
+                  <span className="font-mono font-semibold text-sky-200 inline-flex items-center gap-1">
+                    <RealDiamondIcon className="w-3.5 h-3.5" sparkle />
+                    {diamondBalance.toLocaleString()}
                   </span>
                 </div>
               </div>
@@ -514,8 +702,126 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
               )}
             </div>
 
+            {/* Logged-in User Identity Bar */}
+            {(isAuthenticated || isGuest || onlineUserName || playerAlias) && (() => {
+              const effectiveDisplayName =
+                (playerAlias && playerAlias.trim()) ||
+                (isAuthenticated
+                  ? onlineUserName || onlineUserEmail?.split('@')[0] || 'Google User'
+                  : 'Guest Player');
+              return (
+                <div className="mt-3.5 rounded-2xl bg-slate-950/60 border border-white/12 px-3 py-2 flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    {isAuthenticated && onlineUserPhoto ? (
+                      <img
+                        src={onlineUserPhoto}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-8 h-8 rounded-full object-cover border border-emerald-400/60 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-8 h-8 rounded-full bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+                        <UserRound className="w-4 h-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      {editingUserName ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const clean = draftUserName.trim().slice(0, 28);
+                            if (clean && onChangePlayerAlias) {
+                              sound.playTap();
+                              onChangePlayerAlias(clean);
+                            }
+                            setEditingUserName(false);
+                          }}
+                          className="flex items-center gap-1"
+                        >
+                          <input
+                            type="text"
+                            value={draftUserName}
+                            onChange={(e) => setDraftUserName(e.target.value)}
+                            maxLength={28}
+                            autoFocus
+                            placeholder="Your name"
+                            className="min-w-0 flex-1 px-2 py-1 rounded-lg bg-slate-900 border border-amber-400/60 text-amber-100 text-xs font-display font-bold focus:outline-none focus:ring-2 focus:ring-amber-400/50"
+                          />
+                          <button
+                            type="submit"
+                            aria-label="Save your name"
+                            className="w-7 h-7 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 transition"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingUserName(false)}
+                            aria-label="Cancel editing name"
+                            className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 flex items-center justify-center shrink-0 transition"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <div className="text-xs sm:text-sm font-display font-bold text-amber-100 truncate">
+                            {effectiveDisplayName}
+                          </div>
+                          {onChangePlayerAlias && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                sound.playTap();
+                                setDraftUserName(effectiveDisplayName);
+                                setEditingUserName(true);
+                              }}
+                              aria-label="Edit your display name"
+                              title="Edit your display name"
+                              className="w-6 h-6 rounded-md bg-white/10 hover:bg-white/20 flex items-center justify-center text-amber-200 shrink-0 transition active:scale-95"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <div className="text-[10px] text-slate-300 truncate">
+                        {isAuthenticated
+                          ? onlineUserEmail || 'Signed in with Google'
+                          : 'Playing in Guest Mode'}
+                      </div>
+                    </div>
+                  </div>
+                  {!editingUserName && isAuthenticated && onSwitchAccount ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.playTap();
+                      onSwitchAccount();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 px-2.5 py-1.5 text-[11px] font-semibold text-rose-200 shrink-0 transition"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                ) : !editingUserName && !isAuthenticated && onSignInGoogle ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.playTap();
+                      onSignInGoogle();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-white hover:bg-slate-100 px-2.5 py-1.5 text-[11px] font-bold text-slate-900 shrink-0 transition"
+                  >
+                    <span>Google Login</span>
+                  </button>
+                ) : null}
+              </div>
+              );
+            })()}
+
             {/* Primary CTA */}
-            <div className="mt-4">
+            <div className="mt-3.5">
               {hasSave && gameState.started ? (
                 <button
                   type="button"
@@ -646,6 +952,51 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                   <span className="text-xs font-semibold text-slate-100 leading-tight truncate">
                     Missions
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playTap();
+                    onOpenModal('characters');
+                  }}
+                  className="col-span-2 sm:col-span-3 p-3 rounded-2xl bg-gradient-to-r from-indigo-500/18 via-violet-500/14 to-pink-500/16 hover:from-indigo-500/28 hover:to-pink-500/26 border border-indigo-300/25 text-left flex items-center justify-between gap-3 transition active:scale-[0.985] min-h-[58px]"
+                >
+                  {(() => {
+                    const pair = resolveCharacterPair(
+                      gameState.playerCharacterId,
+                      gameState.partnerCharacterId
+                    );
+                    return (
+                      <>
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex items-center -space-x-2 shrink-0">
+                            <CharacterFacePortrait
+                              preset={pair.player}
+                              size="xs"
+                              className="ring-2 ring-amber-400/80 z-10"
+                            />
+                            <CharacterFacePortrait
+                              preset={pair.partner}
+                              size="xs"
+                              className="ring-2 ring-sky-400/80"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white leading-tight truncate">
+                              Characters &amp; Faces · Boy / Girl
+                            </div>
+                            <div className="text-[11px] text-indigo-200/85 truncate mt-0.5">
+                              Play: {pair.player.name} ({pair.player.gender === 'boy' ? 'Boy' : 'Girl'}) · Office: {pair.partner.name} ({pair.partner.gender === 'boy' ? 'Boy' : 'Girl'})
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-semibold text-indigo-200 shrink-0 px-2.5 py-1 rounded-xl bg-white/10">
+                          Swap
+                        </span>
+                      </>
+                    );
+                  })()}
                 </button>
               </div>
             </section>
@@ -797,6 +1148,18 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
     );
   }
 
+  // CHARACTER SWITCHER (3 GIRLS + 3 BOYS, AUTO OPPOSITE-GENDER OFFICE PARTNER)
+  if (activeModal === 'characters' && onSelectCharacterPair) {
+    return (
+      <CharacterSelectModal
+        playerCharacterId={gameState.playerCharacterId}
+        partnerCharacterId={gameState.partnerCharacterId}
+        onSelectPair={onSelectCharacterPair}
+        onClose={onClose}
+      />
+    );
+  }
+
   // BEDROOM DARAZ / WARDROBE (DRESSES, SHOES & SUNGLASSES)
   if (activeModal === 'wardrobe') {
     const equippedShoes = gameState.equippedShoes ?? 'barefoot';
@@ -807,6 +1170,12 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
         title="Bedroom Daraz & Fashion"
         subtitle="Wear your Dresses, Shoes & Sunglasses in real-time 3D!"
         money={gameState.money}
+        diamonds={diamondBalance}
+        onAddDiamonds={() => {
+          sound.playTap();
+          setShopTab('diamonds');
+          onOpenShop();
+        }}
         onClose={onClose}
       >
         <div className="space-y-4">
@@ -859,7 +1228,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                     <div className="flex items-start gap-3">
                       <OutfitPhoto outfitId={dress.id} className="w-16 h-16 shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5">
                           <span
                             className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
                             style={{ backgroundColor: dress.swatchHex }}
@@ -867,13 +1236,21 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                           <h4 className="font-display font-bold text-slate-900 text-sm truncate">
                             {dress.name}
                           </h4>
+                          {dress.isPremium && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded shrink-0">
+                              <Crown className="w-2.5 h-2.5" />
+                              VIP
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] font-semibold mt-0.5 text-orange-600">
                           {active
                             ? 'Currently Wearing'
                             : unlocked
                               ? 'Available in Daraz'
-                              : 'Locked — Available in Shop'}
+                              : dress.isPremium
+                                ? 'Royal Boutique — Diamonds'
+                                : 'Locked — Available in Shop'}
                         </div>
                         <p className="text-xs text-slate-600 mt-1 leading-snug">
                           {dress.description}
@@ -936,15 +1313,25 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                     <div className="flex items-start gap-3">
                       <ShoePhoto shoesId={shoe.id} className="w-16 h-16 shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <h4 className="font-display font-bold text-slate-900 text-sm truncate">
-                          {shoe.name}
-                        </h4>
+                        <div className="flex items-center gap-1.5">
+                          <h4 className="font-display font-bold text-slate-900 text-sm truncate">
+                            {shoe.name}
+                          </h4>
+                          {shoe.isPremium && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded shrink-0">
+                              <Crown className="w-2.5 h-2.5" />
+                              VIP
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] font-semibold mt-0.5 text-orange-600">
                           {active
                             ? 'Wearing On Feet'
                             : unlocked
                               ? 'Available in Daraz'
-                              : 'Locked — Buy in Shop'}
+                              : shoe.isPremium
+                                ? 'Royal Boutique — Diamonds'
+                                : 'Locked — Buy in Shop'}
                         </div>
                         <p className="text-xs text-slate-600 mt-1 leading-snug">
                           {shoe.description}
@@ -1007,9 +1394,17 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                     <div className="flex items-start gap-3">
                       <SunglassesPhoto shadesId={shade.id} className="w-16 h-16 shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <h4 className="font-display font-bold text-slate-900 text-sm truncate">
-                          {shade.name}
-                        </h4>
+                        <div className="flex items-center gap-1.5">
+                          <h4 className="font-display font-bold text-slate-900 text-sm truncate">
+                            {shade.name}
+                          </h4>
+                          {shade.isPremium && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded shrink-0">
+                              <Crown className="w-2.5 h-2.5" />
+                              VIP
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] font-semibold mt-0.5 text-orange-600">
                           {active
                             ? shade.id === 'none'
@@ -1017,7 +1412,9 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                               : 'Wearing Now'
                             : unlocked
                               ? 'Available in Daraz'
-                              : 'Locked — Buy in Shop'}
+                              : shade.isPremium
+                                ? 'Royal Boutique — Diamonds'
+                                : 'Locked — Buy in Shop'}
                         </div>
                         <p className="text-xs text-slate-600 mt-1 leading-snug">
                           {shade.description}
@@ -1089,113 +1486,199 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
       { id: 'furniture', label: 'Furniture' },
       { id: 'pets', label: 'Pets' },
       { id: 'other', label: 'Lifestyle' },
+      { id: 'diamonds', label: 'Diamonds' },
     ];
-    const filtered = SHOP_CATALOG.filter((item) => item.category === shopTab);
+    const filtered = SHOP_CATALOG.filter((item) => item.category === shopTab).sort(
+      (a, b) => Number(Boolean(a.diamondPrice)) - Number(Boolean(b.diamondPrice))
+    );
 
     return (
       <ModalShell
         title="Dream Mart Shop & Boutique"
-        subtitle="Purchased dresses, shoes, shades, pets & furniture appear in your 3D world!"
+        subtitle="Everyday items use game cash ($) · 4K TV, cute pets, luxury furniture & fashion use Diamonds!"
         money={gameState.money}
+        diamonds={diamondBalance}
+        onAddDiamonds={() => {
+          sound.playTap();
+          setShopTab('diamonds');
+        }}
         onClose={onClose}
       >
         <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl mb-4 overflow-x-auto touch-pan-x shrink-0">
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              onClick={() => {
-                sound.playTap();
-                setShopTab(cat.id);
-              }}
-              className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition ${
-                shopTab === cat.id
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {filtered.map((item) => {
-            const isOwned = !item.consumable && gameState.ownedItems.includes(item.id);
-            const levelLocked = item.minLevel ? gameState.level < item.minLevel : false;
-            const cantAfford = gameState.money < item.price;
-            const stockCount = item.consumable
-              ? gameState.groceries[item.id as GroceryId] ?? 0
-              : 0;
-            const isWearable =
-              item.category === 'dresses' ||
-              item.category === 'shoes' ||
-              item.category === 'sunglasses';
-
+          {categories.map((cat) => {
+            const isDiamondTab = cat.id === 'diamonds';
+            const active = shopTab === cat.id;
             return (
-              <div
-                key={item.id}
-                className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/80 flex flex-col justify-between gap-3"
+              <button
+                key={cat.id}
+                onClick={() => {
+                  sound.playTap();
+                  setShopTab(cat.id);
+                }}
+                className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition inline-flex items-center gap-1 ${
+                  active
+                    ? isDiamondTab
+                      ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-sm'
+                      : 'bg-white text-slate-900 shadow-sm'
+                    : isDiamondTab
+                      ? 'text-violet-700 hover:bg-violet-50'
+                      : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                <div className="flex items-start gap-3">
-                  <ShopItemPhoto itemId={item.id} className="w-16 h-16 shrink-0" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <h4 className="font-display font-bold text-slate-900 text-sm leading-tight">
-                        {item.name}
-                      </h4>
-                      <span className="font-mono-num font-bold text-sm text-emerald-700 shrink-0">
-                        ${item.price}
-                      </span>
-                    </div>
-                    <div className="text-[11px] font-medium text-orange-600 mt-0.5">
-                      {item.roomLabel}
-                      {item.consumable ? ` · Stock: ${stockCount}` : ''}
-                    </div>
-                    <p className="text-xs text-slate-600 mt-1 leading-snug">
-                      {item.description}
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  disabled={isOwned || levelLocked || cantAfford}
-                  onClick={() => onBuyItem(item)}
-                  className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition min-h-[42px] whitespace-nowrap ${
-                    isOwned
-                      ? 'bg-emerald-100 text-emerald-700 cursor-default'
-                      : levelLocked
-                        ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                        : cantAfford
-                          ? 'bg-rose-50 text-rose-500 border border-rose-200 cursor-not-allowed'
-                          : 'bg-orange-500 hover:bg-orange-600 text-white active:scale-95'
-                  }`}
-                >
-                  {isOwned ? (
-                    <>
-                      <Check className="w-4 h-4" />
-                      <span>{isWearable ? 'In Bedroom Daraz' : 'Placed in House'}</span>
-                    </>
-                  ) : levelLocked ? (
-                    <>
-                      <Lock className="w-3.5 h-3.5" />
-                      <span>Requires House Level {item.minLevel}</span>
-                    </>
-                  ) : cantAfford ? (
-                    <span>Need ${item.price - gameState.money} more</span>
-                  ) : (
-                    <span>
-                      {item.consumable
-                        ? 'Buy Groceries'
-                        : isWearable
-                          ? 'Buy & Store in Daraz'
-                          : 'Buy & Place'}
-                    </span>
-                  )}
-                </button>
-              </div>
+                {isDiamondTab && <RealDiamondIcon className="w-3.5 h-3.5" sparkle={active} />}
+                <span>{cat.label}</span>
+              </button>
             );
           })}
         </div>
+
+        {shopTab === 'diamonds' ? (
+          <DiamondDetailsPanel
+            diamondBalance={diamondBalance}
+            ownedItems={gameState.ownedItems}
+            playerLevel={gameState.level}
+            diamondPacks={diamondPacks}
+            stripeConfigured={stripeConfigured}
+            paymentLoadingPack={paymentLoadingPack}
+            paymentError={paymentError}
+            readyCheckoutUrl={readyCheckoutUrl}
+            onStartPurchase={(pack) => void handleStartDiamondPurchase(pack)}
+            onBuyItem={onBuyItem}
+            onJumpCategory={(cat) => setShopTab(cat)}
+          />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {filtered.map((item) => {
+              const isOwned = !item.consumable && gameState.ownedItems.includes(item.id);
+              const levelLocked = item.minLevel ? gameState.level < item.minLevel : false;
+              const diamondCost = item.diamondPrice ?? 0;
+              const isDiamondItem = diamondCost > 0;
+              const cantAfford = isDiamondItem
+                ? diamondBalance < diamondCost
+                : gameState.money < item.price;
+              const stockCount = item.consumable
+                ? gameState.groceries[item.id as GroceryId] ?? 0
+                : 0;
+              const isWearable =
+                item.category === 'dresses' ||
+                item.category === 'shoes' ||
+                item.category === 'sunglasses';
+
+              return (
+                <div
+                  key={item.id}
+                  className={`p-3.5 rounded-2xl border flex flex-col justify-between gap-3 ${
+                    isDiamondItem
+                      ? 'border-amber-300 bg-gradient-to-br from-amber-50/70 via-white to-fuchsia-50/50 shadow-sm'
+                      : 'border-slate-200 bg-slate-50/80'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <ShopItemPhoto itemId={item.id} className="w-16 h-16 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h4 className="font-display font-bold text-slate-900 text-sm leading-tight">
+                            {item.name}
+                          </h4>
+                          {isDiamondItem && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded mt-1">
+                              <Crown className="w-2.5 h-2.5" />
+                              Premium Royal Design
+                            </span>
+                          )}
+                        </div>
+                        {isDiamondItem ? (
+                          <div className="shrink-0 flex flex-col items-end">
+                            <span className="font-mono-num font-bold text-sm text-violet-700 inline-flex items-center gap-1">
+                              <RealDiamondIcon className="w-4 h-4" sparkle />
+                              {diamondCost}
+                            </span>
+                            <span className="text-[9px] font-mono-num text-slate-500 leading-tight">
+                              ≈ {estimateDiamondRealValue(diamondCost, diamondPacks).rangeUsdText}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="font-mono-num font-bold text-sm text-emerald-700 shrink-0">
+                            ${item.price}
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className={`text-[11px] font-medium mt-0.5 ${
+                          isDiamondItem ? 'text-violet-700' : 'text-orange-600'
+                        }`}
+                      >
+                        {item.roomLabel}
+                        {item.consumable ? ` · Stock: ${stockCount}` : ''}
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1 leading-snug">
+                        {item.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  {isDiamondItem && !isOwned && !levelLocked && cantAfford ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.playTap();
+                        setShopTab('diamonds');
+                      }}
+                      className="w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition min-h-[42px] whitespace-nowrap bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-700 hover:to-fuchsia-700 text-white active:scale-95"
+                    >
+                      <RealDiamondIcon className="w-4 h-4" />
+                      <span>Get Diamonds (Need {diamondCost - diamondBalance} more)</span>
+                    </button>
+                  ) : (
+                    <button
+                      disabled={isOwned || levelLocked || cantAfford}
+                      onClick={() => onBuyItem(item)}
+                      className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition min-h-[42px] whitespace-nowrap ${
+                        isOwned
+                          ? 'bg-emerald-100 text-emerald-700 cursor-default'
+                          : levelLocked
+                            ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                            : cantAfford
+                              ? 'bg-rose-50 text-rose-500 border border-rose-200 cursor-not-allowed'
+                              : isDiamondItem
+                                ? 'bg-gradient-to-r from-amber-500 to-fuchsia-600 hover:from-amber-600 hover:to-fuchsia-700 text-white active:scale-95'
+                                : 'bg-orange-500 hover:bg-orange-600 text-white active:scale-95'
+                      }`}
+                    >
+                      {isOwned ? (
+                        <>
+                          <Check className="w-4 h-4" />
+                          <span>{isWearable ? 'In Bedroom Daraz' : 'Placed in House'}</span>
+                        </>
+                      ) : levelLocked ? (
+                        <>
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Requires House Level {item.minLevel}</span>
+                        </>
+                      ) : cantAfford ? (
+                        <span>Need ${item.price - gameState.money} more</span>
+                      ) : isDiamondItem ? (
+                        <>
+                          <RealDiamondIcon className="w-4 h-4" sparkle />
+                          <span>Unlock for {diamondCost} Diamonds</span>
+                        </>
+                      ) : (
+                        <span>
+                          {item.consumable
+                            ? 'Buy Groceries'
+                            : isWearable
+                              ? 'Buy & Store in Daraz'
+                              : 'Buy & Place'}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </ModalShell>
     );
   }
@@ -1634,12 +2117,13 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
         onClose={onClose}
       >
         <div className="space-y-4">
-          <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl">
+          <div className="grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-xl">
             {(
               [
                 { id: 'sound', label: 'Sound', icon: Volume2 },
                 { id: 'display', label: 'Display', icon: Monitor },
                 { id: 'controls', label: 'Controls', icon: Gamepad2 },
+                { id: 'characters', label: 'Faces', icon: Users },
                 { id: 'game', label: 'Game', icon: Sliders },
               ] as const
             ).map((tab) => {
@@ -1652,7 +2136,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                     sound.playTap();
                     setSettingsTab(tab.id);
                   }}
-                  className={`py-2 px-2 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 transition whitespace-nowrap ${
+                  className={`py-2 px-1.5 sm:px-2.5 rounded-lg text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 transition whitespace-nowrap ${
                     active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -1662,6 +2146,17 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
               );
             })}
           </div>
+
+          {settingsTab === 'characters' && onSelectCharacterPair && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
+              <CharacterFacePickerBody
+                playerCharacterId={gameState.playerCharacterId}
+                partnerCharacterId={gameState.partnerCharacterId}
+                onSelectPair={onSelectCharacterPair}
+                compact
+              />
+            </div>
+          )}
 
           {settingsTab === 'sound' && (
             <div className="space-y-3">
@@ -1959,13 +2454,13 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                 </button>
               </div>
 
-              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className="font-bold text-sm text-slate-900">Weather Mood</div>
-                  <div className="text-xs text-slate-500">Dynamic day/night or cozy rain</div>
+                  <div className="text-xs text-slate-500">Dynamic day/night, rain, or full white snow</div>
                 </div>
-                <div className="flex gap-1.5">
-                  {(['auto', 'sunny', 'rainy'] as const).map((w) => (
+                <div className="flex flex-wrap gap-1.5">
+                  {(['auto', 'sunny', 'rainy', 'snowy'] as const).map((w) => (
                     <button
                       key={w}
                       onClick={() => {
@@ -1974,11 +2469,13 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                       }}
                       className={`px-3 py-2 rounded-xl text-xs font-bold capitalize min-h-[40px] ${
                         gameState.weatherMode === w
-                          ? 'bg-sky-600 text-white'
+                          ? w === 'snowy'
+                            ? 'bg-sky-200 text-slate-900 border border-sky-400'
+                            : 'bg-sky-600 text-white'
                           : 'bg-white border border-slate-200 text-slate-700'
                       }`}
                     >
-                      {w}
+                      {w === 'snowy' ? 'Snow' : w}
                     </button>
                   ))}
                 </div>
@@ -2524,6 +3021,54 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+                {(() => {
+                  const pair = resolveCharacterPair(
+                    gameState.playerCharacterId,
+                    gameState.partnerCharacterId
+                  );
+                  return (
+                    <>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center -space-x-2 shrink-0">
+                          <CharacterFacePortrait
+                            preset={pair.player}
+                            size="sm"
+                            className="ring-2 ring-amber-400 z-10"
+                          />
+                          <CharacterFacePortrait
+                            preset={pair.partner}
+                            size="sm"
+                            className="ring-2 ring-sky-400"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-sm text-slate-900">
+                            Characters &amp; Faces
+                          </div>
+                          <div className="text-xs text-slate-600 truncate">
+                            You: {pair.player.name} · Office: {pair.partner.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                            {pair.player.faceTraits.slice(0, 2).join(' · ')}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sound.playTap();
+                          setSettingsTab('characters');
+                        }}
+                        className="px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shrink-0 min-h-[40px]"
+                      >
+                        Change
+                      </button>
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">

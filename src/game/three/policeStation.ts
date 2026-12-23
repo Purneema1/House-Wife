@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createSculptedHand } from './characters';
 import { ObstacleBox } from './house';
 import { getNepalSurfaceFloorY } from './nepalWorld';
 import { CarRig, createCarModel } from './pets';
@@ -561,11 +562,22 @@ export function createDetailedPoliceOfficerRig(opts: {
     );
     forearm.position.y = -0.265;
     piv.add(forearm);
-    const hand = new THREE.Mesh(
-      track(new THREE.SphereGeometry(0.038, 8, 8)),
-      isDriver ? gloveMat : skinMat
+    const hand = createSculptedHand(
+      isDriver ? gloveMat : skinMat,
+      side > 0,
+      {
+        scale: 1.06,
+        nailTint: 'natural',
+        pose: isDriver ? 'grip' : 'relaxed',
+        gloved: isDriver,
+      }
     );
-    hand.position.y = -0.375;
+    hand.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.geometry) {
+        track(obj.geometry);
+      }
+    });
+    hand.position.y = -0.372;
     piv.add(hand);
     if (isDriver) {
       piv.rotation.x = 1.02;

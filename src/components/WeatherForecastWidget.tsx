@@ -5,6 +5,7 @@ import {
   CloudRain,
   Moon,
   PartyPopper,
+  Snowflake,
   Sprout,
   Sun,
   Sunrise,
@@ -54,18 +55,22 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = React
   }, [expanded]);
 
   const currentConditionLabel =
-    currentWeather === 'rainy'
-      ? 'Rainy'
-      : currentWeather === 'night'
-        ? 'Clear Night'
-        : currentWeather === 'sunset'
-          ? 'Golden Sunset'
-          : 'Sunshine';
+    currentWeather === 'snowy'
+      ? 'Snowfall'
+      : currentWeather === 'rainy'
+        ? 'Rainy'
+        : currentWeather === 'night'
+          ? 'Clear Night'
+          : currentWeather === 'sunset'
+            ? 'Golden Sunset'
+            : 'Sunshine';
 
   const todayGardenHint =
-    currentWeather === 'rainy'
-      ? 'Rain auto-waters all 6 garden beds today'
-      : todayForecast.gardenAdvisory;
+    currentWeather === 'snowy'
+      ? 'White snow blankets soil — crops stay frost-moist'
+      : currentWeather === 'rainy'
+        ? 'Rain auto-waters all 6 garden beds today'
+        : todayForecast.gardenAdvisory;
 
   return (
     <div ref={containerRef} className="relative pt-1 border-t border-white/10">
@@ -102,7 +107,12 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = React
                 <span className={dayItem.festivalDay ? 'text-amber-300 font-bold' : 'text-slate-300'}>
                   {dayItem.shortLabel}
                 </span>
-                {dayItem.condition === 'rainy' ? (
+                {dayItem.condition === 'snowy' ? (
+                  <Snowflake
+                    className="w-3 h-3 text-white shrink-0"
+                    aria-label="Snow expected"
+                  />
+                ) : dayItem.condition === 'rainy' ? (
                   <CloudRain
                     className="w-3 h-3 text-sky-300 shrink-0"
                     aria-label="Rain expected"
@@ -115,7 +125,11 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = React
                 )}
                 <span
                   className={
-                    dayItem.condition === 'rainy' ? 'text-sky-200' : 'text-amber-200'
+                    dayItem.condition === 'snowy'
+                      ? 'text-white'
+                      : dayItem.condition === 'rainy'
+                        ? 'text-sky-200'
+                        : 'text-amber-200'
                   }
                 >
                   {dayItem.tempC}°
@@ -163,7 +177,9 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = React
           <div className="py-2.5 space-y-1.5 border-b border-white/10">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                {currentWeather === 'rainy' ? (
+                {currentWeather === 'snowy' ? (
+                  <Snowflake className="w-4 h-4 text-white shrink-0" />
+                ) : currentWeather === 'rainy' ? (
                   <CloudRain className="w-4 h-4 text-sky-300 shrink-0" />
                 ) : currentWeather === 'night' ? (
                   <Moon className="w-4 h-4 text-indigo-300 shrink-0" />
@@ -198,7 +214,7 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = React
           </div>
 
           <div className="py-2 flex items-center gap-1 border-b border-white/10">
-            {(['auto', 'sunny', 'rainy'] as const).map((mode) => (
+            {(['auto', 'sunny', 'rainy', 'snowy'] as const).map((mode) => (
               <button
                 key={mode}
                 type="button"
@@ -206,13 +222,15 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = React
                   sound.playTap();
                   onWeatherModeChange(mode);
                 }}
-                className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold capitalize transition-colors ${
+                className={`flex-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold capitalize transition-colors ${
                   weatherMode === mode
-                    ? 'bg-sky-500 text-white'
+                    ? mode === 'snowy'
+                      ? 'bg-sky-200 text-slate-900'
+                      : 'bg-sky-500 text-white'
                     : 'bg-white/5 hover:bg-white/10 text-slate-300'
                 }`}
               >
-                {mode}
+                {mode === 'snowy' ? 'Snow' : mode}
               </button>
             ))}
           </div>
@@ -239,10 +257,16 @@ export const WeatherForecastWidget: React.FC<WeatherForecastWidgetProps> = React
                 <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
                   <span
                     className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
-                      item.condition === 'rainy' ? 'text-sky-300' : 'text-amber-300'
+                      item.condition === 'snowy'
+                        ? 'text-white'
+                        : item.condition === 'rainy'
+                          ? 'text-sky-300'
+                          : 'text-amber-300'
                     }`}
                   >
-                    {item.condition === 'rainy' ? (
+                    {item.condition === 'snowy' ? (
+                      <Snowflake className="w-3.5 h-3.5 shrink-0" />
+                    ) : item.condition === 'rainy' ? (
                       <CloudRain className="w-3.5 h-3.5 shrink-0" />
                     ) : (
                       <Sun className="w-3.5 h-3.5 shrink-0" />

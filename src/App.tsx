@@ -28,6 +28,7 @@ import {
   Settings,
   ShieldAlert,
   ShoppingBag,
+  Snowflake,
   Sparkles,
   Sprout,
   Sun,
@@ -42,6 +43,7 @@ import {
 import { AiChatModal, ChatTarget } from './components/AiChatModal';
 import { GameModals } from './components/GameModals';
 import { GardenModal } from './components/GardenModal';
+import { RealDiamondIcon } from './components/RealDiamondIcon';
 import {
   DrivingHudInfo,
   GameScene,
@@ -83,6 +85,7 @@ import {
   normalizeRoomCode,
 } from './game/multiplayer';
 import { NEIGHBOR_SPECS } from './game/three/neighbors';
+import { resolveCharacterPair } from './game/characterPresets';
 import { DAILY_TASKS, HOUSE_LEVELS, createInitialGameState, getUmeshCareerInfo } from './game/catalog';
 import {
   DEFAULT_HUD_LAYOUT,
@@ -94,6 +97,7 @@ import {
   snapPct,
 } from './game/hudLayout';
 import { sound } from './game/sound';
+import { verifyDiamondCheckoutSession } from './game/payments';
 import { FestivalResultPayload, getFestivalSchedule } from './game/festival';
 import {
   COMPOST_COST,
@@ -141,6 +145,7 @@ import {
   PurnimaAction,
   RoomId,
   ShoesId,
+  ShopCategory,
   ShopItemDef,
   StationId,
   SunglassesId,
@@ -205,6 +210,10 @@ const ALL_CHAT_TARGETS: ChatTarget[] = [
 
 export default function App() {
   const [gameState, setGameState] = useState<GameState>(() => loadGameState());
+  const activePair = useMemo(
+    () => resolveCharacterPair(gameState.playerCharacterId, gameState.partnerCharacterId),
+    [gameState.playerCharacterId, gameState.partnerCharacterId]
+  );
   const [hasSave, setHasSave] = useState<boolean>(() => hasSavedGame());
   const [showTitleScreen, setShowTitleScreen] = useState<boolean>(true);
   const [worldMounted, setWorldMounted] = useState<boolean>(false);
@@ -221,6 +230,7 @@ export default function App() {
     stage: 'Preparing 3D neighborhood...',
   });
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [requestedShopTab, setRequestedShopTab] = useState<{ tab: ShopCategory; nonce: number } | null>(null);
   const [activeMiniGame, setActiveMiniGame] = useState<MiniGameId | null>(null);
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
   const [stationChooser, setStationChooser] = useState<InteractiveStation | null>(null);
@@ -251,13 +261,7 @@ export default function App() {
   );
 
   const isOnline = useOnlineStatus();
-  const [wantsFullscreen, setWantsFullscreen] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return Boolean(
-      window.matchMedia?.('(pointer: coarse)').matches ||
-        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
-    );
-  });
+  const [wantsFullscreen, setWantsFullscreen] = useState<boolean>(false);
   const { isFullscreen, enterFullscreen, exitFullscreen } = useFullscreen(wantsFullscreen);
   const joystickRef = useRef<JoystickInput>({ dx: 0, dy: 0, active: false });
   const jumpTriggerRef = useRef<boolean>(false);
@@ -331,6 +335,14 @@ export default function App() {
   const remoteBubbleRef = useRef<Array<{ id: string; text: string }>>([]);
   const [onlineUser, setOnlineUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
+  const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [guestMode, setGuestMode] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('purnima_guest_mode') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [authDiagnostic, setAuthDiagnostic] = useState<GoogleAuthDiagnostic | null>(null);
   const [playerAlias, setPlayerAlias] = useState<string>(() => {
     try {
@@ -341,6 +353,15 @@ export default function App() {
       return gen;
     } catch {
       return 'Purnima Player';
+    }
+  });
+  const [menuTitle, setMenuTitle] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('purnima_custom_menu_title');
+      if (saved && saved.trim()) return saved.trim().slice(0, 32);
+      return 'Purnima & Umesh';
+    } catch {
+      return 'Purnima & Umesh';
     }
   });
   const [roomCode, setRoomCode] = useState<string>(() => {
@@ -505,15 +526,18 @@ export default function App() {
         stage: 'Preparing 3D neighborhood...',
       });
       setShowTitleScreen(false);
+      // Wait for LoadingScreen to actually paint full screen before blocking main thread on 3D build
       const tMount = window.setTimeout(() => {
-        if (remount) {
-          setSceneMountKey((k) => k + 1);
-        }
-        setWorldMounted(true);
-      }, 45);
+        window.requestAnimationFrame(() => {
+          if (remount) {
+            setSceneMountKey((k) => k + 1);
+          }
+          setWorldMounted(true);
+        });
+      }, 90);
       const tFallback = window.setTimeout(() => {
         finishLoadingScreen();
-      }, 6500);
+      }, 8500);
       loadingTimersRef.current.push(tMount, tFallback);
     },
     [clearLoadingTimers, finishLoadingScreen]
@@ -698,6 +722,59 @@ export default function App() {
     gameState.settings.soundVolume,
     gameState.settings.musicVolume,
   ]);
+
+  // Verify returning Stripe Checkout session for real-money Diamond top-ups
+  const handledPaymentSessionsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const checkoutStatus = params.get('diamond_checkout');
+    const sessionId = (params.get('session_id') || '').trim();
+    if (!checkoutStatus) return;
+
+    const cleanUrl = () => {
+      const next = new URL(window.location.href);
+      next.searchParams.delete('diamond_checkout');
+      next.searchParams.delete('session_id');
+      window.history.replaceState({}, '', `${next.pathname}${next.search}${next.hash}`);
+    };
+
+    if (checkoutStatus === 'cancel') {
+      cleanUrl();
+      showToast('Diamond payment cancelled. No charge was made.');
+      return;
+    }
+
+    if (checkoutStatus !== 'success' || !sessionId) return;
+    if (handledPaymentSessionsRef.current.has(sessionId)) return;
+    handledPaymentSessionsRef.current.add(sessionId);
+    cleanUrl();
+
+    if (gameStateRef.current.claimedPaymentSessions?.includes(sessionId)) {
+      return;
+    }
+
+    verifyDiamondCheckoutSession(sessionId)
+      .then((verified) => {
+        setGameState((prev) => {
+          const prevSessions = Array.isArray(prev.claimedPaymentSessions)
+            ? prev.claimedPaymentSessions
+            : [];
+          if (prevSessions.includes(verified.sessionId)) return prev;
+          return {
+            ...prev,
+            diamonds: Math.max(0, Math.floor(prev.diamonds ?? 0)) + verified.diamonds,
+            claimedPaymentSessions: [...prevSessions, verified.sessionId].slice(-50),
+          };
+        });
+        sound.playLevelUp();
+        showToast(`Payment verified! +${verified.diamonds} Diamonds added from ${verified.packName}!`);
+      })
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : 'Could not verify Diamond payment.'
+        );
+      });
+  }, [showToast]);
 
   // Clear pedal & flight holds when exiting a vehicle or plane, and collapse tasks list while driving for clear view
   useEffect(() => {
@@ -955,19 +1032,26 @@ export default function App() {
           return;
         }
         setAuthDiagnostic(null);
-        if (user.displayName) {
-          setPlayerAlias((prev) => {
-            if (prev.startsWith('Purnima_') || prev === 'Purnima Player') {
-              const clean = user.displayName!.trim().slice(0, 28);
-              try {
-                localStorage.setItem('purnima_online_alias', clean);
-              } catch {
-                // ignore
-              }
-              return clean;
-            }
-            return prev;
-          });
+        setGuestMode(false);
+        try {
+          sessionStorage.removeItem('purnima_guest_mode');
+        } catch {
+          // ignore
+        }
+        const nextGoogleName = (user.displayName || user.email?.split('@')[0] || '').trim().slice(0, 28);
+        let hasCustomAlias = false;
+        try {
+          hasCustomAlias = localStorage.getItem('purnima_custom_alias_set') === '1';
+        } catch {
+          hasCustomAlias = false;
+        }
+        if (nextGoogleName && !hasCustomAlias) {
+          setPlayerAlias(nextGoogleName);
+          try {
+            localStorage.setItem('purnima_online_alias', nextGoogleName);
+          } catch {
+            // ignore
+          }
         }
         void (async () => {
           try {
@@ -1555,15 +1639,19 @@ export default function App() {
           const nextChallenges = prev.weeklyChallenges.map((c) =>
             c.id === 'wc_office_3' ? { ...c, progress: c.progress + 1 } : c
           );
+          const partnerName = resolveCharacterPair(
+            prev.playerCharacterId,
+            prev.partnerCharacterId
+          ).partner.name;
           if (promoted) {
             sound.playLevelUp();
             showToast(
-              `PROMOTION! Umesh Lv.${nextOfficeLvl} (${nextTier.title})! Daily Salary $${updatedDailyRate}/day · +$${pay}`
+              `PROMOTION! ${partnerName} Lv.${nextOfficeLvl} (${nextTier.title})! Daily Salary $${updatedDailyRate}/day · +$${pay}`
             );
           } else {
             sound.playCoin();
             showToast(
-              `Umesh (Lv.${curLvl}) earned +$${pay} & +${xpGainOffice} Office XP!`
+              `${partnerName} (Lv.${curLvl}) earned +$${pay} & +${xpGainOffice} Office XP!`
             );
           }
           return {
@@ -2087,14 +2175,26 @@ export default function App() {
   const gameStateRef = useRef(gameState);
   gameStateRef.current = gameState;
 
-  // Shopping handler
+  // Shopping handler (supports both game cash '$' and premium 'Diamonds')
   const handleBuyItem = useCallback(
     (item: ShopItemDef) => {
       const cur = gameStateRef.current;
-      if (cur.money < item.price) return;
+      const diamondCost = item.diamondPrice ?? 0;
+      const isDiamondItem = diamondCost > 0;
+      const curDiamonds = Math.max(0, Math.floor(cur.diamonds ?? 0));
+
+      if (isDiamondItem) {
+        if (curDiamonds < diamondCost) return;
+      } else {
+        if (cur.money < item.price) return;
+      }
       if (!item.consumable && cur.ownedItems.includes(item.id)) return;
 
-      sound.playCoin();
+      if (isDiamondItem) {
+        sound.playLevelUp();
+      } else {
+        sound.playCoin();
+      }
       const isWearable =
         item.category === 'dresses' ||
         item.category === 'shoes' ||
@@ -2103,15 +2203,23 @@ export default function App() {
         item.consumable
           ? `Restocked ${item.name} (+3 in kitchen pantry)`
           : isWearable
-            ? `Purchased ${item.name}! Placed inside your Bedroom Daraz.`
+            ? isDiamondItem
+              ? `Unlocked Royal ${item.name}! Placed inside your Bedroom Daraz.`
+              : `Purchased ${item.name}! Placed inside your Bedroom Daraz.`
             : `Purchased ${item.name}! Placed in ${item.roomLabel}.`
       );
 
       setGameState((prev) => {
-        if (prev.money < item.price) return prev;
+        const prevDiamonds = Math.max(0, Math.floor(prev.diamonds ?? 0));
+        if (isDiamondItem) {
+          if (prevDiamonds < diamondCost) return prev;
+        } else if (prev.money < item.price) {
+          return prev;
+        }
         if (!item.consumable && prev.ownedItems.includes(item.id)) return prev;
 
-        const nextMoney = prev.money - item.price;
+        const nextMoney = isDiamondItem ? prev.money : prev.money - item.price;
+        const nextDiamonds = isDiamondItem ? prevDiamonds - diamondCost : prevDiamonds;
         const groceries = { ...prev.groceries };
         const ownedItems = item.consumable ? prev.ownedItems : [...prev.ownedItems, item.id];
         const pets = {
@@ -2124,9 +2232,22 @@ export default function App() {
           const gId = item.id as GroceryId;
           groceries[gId] = (groceries[gId] ?? 0) + 3;
         }
-        if (item.id === 'aquarium_fish') pets.fish.owned = true;
-        if (item.id === 'cat') pets.cat.owned = true;
-        if (item.id === 'dog') pets.dog.owned = true;
+        if (item.id === 'aquarium_fish' || item.id === 'aquarium_reef_royal') {
+          pets.fish.owned = true;
+          if (item.id === 'aquarium_reef_royal') pets.fish.name = 'Royal Reef Koi';
+        }
+        if (item.id === 'cat' || item.id === 'cat_persian_white') {
+          pets.cat.owned = true;
+          if (item.id === 'cat_persian_white' && !prev.ownedItems.includes('cat')) {
+            pets.cat.name = 'Snowy (Persian)';
+          }
+        }
+        if (item.id === 'dog' || item.id === 'dog_fluffy_pom') {
+          pets.dog.owned = true;
+          if (item.id === 'dog_fluffy_pom' && !prev.ownedItems.includes('dog')) {
+            pets.dog.name = 'Cloud (Pomeranian)';
+          }
+        }
 
         const isPetItem = item.category === 'pets';
         const isGrocery = item.category === 'groceries';
@@ -2147,20 +2268,21 @@ export default function App() {
         return {
           ...prev,
           money: nextMoney + unlockedBonus,
+          diamonds: nextDiamonds,
           groceries,
           ownedItems,
           pets,
           equippedOutfit: prev.equippedOutfit,
           finances: {
             ...prev.finances,
-            groceryExpenses: isGrocery
+            groceryExpenses: isGrocery && !isDiamondItem
               ? prev.finances.groceryExpenses + item.price
               : prev.finances.groceryExpenses,
-            petExpenses: isPetItem
+            petExpenses: isPetItem && !isDiamondItem
               ? prev.finances.petExpenses + item.price
               : prev.finances.petExpenses,
             shoppingExpenses:
-              !isGrocery && !isPetItem
+              !isGrocery && !isPetItem && !isDiamondItem
                 ? prev.finances.shoppingExpenses + item.price
                 : prev.finances.shoppingExpenses,
             savings: nextMoney + unlockedBonus,
@@ -2612,13 +2734,21 @@ export default function App() {
                             ? 'sunny'
                             : p.weatherMode === 'sunny'
                               ? 'rainy'
-                              : 'auto',
+                              : p.weatherMode === 'rainy'
+                                ? 'snowy'
+                                : 'auto',
                       }));
                     }}
-                    className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 shrink-0"
-                    title="Cycle Weather Mode (Auto / Sunny / Rainy)"
+                    className={`inline-flex items-center gap-1 shrink-0 ${
+                      currentWeather === 'snowy'
+                        ? 'text-white hover:text-sky-100'
+                        : 'text-sky-300 hover:text-sky-200'
+                    }`}
+                    title="Cycle Weather Mode (Auto / Sunny / Rainy / Snow)"
                   >
-                    {currentWeather === 'rainy' ? (
+                    {currentWeather === 'snowy' ? (
+                      <Snowflake className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-white" />
+                    ) : currentWeather === 'rainy' ? (
                       <CloudRain className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                     ) : currentWeather === 'night' ? (
                       <Moon className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -2627,7 +2757,7 @@ export default function App() {
                     ) : (
                       <Sun className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-yellow-300" />
                     )}
-                    <span className="hidden sm:inline capitalize">{currentWeather}</span>
+                    <span className="hidden sm:inline capitalize">{currentWeather === 'snowy' ? 'Snow' : currentWeather}</span>
                   </button>
                 </div>
               </div>
@@ -2715,13 +2845,21 @@ export default function App() {
                         ? 'sunny'
                         : p.weatherMode === 'sunny'
                           ? 'rainy'
-                          : 'auto',
+                          : p.weatherMode === 'rainy'
+                            ? 'snowy'
+                            : 'auto',
                   }));
                 }}
-                className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 shrink-0 whitespace-nowrap"
-                title="Cycle Weather Mode (Auto / Sunny / Rainy)"
+                className={`inline-flex items-center gap-1 shrink-0 whitespace-nowrap ${
+                  currentWeather === 'snowy'
+                    ? 'text-white hover:text-sky-100'
+                    : 'text-sky-300 hover:text-sky-200'
+                }`}
+                title="Cycle Weather Mode (Auto / Sunny / Rainy / Snow)"
               >
-                {currentWeather === 'rainy' ? (
+                {currentWeather === 'snowy' ? (
+                  <Snowflake className="w-3 h-3 text-white" />
+                ) : currentWeather === 'rainy' ? (
                   <CloudRain className="w-3 h-3" />
                 ) : currentWeather === 'night' ? (
                   <Moon className="w-3 h-3" />
@@ -2730,12 +2868,12 @@ export default function App() {
                 ) : (
                   <Sun className="w-3 h-3 text-yellow-300" />
                 )}
-                <span className="capitalize">{currentWeather}</span>
+                <span className="capitalize">{currentWeather === 'snowy' ? 'Snow' : currentWeather}</span>
               </button>
             </div>
             <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/10 text-[10px] sm:text-[11px] min-w-0">
               <span className="text-sky-300 truncate">
-                Umesh Lv.{gameState.umesh.officeLevel ?? 1}:{' '}
+                {activePair.partner.name} Lv.{gameState.umesh.officeLevel ?? 1}:{' '}
                 <span className="text-slate-100">{gameState.umesh.currentActivity}</span>
               </span>
               <div className="flex items-center gap-1 shrink-0">
@@ -2748,10 +2886,14 @@ export default function App() {
                   onClick={() => {
                     sound.unlockAudio();
                     sound.playTap();
-                    setChatTarget(UMESH_CHAT_TARGET);
+                    setChatTarget({
+                      ...UMESH_CHAT_TARGET,
+                      speakerName: activePair.partner.name,
+                      shortLabel: `${activePair.partner.name} (${activePair.partner.gender === 'girl' ? 'Office Partner' : 'Husband'})`,
+                    });
                   }}
-                  aria-label="Talk with Husband Umesh"
-                  title="Talk with Husband Umesh (AI Voice)"
+                  aria-label={`Talk with ${activePair.partner.name}`}
+                  title={`Talk with ${activePair.partner.name} (AI Voice)`}
                   className="px-1.5 py-0.5 rounded-md bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/40 text-sky-200 font-bold inline-flex items-center gap-1 active:scale-95 transition"
                 >
                   <MessageCircle className="w-3 h-3" />
@@ -2768,9 +2910,11 @@ export default function App() {
                 showToast(
                   mode === 'auto'
                     ? 'Weather set to Auto forecast cycle'
-                    : mode === 'rainy'
-                      ? 'Weather locked to Rainy'
-                      : 'Weather locked to Sunny'
+                    : mode === 'snowy'
+                      ? 'Weather locked to Full White Snowfall!'
+                      : mode === 'rainy'
+                        ? 'Weather locked to Rainy'
+                        : 'Weather locked to Sunny'
                 );
               }}
             />
@@ -2863,6 +3007,19 @@ export default function App() {
             >
               <Coins className="w-3 h-3 sm:w-4 sm:h-4" />
               <span>${gameState.money.toLocaleString()}</span>
+            </button>
+            <span className="text-white/25 text-[10px]">|</span>
+            <button
+              onClick={() => {
+                sound.playTap();
+                setRequestedShopTab({ tab: 'diamonds', nonce: Date.now() });
+                setActiveModal('shop');
+              }}
+              title="Diamonds — View Full Details & Top Up"
+              className="flex items-center gap-0.5 sm:gap-1 font-mono-num text-[10px] sm:text-sm font-bold text-fuchsia-300 hover:text-fuchsia-200 whitespace-nowrap active:scale-95 transition"
+            >
+              <RealDiamondIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" sparkle />
+              <span>{Math.max(0, Math.floor(gameState.diamonds ?? 0)).toLocaleString()}</span>
             </button>
             <span className="text-white/25 text-[10px]">|</span>
             <div className="flex items-center gap-0.5 sm:gap-1 font-mono-num text-[10px] sm:text-xs font-bold text-rose-400 whitespace-nowrap">
@@ -3116,6 +3273,8 @@ export default function App() {
             <div className="rounded-xl bg-slate-950/92 border border-amber-400/60 px-3 py-1.5 text-[11px] sm:text-xs font-mono-num text-amber-200 shadow-xl flex items-center gap-1.5 whitespace-nowrap max-w-full">
               {drivingInfo.drivingKind === 'plane' || drivingInfo.drivingKind === 'helicopter' ? (
                 <Plane className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+              ) : drivingInfo.drivingKind === 'boat' ? (
+                <Compass className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
               ) : drivingInfo.drivingKind === 'car' ? (
                 <Car className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               ) : (
@@ -3559,9 +3718,11 @@ export default function App() {
               >
                 {drivingInfo.drivingKind === 'plane' || drivingInfo.drivingKind === 'helicopter'
                   ? 'Chime'
-                  : drivingInfo.drivingKind
-                    ? 'Horn'
-                    : 'Jump'}
+                  : drivingInfo.drivingKind === 'boat'
+                    ? 'Bell'
+                    : drivingInfo.drivingKind
+                      ? 'Horn'
+                      : 'Jump'}
               </button>
             </div>
           </div>
@@ -3606,9 +3767,11 @@ export default function App() {
                           ? 'Exit Plane'
                           : drivingInfo.drivingKind === 'helicopter'
                             ? 'Exit Heli'
-                            : drivingInfo.drivingKind === 'car'
-                              ? 'Exit Car'
-                              : 'Get Off'}
+                            : drivingInfo.drivingKind === 'boat'
+                              ? 'Exit Boat'
+                              : drivingInfo.drivingKind === 'car'
+                                ? 'Exit Car'
+                                : 'Get Off'}
                       </span>
                     </>
                   ) : drivingInfo.nearbyVehicle ? (
@@ -3616,6 +3779,8 @@ export default function App() {
                       {drivingInfo.nearbyVehicle.kind === 'plane' ||
                       drivingInfo.nearbyVehicle.kind === 'helicopter' ? (
                         <Plane className="w-3.5 h-3.5 shrink-0" />
+                      ) : drivingInfo.nearbyVehicle.kind === 'boat' ? (
+                        <Compass className="w-3.5 h-3.5 shrink-0" />
                       ) : drivingInfo.nearbyVehicle.kind === 'car' ? (
                         <Car className="w-3.5 h-3.5 shrink-0" />
                       ) : (
@@ -3626,11 +3791,13 @@ export default function App() {
                           ? 'Fly Plane'
                           : drivingInfo.nearbyVehicle.kind === 'helicopter'
                             ? 'Fly Heli'
-                            : drivingInfo.nearbyVehicle.kind === 'car'
-                              ? 'Drive Car'
-                              : drivingInfo.nearbyVehicle.kind === 'motorbike'
-                                ? 'Ride Bike'
-                                : 'Ride Scoot'}
+                            : drivingInfo.nearbyVehicle.kind === 'boat'
+                              ? 'Sail Boat'
+                              : drivingInfo.nearbyVehicle.kind === 'car'
+                                ? 'Drive Car'
+                                : drivingInfo.nearbyVehicle.kind === 'motorbike'
+                                  ? 'Ride Bike'
+                                  : 'Ride Scoot'}
                       </span>
                     </>
                   ) : (
@@ -3912,7 +4079,7 @@ export default function App() {
         />
       )}
 
-      {/* House Wife Title Page */}
+      {/* House Wife Title Page (with Google Login / Guest Gate) */}
       {showTitleScreen && activeModal === null && (
         <TitleScreen
           gameState={gameState}
@@ -3922,13 +4089,83 @@ export default function App() {
             setWantsFullscreen(true);
             enterFullscreen(true);
           }}
+          authReady={authReady}
+          isAuthenticated={Boolean(onlineUser)}
+          isGuest={guestMode}
+          authBusy={authBusy}
+          authError={authDiagnostic}
+          onSignInGoogle={async () => {
+            setAuthDiagnostic(null);
+            setAuthBusy(true);
+            try {
+              const user = await signInWithGoogleOnline();
+              if (user) {
+                setGuestMode(false);
+                try {
+                  sessionStorage.removeItem('purnima_guest_mode');
+                } catch {
+                  // ignore
+                }
+                showToast(`Welcome, ${user.displayName || 'Player'}!`);
+              }
+            } catch (err) {
+              const diag = classifyGoogleAuthError(err);
+              setAuthDiagnostic(diag);
+              showToast(diag.message);
+            } finally {
+              setAuthBusy(false);
+            }
+          }}
+          onSignInGoogleRedirect={async () => {
+            setAuthDiagnostic(null);
+            setAuthBusy(true);
+            try {
+              await signInWithGoogleRedirectOnline();
+            } catch (err) {
+              const diag = classifyGoogleAuthError(err);
+              setAuthDiagnostic(diag);
+              showToast(diag.message);
+              setAuthBusy(false);
+            }
+          }}
+          onContinueAsGuest={() => {
+            setAuthDiagnostic(null);
+            setGuestMode(true);
+            try {
+              sessionStorage.setItem('purnima_guest_mode', 'true');
+            } catch {
+              // ignore
+            }
+            showToast('Guest mode ma welcome cha!');
+          }}
+          onSwitchAccount={async () => {
+            setAuthDiagnostic(null);
+            setGuestMode(false);
+            try {
+              sessionStorage.removeItem('purnima_guest_mode');
+            } catch {
+              // ignore
+            }
+            if (onlineUser) {
+              await signOutOnline();
+            }
+            showToast('Signed out. Login or choose Guest to play.');
+          }}
           onPlay={() => {
+            if (!onlineUser && !guestMode) {
+              showToast('Pahila Google login wa Guest choose garnu hos!');
+              return;
+            }
             setWantsFullscreen(true);
             enterFullscreen(true);
             setGameState((p) => ({ ...p, started: true }));
             launchWorldWithLoading(false);
           }}
           onNewGame={() => {
+            if (!onlineUser && !guestMode) {
+              showToast('Pahila Google login wa Guest choose garnu hos!');
+              return;
+            }
             setWantsFullscreen(true);
             enterFullscreen(true);
             const fresh = resetSavedGame();
@@ -3943,7 +4180,9 @@ export default function App() {
           onOpenSettings={() => {
             setActiveModal('settings');
           }}
-          onlineUserName={onlineUser?.displayName ?? null}
+          onlineUserName={onlineUser?.displayName?.trim() || onlineUser?.email?.split('@')[0] || null}
+          onlineUserEmail={onlineUser?.email ?? null}
+          onlineUserPhoto={onlineUser?.photoURL ?? null}
           liveOnlineCount={onlineCount}
           onOpenOnlineHub={() => {
             setActiveModal('online');
@@ -3993,6 +4232,12 @@ export default function App() {
         hasSave={hasSave}
         onClose={() => setActiveModal(null)}
         onStartNewGame={() => {
+          if (!onlineUser && !guestMode) {
+            setActiveModal(null);
+            setShowTitleScreen(true);
+            showToast('Pahila Google login wa Guest choose garnu hos!');
+            return;
+          }
           setWantsFullscreen(true);
           enterFullscreen(true);
           const fresh = { ...createInitialGameState(), started: true };
@@ -4001,6 +4246,12 @@ export default function App() {
           launchWorldWithLoading(true);
         }}
         onContinueGame={() => {
+          if (!onlineUser && !guestMode) {
+            setActiveModal(null);
+            setShowTitleScreen(true);
+            showToast('Pahila Google login wa Guest choose garnu hos!');
+            return;
+          }
           setWantsFullscreen(true);
           enterFullscreen(true);
           setGameState((p) => ({ ...p, started: true }));
@@ -4013,6 +4264,20 @@ export default function App() {
         }}
         onOpenModal={(m) => setActiveModal(m)}
         onOpenShop={handleRequestShop}
+        requestedShopTab={requestedShopTab}
+        onSelectCharacterPair={(playerId, partnerId) => {
+          const nextPair = resolveCharacterPair(playerId, partnerId);
+          setGameState((p) => ({
+            ...p,
+            playerCharacterId: nextPair.player.id,
+            partnerCharacterId: nextPair.partner.id,
+            equippedOutfit:
+              p.playerCharacterId !== nextPair.player.id ? 'simple' : p.equippedOutfit,
+          }));
+          showToast(
+            `Playing as ${nextPair.player.name}! ${nextPair.partner.name} goes to office.`
+          );
+        }}
         onBackToTitle={() => {
           clearLoadingTimers();
           setLoadingOverlay({
@@ -4030,7 +4295,7 @@ export default function App() {
         onEquipOutfit={(outfit) => {
           sound.playTap();
           setGameState((p) => ({ ...p, equippedOutfit: outfit }));
-          showToast('Purnima changed into her new dress!');
+          showToast(`${activePair.player.name} changed into a new outfit!`);
         }}
         onEquipShoes={(shoes) => {
           sound.playTap();
@@ -4120,6 +4385,74 @@ export default function App() {
           launchWorldWithLoading(true);
           showToast('Fresh life started on Day 1!');
         }}
+        onlineUserName={onlineUser?.displayName?.trim() || onlineUser?.email?.split('@')[0] || null}
+        onlineUserEmail={onlineUser?.email ?? null}
+        onlineUserPhoto={onlineUser?.photoURL ?? null}
+        playerAlias={playerAlias}
+        onChangePlayerAlias={(nextName) => {
+          const clean = nextName.trim().slice(0, 28);
+          if (!clean) return;
+          setPlayerAlias(clean);
+          try {
+            localStorage.setItem('purnima_online_alias', clean);
+            localStorage.setItem('purnima_custom_alias_set', '1');
+          } catch {
+            // ignore
+          }
+          showToast(`Name updated to "${clean}"!`);
+        }}
+        menuTitle={menuTitle}
+        onChangeMenuTitle={(nextTitle) => {
+          const clean = nextTitle.trim().slice(0, 32);
+          if (!clean) return;
+          setMenuTitle(clean);
+          try {
+            localStorage.setItem('purnima_custom_menu_title', clean);
+          } catch {
+            // ignore
+          }
+          showToast(`Menu title updated to "${clean}"!`);
+        }}
+        isAuthenticated={Boolean(onlineUser)}
+        isGuest={guestMode}
+        onSignInGoogle={async () => {
+          setAuthDiagnostic(null);
+          setAuthBusy(true);
+          try {
+            const user = await signInWithGoogleOnline();
+            if (user) {
+              setGuestMode(false);
+              try {
+                sessionStorage.removeItem('purnima_guest_mode');
+              } catch {
+                // ignore
+              }
+              showToast(`Welcome, ${user.displayName || user.email?.split('@')[0] || 'Player'}!`);
+            }
+          } catch (err) {
+            const diag = classifyGoogleAuthError(err);
+            setAuthDiagnostic(diag);
+            showToast(diag.message);
+          } finally {
+            setAuthBusy(false);
+          }
+        }}
+        onSwitchAccount={async () => {
+          setAuthDiagnostic(null);
+          setGuestMode(false);
+          try {
+            sessionStorage.removeItem('purnima_guest_mode');
+          } catch {
+            // ignore
+          }
+          if (onlineUser) {
+            await signOutOnline();
+          }
+          setActiveModal(null);
+          setWorldMounted(false);
+          setShowTitleScreen(true);
+          showToast('Signed out. Login or choose Guest to play.');
+        }}
       />
 
       {/* Online Multiplayer Hub, Cloud Sync, Leaderboard & Gifts */}
@@ -4130,9 +4463,12 @@ export default function App() {
           authReady={authReady}
           playerAlias={playerAlias}
           onChangePlayerAlias={(name) => {
-            setPlayerAlias(name);
+            const clean = name.trim().slice(0, 28);
+            if (!clean) return;
+            setPlayerAlias(clean);
             try {
-              localStorage.setItem('purnima_online_alias', name);
+              localStorage.setItem('purnima_online_alias', clean);
+              localStorage.setItem('purnima_custom_alias_set', '1');
             } catch {
               // ignore
             }
@@ -4197,7 +4533,16 @@ export default function App() {
           }}
           onSignOutGoogle={async () => {
             setAuthDiagnostic(null);
+            setGuestMode(false);
+            try {
+              sessionStorage.removeItem('purnima_guest_mode');
+            } catch {
+              // ignore
+            }
             await signOutOnline();
+            setWorldMounted(false);
+            setActiveModal(null);
+            setShowTitleScreen(true);
             showToast('Signed out from cloud account.');
           }}
           onManualSyncCloud={async () => {

@@ -7,6 +7,7 @@ import {
   ROUNDABOUT_CENTERS,
   WINDING_ROADS,
 } from '../game/three/cityWorld';
+import { EAST_FOREST_KHOLA_PTS, HARPAN_KHOLA_PTS } from '../game/three/nepalWorld';
 import { HOUSE_ROOMS, getHouseBounds } from '../game/three/house';
 import { HouseLevel, RoomId } from '../game/types';
 import { MinimapChannel, MinimapSnapshot } from './GameScene';
@@ -54,7 +55,7 @@ const NEIGHBORHOOD_LANDMARKS: Array<{
   { label: 'Suspension Bridge', x: 42.0, z: 22.5, room: 'outdoor', color: 'bg-cyan-500' },
   { label: 'Lalitpur City', x: -124.0, z: 74.0, room: 'outdoor', color: 'bg-amber-600' },
   { label: 'Pokhara Lakeside', x: -158.0, z: -12.0, room: 'outdoor', color: 'bg-sky-500' },
-  { label: 'Phewa Lake', x: -143.0, z: 31.5, room: 'outdoor', color: 'bg-cyan-500' },
+  { label: 'Phewa Lake', x: -200.0, z: 22.8, room: 'outdoor', color: 'bg-cyan-500' },
   { label: 'Surya Nagar City', x: 92.0, z: 74.5, room: 'outdoor', color: 'bg-indigo-500' },
   { label: 'Birat Metro', x: 268.0, z: 22.0, room: 'outdoor', color: 'bg-violet-600' },
   { label: 'East Himal Gazebo', x: 60.5, z: 22.5, room: 'outdoor', color: 'bg-emerald-600' },
@@ -86,25 +87,25 @@ function getExpandedProjection(level: HouseLevel, mode: ExpandedMapMode) {
       ? bounds.minX - 1.2
       : mode === 'neighborhood'
         ? -58
-        : Math.min(-220, bounds.minX - 2.0);
+        : Math.min(-360, bounds.minX - 2.0);
   const worldMaxX =
     mode === 'rooms'
       ? bounds.maxX + 1.2
       : mode === 'neighborhood'
         ? 82
-        : Math.max(310, bounds.maxX + 4.0);
+        : Math.max(398, bounds.maxX + 4.0);
   const worldMinZ =
     mode === 'rooms'
       ? bounds.minZ - 1.0
       : mode === 'neighborhood'
         ? -14
-        : Math.min(-126, bounds.minZ - 1.2);
+        : Math.min(-205, bounds.minZ - 1.2);
   const worldMaxZ =
     mode === 'rooms'
       ? bounds.maxZ + 1.4
       : mode === 'neighborhood'
         ? 44
-        : Math.max(122, bounds.maxZ + 12.0);
+        : Math.max(195, bounds.maxZ + 12.0);
 
   const spanX = worldMaxX - worldMinX;
   const spanZ = worldMaxZ - worldMinZ;
@@ -625,11 +626,30 @@ const WorldBackdropLayer = React.memo<{
         strokeWidth="1"
       />
 
-      {/* CLEAN NON-OVERLAPPING LABELS BY MAP VIEW */}
+      {/* HARPAN KHOLA & EAST FOREST KHOLA TRIBUTARY STREAMS */}
       {isValley && (
         <>
+          <polyline
+            points={HARPAN_KHOLA_PTS.map(([x, z]) => `${toMapX(x).toFixed(1)},${toMapY(z).toFixed(1)}`).join(' ')}
+            fill="none"
+            stroke="#38bdf8"
+            strokeWidth={Math.max(2, 3.6 * scale)}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity="0.72"
+          />
+          <polyline
+            points={EAST_FOREST_KHOLA_PTS.map(([x, z]) => `${toMapX(x).toFixed(1)},${toMapY(z).toFixed(1)}`).join(' ')}
+            fill="none"
+            stroke="#38bdf8"
+            strokeWidth={Math.max(2, 3.2 * scale)}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity="0.72"
+          />
           <MapPillLabel x={toMapX(-167)} y={toMapY(-56)} text="POKHARA LAKESIDE" fontSize={10} fill="#bae6fd" stroke="#38bdf8" />
-          <MapPillLabel x={toMapX(-166)} y={toMapY(31.5)} text="PHEWA LAKE" fontSize={10} fill="#e0f2fe" stroke="#0ea5e9" />
+          <MapPillLabel x={toMapX(-322)} y={toMapY(-50)} text="HARPAN KHOLA" fontSize={8.5} fill="#e0f2fe" stroke="#38bdf8" />
+          <MapPillLabel x={toMapX(PHEWA_LAKE.cx)} y={toMapY(PHEWA_LAKE.cz + 18)} text="PHEWA LAKE" fontSize={10.5} fill="#e0f2fe" stroke="#0ea5e9" />
           <MapPillLabel x={toMapX(-126)} y={toMapY(102)} text="LALITPUR CITY" fontSize={10} fill="#fde68a" stroke="#f59e0b" />
           <MapPillLabel x={toMapX(-82)} y={toMapY(-30)} text="WEST DHADHA" fontSize={9.5} fill="#bbf7d0" stroke="#4ade80" />
           <MapPillLabel x={toMapX(-84)} y={toMapY(39)} text="WEST FOREST" fontSize={9.5} fill="#86efac" stroke="#22c55e" />
@@ -646,6 +666,7 @@ const WorldBackdropLayer = React.memo<{
           <MapPillLabel x={toMapX(136)} y={toMapY(-11)} text="TERMINAL" fontSize={9.5} fill="#e0f2fe" stroke="#38bdf8" />
           <MapPillLabel x={toMapX(182)} y={toMapY(44)} text="AIRPORT · 02/20" fontSize={10} fill="#fef08a" stroke="#facc15" />
           <MapPillLabel x={toMapX(275)} y={toMapY(-43)} text="BIRAT METRO" fontSize={10} fill="#e9d5ff" stroke="#a855f7" />
+          <MapPillLabel x={toMapX(338)} y={toMapY(-20)} text="FOREST KHOLA" fontSize={8.5} fill="#e0f2fe" stroke="#38bdf8" />
         </>
       )}
 
@@ -687,7 +708,7 @@ const WorldBackdropLayer = React.memo<{
           <MapHaloText x={toMapX(60.5)} y={toMapY(30.5)} text="GAZEBO" fontSize={6.8} fill="#fef08a" />
           <MapHaloText x={toMapX(-48.5)} y={toMapY(13.2)} text="TEA" fontSize={6.8} fill="#fef3c7" />
           <MapHaloText x={toMapX(-124)} y={toMapY(64)} text="LALITPUR" fontSize={8.2} fill="#fde68a" />
-          <MapHaloText x={toMapX(-166)} y={toMapY(31.5)} text="PHEWA" fontSize={8.2} fill="#bae6fd" />
+          <MapHaloText x={toMapX(PHEWA_LAKE.cx)} y={toMapY(PHEWA_LAKE.cz + 6)} text="PHEWA" fontSize={8.2} fill="#bae6fd" />
           <MapHaloText x={toMapX(-166)} y={toMapY(-12)} text="POKHARA" fontSize={8.2} fill="#e0f2fe" />
           <MapHaloText x={toMapX(92)} y={toMapY(64)} text="SURYA NAGAR" fontSize={8.2} fill="#c7d2fe" />
           <MapHaloText x={toMapX(136)} y={toMapY(4)} text="TERMINAL" fontSize={7.5} fill="#e0f2fe" />
@@ -732,8 +753,8 @@ const MinimapComponent: React.FC<MinimapProps> = ({
       const svgY = ((e.clientY - rect.top) / Math.max(1, rect.height)) * H;
       const wx = worldMinX + (svgX - offsetX) / scale;
       const wz = worldMinZ + (svgY - offsetY) / scale;
-      const clampedX = Math.max(-220, Math.min(308, wx));
-      const clampedZ = Math.max(-125, Math.min(120, wz));
+      const clampedX = Math.max(-345, Math.min(385, wx));
+      const clampedZ = Math.max(-195, Math.min(185, wz));
 
       let targetRoom: RoomId = 'outdoor';
       if (

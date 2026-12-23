@@ -46,6 +46,10 @@ export function loadGameState(): GameState {
     return {
       ...base,
       ...parsed,
+      diamonds: Math.max(0, Math.floor(Number(parsed.diamonds ?? base.diamonds ?? 0))),
+      claimedPaymentSessions: Array.isArray(parsed.claimedPaymentSessions)
+        ? parsed.claimedPaymentSessions.filter((s): s is string => typeof s === 'string')
+        : [],
       equippedOutfit: parsed.equippedOutfit ?? base.equippedOutfit,
       equippedShoes: parsed.equippedShoes ?? base.equippedShoes,
       equippedSunglasses: parsed.equippedSunglasses ?? base.equippedSunglasses,

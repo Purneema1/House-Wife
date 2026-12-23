@@ -19,6 +19,7 @@ export interface DressDef {
   swatchHex: string;
   accentHex: string;
   shopItemId?: ShopItemId;
+  isPremium?: boolean;
   description: string;
 }
 
@@ -78,6 +79,42 @@ export const DRESS_CATALOG: DressDef[] = [
     shopItemId: 'better_clothes',
     description: 'Shimmering sky-sapphire silk luxury dress from the Designer Collection.',
   },
+  {
+    id: 'dress_pearl_anarkali',
+    name: 'Pearl Ivory Royal Anarkali',
+    swatchHex: '#fef3c7',
+    accentHex: '#fce7f3',
+    shopItemId: 'dress_pearl_anarkali',
+    isPremium: true,
+    description: 'Luxury ivory silk anarkali with shimmering rose-gold border and royal flare.',
+  },
+  {
+    id: 'dress_golden_saree',
+    name: 'Imperial Gold Banarasi',
+    swatchHex: '#f59e0b',
+    accentHex: '#fef08a',
+    shopItemId: 'dress_golden_saree',
+    isPremium: true,
+    description: 'Pure liquid-gold Banarasi silk drape crafted for grand celebrations.',
+  },
+  {
+    id: 'dress_bridal_red',
+    name: 'Royal Bridal Lehenga',
+    swatchHex: '#b91c1c',
+    accentHex: '#fde68a',
+    shopItemId: 'dress_bridal_red',
+    isPremium: true,
+    description: 'Iconic crimson-and-24K-gold embroidered bridal lehenga with velvet sheen.',
+  },
+  {
+    id: 'dress_midnight_gown',
+    name: 'Midnight Star Velvet Gown',
+    swatchHex: '#312e81',
+    accentHex: '#c7d2fe',
+    shopItemId: 'dress_midnight_gown',
+    isPremium: true,
+    description: 'Couture indigo velvet evening gown dusted with silver starlight shimmer.',
+  },
 ];
 
 export interface ShoesDef {
@@ -85,6 +122,7 @@ export interface ShoesDef {
   name: string;
   swatchHex: string;
   shopItemId?: ShopItemId;
+  isPremium?: boolean;
   description: string;
 }
 
@@ -123,6 +161,30 @@ export const SHOES_CATALOG: ShoesDef[] = [
     shopItemId: 'shoes_boots',
     description: 'Stylish tan leather ankle boots built for exploring mountain paths.',
   },
+  {
+    id: 'shoes_gold_jutti',
+    name: 'Royal Gold Bridal Jutti',
+    swatchHex: '#f59e0b',
+    shopItemId: 'shoes_gold_jutti',
+    isPremium: true,
+    description: 'Hand-stitched metallic gold bridal jutti adorned with tiny pearl accents.',
+  },
+  {
+    id: 'shoes_diamond_heels',
+    name: 'Crystal Diamond Stilettos',
+    swatchHex: '#e0f2fe',
+    shopItemId: 'shoes_diamond_heels',
+    isPremium: true,
+    description: 'Dazzling crystal-encrusted silver heels that sparkle under valley lights.',
+  },
+  {
+    id: 'shoes_velvet_boots',
+    name: 'Obsidian Velvet High Boots',
+    swatchHex: '#1e1b4b',
+    shopItemId: 'shoes_velvet_boots',
+    isPremium: true,
+    description: 'Tailored midnight-velvet tall boots trimmed with gleaming champagne gold.',
+  },
 ];
 
 export interface SunglassesDef {
@@ -130,6 +192,7 @@ export interface SunglassesDef {
   name: string;
   swatchHex: string;
   shopItemId?: ShopItemId;
+  isPremium?: boolean;
   description: string;
 }
 
@@ -167,6 +230,30 @@ export const SUNGLASSES_CATALOG: SunglassesDef[] = [
     swatchHex: '#0284c7',
     shopItemId: 'shades_sport',
     description: 'Reflective ocean-blue shield sunglasses for highway driving.',
+  },
+  {
+    id: 'shades_emerald_cat',
+    name: 'Emerald Jewel Cat-Eye',
+    swatchHex: '#059669',
+    shopItemId: 'shades_emerald_cat',
+    isPremium: true,
+    description: 'Sculpted gold cat-eye frames with radiant emerald-tinted crystal lenses.',
+  },
+  {
+    id: 'shades_diamond_gold',
+    name: '24K Gold Rimless Shades',
+    swatchHex: '#fbbf24',
+    shopItemId: 'shades_diamond_gold',
+    isPremium: true,
+    description: 'Ultra-luxury champagne-gold rimless shades with diamond-cut temples.',
+  },
+  {
+    id: 'shades_prism_visor',
+    name: 'Prism Chrome Starlight Visor',
+    swatchHex: '#a855f7',
+    shopItemId: 'shades_prism_visor',
+    isPremium: true,
+    description: 'Futuristic iridescent violet-and-silver runway visor for iconic reels.',
   },
 ];
 
@@ -697,6 +784,46 @@ export const SHOP_CATALOG: ShopItemDef[] = [
     roomLabel: 'Bedroom Daraz',
     description: 'Lustrous emerald-green silk gown stored neatly in your daraz.',
   },
+  {
+    id: 'dress_pearl_anarkali',
+    name: 'Pearl Ivory Royal Anarkali',
+    category: 'dresses',
+    price: 0,
+    diamondPrice: 50,
+    isPremium: true,
+    roomLabel: 'Luxury Boutique · Daraz',
+    description: 'Ivory silk royal anarkali with shimmering rose-gold trim & flare.',
+  },
+  {
+    id: 'dress_golden_saree',
+    name: 'Imperial Gold Banarasi',
+    category: 'dresses',
+    price: 0,
+    diamondPrice: 55,
+    isPremium: true,
+    roomLabel: 'Luxury Boutique · Daraz',
+    description: 'Liquid-gold woven Banarasi silk saree crafted for grand celebrations.',
+  },
+  {
+    id: 'dress_bridal_red',
+    name: 'Royal Bridal Lehenga',
+    category: 'dresses',
+    price: 0,
+    diamondPrice: 60,
+    isPremium: true,
+    roomLabel: 'Luxury Boutique · Daraz',
+    description: 'Signature crimson-and-24K-gold bridal lehenga with royal velvet sheen.',
+  },
+  {
+    id: 'dress_midnight_gown',
+    name: 'Midnight Star Velvet Gown',
+    category: 'dresses',
+    price: 0,
+    diamondPrice: 75,
+    isPremium: true,
+    roomLabel: 'Luxury Boutique · Daraz',
+    description: 'Couture indigo velvet gown with radiant silver starlight sparkle.',
+  },
 
   // Shoes Collection
   {
@@ -731,6 +858,36 @@ export const SHOP_CATALOG: ShopItemDef[] = [
     roomLabel: 'Bedroom Daraz',
     description: 'Warm stylish ankle boots ready for exploring across the river.',
   },
+  {
+    id: 'shoes_gold_jutti',
+    name: 'Royal Gold Bridal Jutti',
+    category: 'shoes',
+    price: 0,
+    diamondPrice: 25,
+    isPremium: true,
+    roomLabel: 'Luxury Boutique · Daraz',
+    description: 'Hand-embroidered metallic gold bridal jutti with pearl sheen.',
+  },
+  {
+    id: 'shoes_diamond_heels',
+    name: 'Crystal Diamond Stilettos',
+    category: 'shoes',
+    price: 0,
+    diamondPrice: 35,
+    isPremium: true,
+    roomLabel: 'Luxury Boutique · Daraz',
+    description: 'Sparkling silver-crystal stilettos crafted for gala evenings.',
+  },
+  {
+    id: 'shoes_velvet_boots',
+    name: 'Obsidian Velvet High Boots',
+    category: 'shoes',
+    price: 0,
+    diamondPrice: 40,
+    isPremium: true,
+    roomLabel: 'Luxury Boutique · Daraz',
+    description: 'Designer midnight-velvet tall boots finished with champagne-gold heels.',
+  },
 
   // Sunglasses Collection
   {
@@ -764,6 +921,36 @@ export const SHOP_CATALOG: ShopItemDef[] = [
     price: 78,
     roomLabel: 'Bedroom Daraz',
     description: 'Reflective blue cruiser shades built for highway drives.',
+  },
+  {
+    id: 'shades_emerald_cat',
+    name: 'Emerald Jewel Cat-Eye',
+    category: 'sunglasses',
+    price: 0,
+    diamondPrice: 28,
+    isPremium: true,
+    roomLabel: 'Luxury Boutique · Daraz',
+    description: 'Gold cat-eye luxury shades with glowing emerald jewel lenses.',
+  },
+  {
+    id: 'shades_diamond_gold',
+    name: '24K Gold Rimless Shades',
+    category: 'sunglasses',
+    price: 0,
+    diamondPrice: 30,
+    isPremium: true,
+    roomLabel: 'Luxury Boutique · Daraz',
+    description: 'Champagne-gold rimless frames with dazzling diamond-cut finish.',
+  },
+  {
+    id: 'shades_prism_visor',
+    name: 'Prism Chrome Starlight Visor',
+    category: 'sunglasses',
+    price: 0,
+    diamondPrice: 35,
+    isPremium: true,
+    roomLabel: 'Luxury Boutique · Daraz',
+    description: 'Iridescent luxury violet-and-silver visor shades for VIP style.',
   },
 
   // Home Appliances
@@ -823,6 +1010,26 @@ export const SHOP_CATALOG: ShopItemDef[] = [
     minLevel: 2,
     roomLabel: 'Kitchen',
     description: 'Chimney hood, mixer grinder, and sleek granite prep island.',
+  },
+  {
+    id: 'tv_4k_oled',
+    name: '85" Ultra 4K OLED Cinema TV',
+    category: 'appliances',
+    price: 0,
+    diamondPrice: 85,
+    isPremium: true,
+    roomLabel: 'Living Room · Royal Cinema',
+    description: 'Massive frameless 85" 4K OLED wall TV with gold soundbar, tower speakers & RGB halo glow!',
+  },
+  {
+    id: 'espresso_bar',
+    name: 'Italian Gold Espresso Bar',
+    category: 'appliances',
+    price: 0,
+    diamondPrice: 45,
+    isPremium: true,
+    roomLabel: 'Kitchen Counter · VIP',
+    description: 'Brushed brass luxury coffee machine with dual chrome portafilters & glowing espresso cups.',
   },
 
   // Furniture
@@ -885,6 +1092,46 @@ export const SHOP_CATALOG: ShopItemDef[] = [
     roomLabel: 'Living Hall',
     description: 'Indoor plants, framed paintings, and warm floor lamps.',
   },
+  {
+    id: 'sofa_royal_velvet',
+    name: 'Royal Sapphire Velvet Sofa',
+    category: 'furniture',
+    price: 0,
+    diamondPrice: 65,
+    isPremium: true,
+    roomLabel: 'Living Room · Luxury',
+    description: 'Plush sapphire-blue tufted velvet sofa with gold trim, plush pillows & glass-gold coffee table.',
+  },
+  {
+    id: 'bed_royal_canopy',
+    name: 'Maharani Canopy Luxury Bed',
+    category: 'furniture',
+    price: 0,
+    diamondPrice: 90,
+    isPremium: true,
+    roomLabel: 'Bedroom · Royal Suite',
+    description: 'Grand four-poster gold canopy bed with sheer silk drapes & royal burgundy velvet duvet.',
+  },
+  {
+    id: 'dining_crystal_set',
+    name: 'Royal Crystal Dining Suite',
+    category: 'furniture',
+    price: 0,
+    diamondPrice: 70,
+    isPremium: true,
+    roomLabel: 'Dining Hall · Banquet',
+    description: 'Emerald-marble & gold-inlaid banquet table with velvet chairs and golden floral centerpiece.',
+  },
+  {
+    id: 'fountain_chandelier',
+    name: 'Diamond Crystal Chandelier',
+    category: 'furniture',
+    price: 0,
+    diamondPrice: 55,
+    isPremium: true,
+    roomLabel: 'Living Hall · Ceiling',
+    description: 'Dazzling tiered gold-and-crystal chandelier radiating warm palace light across the room.',
+  },
 
   // Pets
   {
@@ -921,6 +1168,36 @@ export const SHOP_CATALOG: ShopItemDef[] = [
     roomLabel: 'Living & Yard',
     description: 'Cat scratching post, cozy cushions, and steel bowls.',
   },
+  {
+    id: 'cat_persian_white',
+    name: 'Snowy Persian Princess Cat',
+    category: 'pets',
+    price: 0,
+    diamondPrice: 60,
+    isPremium: true,
+    roomLabel: 'Living Room · Cute VIP Pet',
+    description: 'Adorable fluffy snow-white Persian kitten with sapphire eyes, pink ribbon bow & gold bell!',
+  },
+  {
+    id: 'dog_fluffy_pom',
+    name: 'Fluffy Cloud Pomeranian Pup',
+    category: 'pets',
+    price: 0,
+    diamondPrice: 65,
+    isPremium: true,
+    roomLabel: 'Front Yard · Cute VIP Pet',
+    description: 'Super-cute cream-and-honey fluffy Pomeranian puppy with big sparkly eyes & rosy collar bow!',
+  },
+  {
+    id: 'aquarium_reef_royal',
+    name: 'Royal Coral Reef 4K Aquarium',
+    category: 'pets',
+    price: 0,
+    diamondPrice: 50,
+    isPremium: true,
+    roomLabel: 'Living Corner · Glowing Tank',
+    description: 'Gold-rimmed luxury reef aquarium glowing with vibrant violet-cyan underwater LED lights.',
+  },
 
   // Other / Lifestyle
   {
@@ -947,6 +1224,16 @@ export const SHOP_CATALOG: ShopItemDef[] = [
     minLevel: 2,
     roomLabel: 'Driveway',
     description: 'Umesh drives to the office faster and earns higher bonuses.',
+  },
+  {
+    id: 'gaming_cinema_rig',
+    name: 'Gold Creator Pro Studio',
+    category: 'other',
+    price: 0,
+    diamondPrice: 55,
+    isPremium: true,
+    roomLabel: 'Creator Corner · VIP',
+    description: 'Luxury champagne-gold studio mic stand, RGB dual softbox glow & diamond creator backdrop.',
   },
   {
     id: 'better_clothes',
@@ -1283,6 +1570,8 @@ export function createInitialGameState(): GameState {
   return {
     started: false,
     money: 100,
+    diamonds: 0,
+    claimedPaymentSessions: [],
     level: 1,
     day: 1,
     timeMinutes: 360, // 6:00 AM

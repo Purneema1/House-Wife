@@ -29,7 +29,7 @@ function makeCanvasTexture(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   repeatX = 1,
   repeatY = 1,
-  anisotropy = 4
+  anisotropy = 8
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -59,7 +59,7 @@ export function createMaterialLibrary(
   const aniso = isSoftwareGl
     ? 1
     : isTouchDevice
-      ? Math.min(maxAnisotropy || 4, 4)
+      ? Math.min(maxAnisotropy || 8, 8)
       : Math.min(maxAnisotropy || 8, 8);
   const texRes = isSoftwareGl ? 256 : 512;
   const textures: THREE.Texture[] = [];
@@ -187,69 +187,68 @@ export function createMaterialLibrary(
     )
   );
 
-  // 4. Rich Layered Emerald Meadow Grass Texture with Micro Blade Tufts & Clover
+  // 4. Crisp Natural Fine Meadow Grass Texture (real-world ~6m tile scale, zero blurry smudges)
   const grassTex = trackTex(
     makeCanvasTexture(
       texRes,
       texRes,
       (ctx, w, h) => {
-        ctx.fillStyle = '#4a8540';
+        ctx.fillStyle = '#4e8a43';
         ctx.fillRect(0, 0, w, h);
-        for (let i = 0; i < 110; i++) {
+        // Subtle fine tonal variation (soft natural lawn mottling, low contrast so tiling is seamless)
+        for (let i = 0; i < 160; i++) {
           const cx = (i * 97 + 31) % w;
           const cy = (i * 151 + 19) % h;
-          const rad = 18 + (i % 5) * 12;
-          const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, rad);
+          const rad = 14 + (i % 4) * 10;
+          const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, rad);
           grad.addColorStop(
             0,
             i % 3 === 0
-              ? 'rgba(116, 174, 84, 0.28)'
+              ? 'rgba(104, 166, 78, 0.16)'
               : i % 2 === 0
-                ? 'rgba(54, 112, 48, 0.24)'
-                : 'rgba(154, 178, 86, 0.16)'
+                ? 'rgba(54, 110, 48, 0.14)'
+                : 'rgba(130, 174, 86, 0.1)'
           );
-          grad.addColorStop(1, 'rgba(74, 133, 64, 0)');
+          grad.addColorStop(1, 'rgba(78, 138, 67, 0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
           ctx.arc(cx, cy, rad, 0, Math.PI * 2);
           ctx.fill();
         }
-        // Layered painted grass blade clusters across turf
-        for (let i = 0; i < 420; i++) {
-          const bx = (i * 89 + 13) % w;
-          const by = (i * 143 + 7) % h;
+        // Dense fine grass speckles & crisp tiny blade tufts
+        for (let i = 0; i < 1400; i++) {
+          const bx = (i * 73 + 11) % w;
+          const by = (i * 139 + 17) % h;
           ctx.strokeStyle =
             i % 4 === 0
-              ? 'rgba(164, 198, 92, 0.3)'
+              ? 'rgba(148, 198, 92, 0.24)'
               : i % 2 === 0
-                ? 'rgba(104, 162, 82, 0.26)'
-                : 'rgba(38, 88, 36, 0.24)';
-          ctx.lineWidth = 1.8;
+                ? 'rgba(92, 152, 72, 0.22)'
+                : 'rgba(42, 92, 38, 0.2)';
+          ctx.lineWidth = 1.0;
           ctx.lineCap = 'round';
-          for (let k = -1; k <= 1; k++) {
-            ctx.beginPath();
-            ctx.moveTo(bx, by + 5);
-            ctx.quadraticCurveTo(bx + k * 2.5, by, bx + k * 4.5, by - 5 - (i % 3));
-            ctx.stroke();
-          }
+          ctx.beginPath();
+          ctx.moveTo(bx, by + 2.5);
+          ctx.lineTo(bx + ((i % 3) - 1) * 1.4, by - 2.5 - (i % 2));
+          ctx.stroke();
         }
-        // Subtle clover & meadow wildflower dots
-        for (let i = 0; i < 48; i++) {
+        // Subtle tiny clover flecks
+        for (let i = 0; i < 40; i++) {
           const fx = (i * 131 + 29) % w;
           const fy = (i * 179 + 41) % h;
-          ctx.fillStyle = i % 3 === 0 ? 'rgba(252, 240, 194, 0.34)' : 'rgba(206, 232, 192, 0.24)';
+          ctx.fillStyle = i % 3 === 0 ? 'rgba(246, 240, 200, 0.22)' : 'rgba(196, 228, 184, 0.18)';
           ctx.beginPath();
-          ctx.arc(fx, fy, 1.8, 0, Math.PI * 2);
+          ctx.arc(fx, fy, 1.2, 0, Math.PI * 2);
           ctx.fill();
         }
       },
-      22,
-      22,
+      140,
+      100,
       aniso
     )
   );
 
-  // 5. Crisp Dark Asphalt Road Texture
+  // 5. Smooth Realistic Fine-Grain Dark Asphalt Road Texture
   const roadTex = trackTex(
     makeCanvasTexture(
       texRes,
@@ -257,14 +256,19 @@ export function createMaterialLibrary(
       (ctx, w, h) => {
         ctx.fillStyle = '#2d343e';
         ctx.fillRect(0, 0, w, h);
-        for (let i = 0; i < 240; i++) {
-          ctx.fillStyle = i % 3 === 0 ? '#404854' : i % 2 === 0 ? '#373f4a' : '#212730';
-          ctx.fillRect((i * 59) % w, (i * 101) % h, 3, 3);
+        for (let i = 0; i < 900; i++) {
+          ctx.fillStyle =
+            i % 3 === 0
+              ? 'rgba(72, 82, 96, 0.22)'
+              : i % 2 === 0
+                ? 'rgba(56, 65, 78, 0.18)'
+                : 'rgba(28, 34, 42, 0.24)';
+          ctx.fillRect((i * 59) % w, (i * 101) % h, 1.5, 1.5);
         }
-        // Warm off-white edge lane shoulder lines
-        ctx.fillStyle = 'rgba(242, 236, 224, 0.72)';
-        ctx.fillRect(0, 8, w, 6);
-        ctx.fillRect(0, h - 14, w, 6);
+        // Crisp warm off-white edge lane shoulder lines
+        ctx.fillStyle = 'rgba(242, 236, 224, 0.78)';
+        ctx.fillRect(0, 10, w, 7);
+        ctx.fillRect(0, h - 17, w, 7);
       },
       10,
       1,

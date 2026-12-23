@@ -12,7 +12,7 @@ export interface OnlinePlayerPresence {
   yaw: number;
   room: RoomId;
   action: PurnimaAction;
-  drivingKind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter' | null;
+  drivingKind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter' | 'boat' | null;
   outfit: OutfitId;
   shoes: ShoesId;
   sunglasses: SunglassesId;
@@ -43,7 +43,7 @@ export interface LocalPlayerSnapshot {
   yaw: number;
   room: RoomId;
   action: PurnimaAction;
-  drivingKind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter' | null;
+  drivingKind: 'car' | 'motorbike' | 'scooter' | 'plane' | 'helicopter' | 'boat' | null;
   outfit: OutfitId;
   shoes: ShoesId;
   sunglasses: SunglassesId;

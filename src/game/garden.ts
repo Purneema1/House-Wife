@@ -295,7 +295,7 @@ export function isPlotWateredForDay(
   weather?: WeatherType
 ): boolean {
   if (!plot.cropId) return false;
-  return plot.lastWateredDay >= day || weather === 'rainy';
+  return plot.lastWateredDay >= day || weather === 'rainy' || weather === 'snowy';
 }
 
 export function createInitialGardenState(): GardenState {

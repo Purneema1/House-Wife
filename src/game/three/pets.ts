@@ -604,7 +604,8 @@ export interface PetRig {
   dispose: () => void;
 }
 
-export function createCatModel(): PetRig {
+export function createCatModel(variant: 'classic' | 'persian' = 'classic'): PetRig {
+  const isPersian = variant === 'persian';
   const group = new THREE.Group();
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(res: T): T => {
@@ -612,18 +613,60 @@ export function createCatModel(): PetRig {
     return res;
   };
 
-  const tabbyTex = track(createTabbyFurTexture());
-  const furMat = track(new THREE.MeshStandardMaterial({ map: tabbyTex, roughness: 0.86, metalness: 0.02 }));
-  const stripeMat = track(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.88 }));
-  const creamMat = track(new THREE.MeshStandardMaterial({ color: 0xfff5e6, roughness: 0.9 }));
+  const tabbyTex = isPersian ? null : track(createTabbyFurTexture());
+  const furMat = track(
+    new THREE.MeshStandardMaterial(
+      isPersian
+        ? { color: 0xfefefe, roughness: 0.92, metalness: 0.02 }
+        : { map: tabbyTex, roughness: 0.86, metalness: 0.02 }
+    )
+  );
+  const stripeMat = track(
+    new THREE.MeshStandardMaterial({ color: isPersian ? 0xfce7f3 : 0xb45309, roughness: 0.88 })
+  );
+  const creamMat = track(
+    new THREE.MeshStandardMaterial({ color: isPersian ? 0xffffff : 0xfff5e6, roughness: 0.92 })
+  );
   const pinkMat = track(new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.38 }));
-  const scleraMat = track(new THREE.MeshBasicMaterial({ color: 0xfef9c3 }));
-  const irisMat = track(new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.2 }));
+  const scleraMat = track(
+    new THREE.MeshBasicMaterial({ color: isPersian ? 0xffffff : 0xfef9c3 })
+  );
+  const irisMat = track(
+    new THREE.MeshStandardMaterial({
+      color: isPersian ? 0x0284c7 : 0x16a34a,
+      roughness: 0.14,
+      emissive: isPersian ? 0x38bdf8 : 0x000000,
+      emissiveIntensity: isPersian ? 0.28 : 0,
+    })
+  );
   const pupilMat = track(new THREE.MeshBasicMaterial({ color: 0x090d16 }));
   const gleamMat = track(new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  const collarMat = track(new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.42, metalness: 0.15 }));
+  const collarMat = track(
+    new THREE.MeshStandardMaterial({
+      color: isPersian ? 0xec4899 : 0x0d9488,
+      roughness: 0.35,
+      metalness: isPersian ? 0.25 : 0.15,
+    })
+  );
   const bellMat = track(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.18, metalness: 0.9 }));
   const whiskerMat = track(new THREE.MeshStandardMaterial({ color: 0xfefce8, roughness: 0.45 }));
+
+  if (isPersian) {
+    // Cute princess ribbon bow on chest & tiny gold crown on forehead
+    const bowGeo = track(new THREE.ConeGeometry(0.036, 0.056, 6));
+    const leftBow = new THREE.Mesh(bowGeo, pinkMat);
+    leftBow.rotation.z = -Math.PI / 2;
+    leftBow.position.set(-0.044, 0.228, 0.188);
+    group.add(leftBow);
+    const rightBow = new THREE.Mesh(bowGeo, pinkMat);
+    rightBow.rotation.z = Math.PI / 2;
+    rightBow.position.set(0.044, 0.228, 0.188);
+    group.add(rightBow);
+    const bowCenter = new THREE.Mesh(track(new THREE.SphereGeometry(0.018, 8, 8)), bellMat);
+    bowCenter.position.set(0, 0.228, 0.194);
+    group.add(bowCenter);
+    group.scale.setScalar(1.06);
+  }
 
   // 1. Sculpted Torso, Haunches, Fluffy Cream Chest Ruff & Collar + Gold Bell
   const torso = new THREE.Mesh(track(new THREE.CapsuleGeometry(0.105, 0.25, 8, 14)), furMat);
@@ -809,7 +852,8 @@ export function createCatModel(): PetRig {
   };
 }
 
-export function createDogModel(): PetRig {
+export function createDogModel(variant: 'classic' | 'pomeranian' = 'classic'): PetRig {
+  const isPom = variant === 'pomeranian';
   const group = new THREE.Group();
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(res: T): T => {
@@ -817,18 +861,55 @@ export function createDogModel(): PetRig {
     return res;
   };
 
-  const goldenTex = track(createGoldenFurTexture());
-  const furMat = track(new THREE.MeshStandardMaterial({ map: goldenTex, roughness: 0.84, metalness: 0.02 }));
-  const earFurMat = track(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.85 }));
-  const creamMat = track(new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.88 }));
-  const snoutMat = track(new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.82 }));
-  const collarMat = track(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42, metalness: 0.15 }));
+  const goldenTex = isPom ? null : track(createGoldenFurTexture());
+  const furMat = track(
+    new THREE.MeshStandardMaterial(
+      isPom
+        ? { color: 0xfef3c7, roughness: 0.94, metalness: 0.01 }
+        : { map: goldenTex, roughness: 0.84, metalness: 0.02 }
+    )
+  );
+  const earFurMat = track(
+    new THREE.MeshStandardMaterial({ color: isPom ? 0xf59e0b : 0xb45309, roughness: 0.88 })
+  );
+  const creamMat = track(
+    new THREE.MeshStandardMaterial({ color: isPom ? 0xffffff : 0xfef3c7, roughness: 0.92 })
+  );
+  const snoutMat = track(
+    new THREE.MeshStandardMaterial({ color: isPom ? 0xfef9c3 : 0xfde68a, roughness: 0.85 })
+  );
+  const collarMat = track(
+    new THREE.MeshStandardMaterial({
+      color: isPom ? 0xf43f5e : 0xdc2626,
+      roughness: 0.36,
+      metalness: isPom ? 0.2 : 0.15,
+    })
+  );
   const brassMat = track(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.2, metalness: 0.9 }));
   const noseMat = track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18, metalness: 0.1 }));
   const scleraMat = track(new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  const irisMat = track(new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.2 }));
+  const irisMat = track(new THREE.MeshStandardMaterial({ color: isPom ? 0x1e293b : 0x451a03, roughness: 0.16 }));
   const pupilMat = track(new THREE.MeshBasicMaterial({ color: 0x090d16 }));
   const tongueMat = track(new THREE.MeshStandardMaterial({ color: 0xfb7185, roughness: 0.35 }));
+
+  if (isPom) {
+    // Extra fluffy cloud mane & cute rosy bow for Pomeranian puppy
+    const cloudMane = new THREE.Mesh(track(new THREE.SphereGeometry(0.185, 14, 12)), creamMat);
+    cloudMane.position.set(0, 0.32, 0.14);
+    cloudMane.scale.set(1.06, 0.96, 0.82);
+    group.add(cloudMane);
+    const bowGeo = track(new THREE.ConeGeometry(0.038, 0.06, 6));
+    const bowMat = track(new THREE.MeshStandardMaterial({ color: 0xfb7185, roughness: 0.4 }));
+    const lBow = new THREE.Mesh(bowGeo, bowMat);
+    lBow.rotation.z = -Math.PI / 2;
+    lBow.position.set(-0.048, 0.28, 0.28);
+    group.add(lBow);
+    const rBow = new THREE.Mesh(bowGeo, bowMat);
+    rBow.rotation.z = Math.PI / 2;
+    rBow.position.set(0.048, 0.28, 0.28);
+    group.add(rBow);
+    group.scale.setScalar(0.84);
+  }
 
   // 1. Broad Muscular Golden Retriever Body + Fluffy Cream Chest Ruff + Leather Collar & Brass Tag
   const torso = new THREE.Mesh(track(new THREE.CapsuleGeometry(0.14, 0.33, 8, 14)), furMat);

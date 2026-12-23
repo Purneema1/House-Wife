@@ -1,6 +1,14 @@
-export type WeatherType = 'sunny' | 'sunset' | 'night' | 'rainy';
+export type WeatherType = 'sunny' | 'sunset' | 'night' | 'rainy' | 'snowy';
 
 export type HouseLevel = 1 | 2 | 3 | 4 | 5;
+
+export type PlayableCharacterId =
+  | 'girl_purnima'
+  | 'girl_aarya'
+  | 'girl_sita'
+  | 'boy_umesh'
+  | 'boy_aarav'
+  | 'boy_rohan';
 
 export type ShopCategory =
   | 'groceries'
@@ -10,7 +18,8 @@ export type ShopCategory =
   | 'appliances'
   | 'furniture'
   | 'pets'
-  | 'other';
+  | 'other'
+  | 'diamonds';
 
 export type GroceryId =
   | 'vegetables'
@@ -28,6 +37,10 @@ export type ShopItemId =
   | 'dress_sunflower'
   | 'dress_crimson'
   | 'dress_emerald'
+  | 'dress_bridal_red'
+  | 'dress_golden_saree'
+  | 'dress_midnight_gown'
+  | 'dress_pearl_anarkali'
   | 'refrigerator'
   | 'washing_machine'
   | 'vacuum_cleaner'
@@ -54,10 +67,26 @@ export type ShopItemId =
   | 'shoes_heels'
   | 'shoes_sandals'
   | 'shoes_boots'
+  | 'shoes_gold_jutti'
+  | 'shoes_diamond_heels'
+  | 'shoes_velvet_boots'
   | 'shades_aviator'
   | 'shades_rose'
   | 'shades_wayfarer'
-  | 'shades_sport';
+  | 'shades_sport'
+  | 'shades_emerald_cat'
+  | 'shades_diamond_gold'
+  | 'shades_prism_visor'
+  | 'tv_4k_oled'
+  | 'espresso_bar'
+  | 'sofa_royal_velvet'
+  | 'bed_royal_canopy'
+  | 'dining_crystal_set'
+  | 'fountain_chandelier'
+  | 'cat_persian_white'
+  | 'dog_fluffy_pom'
+  | 'aquarium_reef_royal'
+  | 'gaming_cinema_rig';
 
 export type OutfitId =
   | 'simple'
@@ -65,6 +94,10 @@ export type OutfitId =
   | 'dress_sunflower'
   | 'dress_crimson'
   | 'dress_emerald'
+  | 'dress_bridal_red'
+  | 'dress_golden_saree'
+  | 'dress_midnight_gown'
+  | 'dress_pearl_anarkali'
   | 'stylish'
   | 'luxury';
 
@@ -73,14 +106,20 @@ export type ShoesId =
   | 'shoes_sneakers'
   | 'shoes_heels'
   | 'shoes_sandals'
-  | 'shoes_boots';
+  | 'shoes_boots'
+  | 'shoes_gold_jutti'
+  | 'shoes_diamond_heels'
+  | 'shoes_velvet_boots';
 
 export type SunglassesId =
   | 'none'
   | 'shades_aviator'
   | 'shades_rose'
   | 'shades_wayfarer'
-  | 'shades_sport';
+  | 'shades_sport'
+  | 'shades_emerald_cat'
+  | 'shades_diamond_gold'
+  | 'shades_prism_visor';
 
 export type TaskId =
   | 'brush_teeth'
@@ -182,6 +221,8 @@ export interface ShopItemDef {
   name: string;
   category: ShopCategory;
   price: number;
+  diamondPrice?: number;
+  isPremium?: boolean;
   description: string;
   minLevel?: HouseLevel;
   consumable?: boolean;
@@ -346,10 +387,14 @@ export interface FestivalProgress {
 export interface GameState {
   started: boolean;
   money: number;
+  diamonds?: number;
+  claimedPaymentSessions?: string[];
   level: HouseLevel;
   day: number;
   timeMinutes: number; // 0..1439
-  weatherMode: 'auto' | 'sunny' | 'rainy';
+  weatherMode: 'auto' | 'sunny' | 'rainy' | 'snowy';
+  playerCharacterId?: PlayableCharacterId;
+  partnerCharacterId?: PlayableCharacterId;
   happiness: number; // 0..100
   xp: number;
   followers: number;
@@ -392,4 +437,5 @@ export type ActiveModal =
   | 'album'
   | 'garden'
   | 'online'
+  | 'characters'
   | 'settings';
