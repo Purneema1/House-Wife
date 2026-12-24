@@ -4415,6 +4415,9 @@ export default function App() {
         }}
         isAuthenticated={Boolean(onlineUser)}
         isGuest={guestMode}
+        authBusy={authBusy}
+        authError={authDiagnostic}
+        onClearAuthError={() => setAuthDiagnostic(null)}
         onSignInGoogle={async () => {
           setAuthDiagnostic(null);
           setAuthBusy(true);
@@ -4434,6 +4437,18 @@ export default function App() {
             setAuthDiagnostic(diag);
             showToast(diag.message);
           } finally {
+            setAuthBusy(false);
+          }
+        }}
+        onSignInGoogleRedirect={async () => {
+          setAuthDiagnostic(null);
+          setAuthBusy(true);
+          try {
+            await signInWithGoogleRedirectOnline();
+          } catch (err) {
+            const diag = classifyGoogleAuthError(err);
+            setAuthDiagnostic(diag);
+            showToast(diag.message);
             setAuthBusy(false);
           }
         }}

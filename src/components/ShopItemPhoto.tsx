@@ -56,11 +56,59 @@ const DressIllustration: React.FC<DressIllustrationProps> = ({
   );
 };
 
+const SuitIllustration: React.FC<{
+  mainColor: string;
+  darkColor: string;
+  tieColor: string;
+  accentColor: string;
+  luxury?: boolean;
+  gradId?: string;
+}> = ({ mainColor, darkColor, tieColor, accentColor, luxury = false, gradId }) => {
+  const safeId = (gradId ?? mainColor).replace(/[^a-zA-Z0-9]/g, '');
+  return (
+    <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
+      <defs>
+        <linearGradient id={`sbg-${safeId}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={accentColor} />
+          <stop offset="100%" stopColor={luxury ? '#fffbeb' : '#ffffff'} />
+        </linearGradient>
+      </defs>
+      <rect width="120" height="96" rx="10" fill={`url(#sbg-${safeId})`} />
+      <ellipse cx="60" cy="87" rx="28" ry="4" fill="#0f172a" opacity="0.14" />
+      {/* Hanger */}
+      <path d="M60 11 C60 6 66 6 66 10 C66 13 60 14 60 16" fill="none" stroke={luxury ? '#eab308' : '#b45309'} strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M36 27 L60 16 L84 27" fill="none" stroke={luxury ? '#f59e0b' : '#d97706'} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+      {/* Trousers */}
+      <path d="M46 57 L74 57 L76 84 L63 84 L60 67 L57 84 L44 84 Z" fill={darkColor} stroke="#0f172a" strokeOpacity="0.18" strokeWidth="1" />
+      {/* Rolled cuff bars */}
+      <rect x="44" y="79" width="13" height="4" rx="1.5" fill={mainColor} opacity="0.9" />
+      <rect x="63" y="79" width="13" height="4" rx="1.5" fill={mainColor} opacity="0.9" />
+      {/* Shirt sleeves & chest */}
+      <path d="M36 28 L46 25 L74 25 L84 28 L91 54 L81 56 L76 38 L74 58 L46 58 L44 38 L39 56 L29 54 Z" fill="#fefce8" stroke="#cbd5e1" strokeWidth="1" />
+      {/* Waistcoat / Sherwani Body */}
+      <path d="M45 25 L54 25 L60 39 L66 25 L75 25 L76 59 L60 55 L44 59 Z" fill={mainColor} stroke={luxury ? '#fbbf24' : darkColor} strokeWidth={luxury ? 1.5 : 1.1} />
+      {/* Lapel trims */}
+      <path d="M49 25 L59 41 M71 25 L61 41" stroke={darkColor} strokeWidth="2.6" strokeLinecap="round" />
+      {/* Bowtie / collar jewel */}
+      <path d="M52 25 L60 28 L52 31 Z M68 25 L60 28 L68 31 Z" fill={tieColor} />
+      <circle cx="60" cy="28" r="2.2" fill={tieColor} stroke="#0f172a" strokeOpacity="0.2" strokeWidth="0.6" />
+      {/* Brass / gold waistcoat buttons */}
+      <circle cx="60" cy="43" r="1.5" fill={luxury ? '#fef08a' : '#f59e0b'} />
+      <circle cx="60" cy="48.5" r="1.5" fill={luxury ? '#fef08a' : '#f59e0b'} />
+      <circle cx="60" cy="54" r="1.5" fill={luxury ? '#fef08a' : '#f59e0b'} />
+      {luxury && <SparkleDots color="#f59e0b" />}
+    </svg>
+  );
+};
+
 export const OutfitPhoto: React.FC<{ outfitId: OutfitId; className?: string }> = ({
   outfitId,
   className = 'w-full h-24',
 }) => {
-  const palette: Record<OutfitId, { main: string; accent: string; trim: string; luxury?: boolean }> = {
+  const palette: Record<
+    OutfitId,
+    { main: string; accent: string; trim: string; dark?: string; tie?: string; luxury?: boolean }
+  > = {
     simple: { main: '#5eead4', accent: '#ecfdf5', trim: '#ffffff' },
     dress_rose: { main: '#fb7185', accent: '#fff1f2', trim: '#ffe4e6' },
     dress_sunflower: { main: '#f59e0b', accent: '#fffbeb', trim: '#fef3c7' },
@@ -72,20 +120,40 @@ export const OutfitPhoto: React.FC<{ outfitId: OutfitId; className?: string }> =
     dress_midnight_gown: { main: '#312e81', accent: '#e0e7ff', trim: '#cbd5e1', luxury: true },
     stylish: { main: '#a855f7', accent: '#faf5ff', trim: '#f3e8ff' },
     luxury: { main: '#0ea5e9', accent: '#f0f9ff', trim: '#fde68a' },
+    boy_suit_navy: { main: '#1d4ed8', dark: '#172554', tie: '#f59e0b', accent: '#dbeafe', trim: '#93c5fd' },
+    boy_suit_charcoal: { main: '#334155', dark: '#0f172a', tie: '#94a3b8', accent: '#e2e8f0', trim: '#cbd5e1' },
+    boy_suit_burgundy: { main: '#9f1239', dark: '#4c0519', tie: '#fde68a', accent: '#ffe4e6', trim: '#fda4af' },
+    boy_suit_emerald: { main: '#15803d', dark: '#14532d', tie: '#b91c1c', accent: '#dcfce7', trim: '#86efac' },
+    boy_kurta_gold: { main: '#d97706', dark: '#92400e', tie: '#fef08a', accent: '#fef3c7', trim: '#fde047', luxury: true },
+    boy_sherwani_ivory: { main: '#f1f5f9', dark: '#b45309', tie: '#f59e0b', accent: '#fffbeb', trim: '#fbbf24', luxury: true },
   };
   const p = palette[outfitId] ?? palette.simple;
+  const isBoyOutfit = outfitId.startsWith('boy_');
   return (
     <div className={`overflow-hidden rounded-xl border ${p.luxury ? 'border-amber-300 ring-1 ring-amber-200/70' : 'border-slate-200/80'} ${className}`}>
-      <DressIllustration mainColor={p.main} accentColor={p.accent} trimColor={p.trim} luxury={p.luxury} gradId={outfitId} />
+      {isBoyOutfit ? (
+        <SuitIllustration
+          mainColor={p.main}
+          darkColor={p.dark ?? '#0f172a'}
+          tieColor={p.tie ?? '#b91c1c'}
+          accentColor={p.accent}
+          luxury={p.luxury}
+          gradId={outfitId}
+        />
+      ) : (
+        <DressIllustration mainColor={p.main} accentColor={p.accent} trimColor={p.trim} luxury={p.luxury} gradId={outfitId} />
+      )}
     </div>
   );
 };
+
+type ShoeKind = 'sneakers' | 'sandals' | 'heels' | 'boots' | 'jutti' | 'oxford' | 'loafer' | 'mojari';
 
 const ShoeIllustration: React.FC<{
   mainColor: string;
   soleColor: string;
   bg: string;
-  kind: 'sneakers' | 'sandals' | 'heels' | 'boots' | 'jutti';
+  kind: ShoeKind;
   luxury?: boolean;
 }> = ({ mainColor, soleColor, bg, kind, luxury = false }) => (
   <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
@@ -104,10 +172,14 @@ const ShoeIllustration: React.FC<{
         <path d="M59 73 L92 73" stroke={soleColor} strokeWidth="2.5" strokeLinecap="round" />
         <circle cx="80" cy="63" r={luxury ? 4 : 3} fill={luxury ? '#38bdf8' : '#fde047'} />
       </g>
-    ) : kind === 'jutti' ? (
+    ) : kind === 'jutti' || kind === 'mojari' ? (
       <g>
         <path
-          d="M24 52 Q36 52 52 60 Q72 60 88 50 Q98 40 94 56 Q90 72 62 74 L26 73 Q20 64 24 52 Z"
+          d={
+            kind === 'mojari'
+              ? 'M22 54 Q36 52 54 58 Q74 58 92 44 Q102 36 96 56 Q92 72 62 74 L24 73 Q18 64 22 54 Z'
+              : 'M24 52 Q36 52 52 60 Q72 60 88 50 Q98 40 94 56 Q90 72 62 74 L26 73 Q20 64 24 52 Z'
+          }
           fill={mainColor}
           stroke="#b45309"
           strokeWidth="1.6"
@@ -117,6 +189,33 @@ const ShoeIllustration: React.FC<{
         <circle cx="58" cy="64" r="2.5" fill="#fffbeb" />
         <circle cx="68" cy="63" r="2.5" fill="#fffbeb" />
         <circle cx="78" cy="60" r="2.8" fill="#fef08a" />
+      </g>
+    ) : kind === 'oxford' ? (
+      <g>
+        <path
+          d="M25 46 L46 43 L62 54 L90 58 Q96 63 92 70 L25 70 Z"
+          fill={mainColor}
+          stroke="#0f172a"
+          strokeOpacity="0.22"
+          strokeWidth="1.4"
+        />
+        <rect x="24" y="68" width="22" height="7" rx="2" fill={soleColor} />
+        <rect x="44" y="68" width="49" height="5" rx="2" fill={soleColor} />
+        <line x1="54" y1="49" x2="62" y2="47" stroke={soleColor} strokeWidth="2.2" strokeLinecap="round" />
+        <line x1="60" y1="53" x2="68" y2="51" stroke={soleColor} strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M72 58 Q84 60 89 65" stroke="#fef3c7" strokeWidth="1.6" strokeOpacity="0.55" fill="none" />
+      </g>
+    ) : kind === 'loafer' ? (
+      <g>
+        <path
+          d="M24 52 Q38 49 52 54 L90 59 Q96 64 92 71 L24 71 Z"
+          fill={mainColor}
+          stroke="#0f172a"
+          strokeOpacity="0.2"
+          strokeWidth="1.4"
+        />
+        <rect x="24" y="68" width="68" height="6" rx="3" fill={soleColor} />
+        <rect x="52" y="54" width="16" height="5" rx="2" fill="#f59e0b" opacity="0.88" />
       </g>
     ) : kind === 'sandals' ? (
       <g>
@@ -157,11 +256,13 @@ const ShoeIllustration: React.FC<{
   </svg>
 );
 
+type ShadeShape = 'aviator' | 'rose' | 'wayfarer' | 'sport' | 'visor' | 'round' | 'clubmaster';
+
 const SunglassesIllustration: React.FC<{
   frameColor: string;
   lensColor: string;
   bg: string;
-  shape: 'aviator' | 'rose' | 'wayfarer' | 'sport' | 'visor';
+  shape: ShadeShape;
   luxury?: boolean;
 }> = ({ frameColor, lensColor, bg, shape, luxury = false }) => (
   <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">
@@ -172,6 +273,18 @@ const SunglassesIllustration: React.FC<{
     <path d="M52 40 Q60 36 68 40" fill="none" stroke={frameColor} strokeWidth="3" />
     {shape === 'visor' ? (
       <path d="M19 36 L101 36 L96 58 Q60 66 24 58 Z" fill={lensColor} stroke={frameColor} strokeWidth="3" />
+    ) : shape === 'round' ? (
+      <>
+        <circle cx="38" cy="48" r="14.5" fill={lensColor} stroke={frameColor} strokeWidth="3.5" />
+        <circle cx="82" cy="48" r="14.5" fill={lensColor} stroke={frameColor} strokeWidth="3.5" />
+      </>
+    ) : shape === 'clubmaster' ? (
+      <>
+        <rect x="23" y="37" width="31" height="22" rx="8" fill={lensColor} stroke={frameColor} strokeWidth="2.4" />
+        <rect x="66" y="37" width="31" height="22" rx="8" fill={lensColor} stroke={frameColor} strokeWidth="2.4" />
+        <path d="M21 40 Q38 32 56 39" stroke="#0f172a" strokeWidth="5.2" fill="none" strokeLinecap="round" />
+        <path d="M64 39 Q82 32 99 40" stroke="#0f172a" strokeWidth="5.2" fill="none" strokeLinecap="round" />
+      </>
     ) : shape === 'rose' ? (
       <>
         <ellipse cx="38" cy="48" rx="16" ry="13" fill={lensColor} stroke={frameColor} strokeWidth="3" />
@@ -205,7 +318,7 @@ export const ShoePhoto: React.FC<{ shoesId: ShoesId; className?: string }> = ({
 }) => {
   const map: Record<
     Exclude<ShoesId, 'barefoot'>,
-    { mainColor: string; soleColor: string; bg: string; kind: 'sneakers' | 'sandals' | 'heels' | 'boots' | 'jutti'; luxury?: boolean }
+    { mainColor: string; soleColor: string; bg: string; kind: ShoeKind; luxury?: boolean }
   > = {
     shoes_sneakers: { mainColor: '#ffffff', soleColor: '#fb7185', bg: '#fff1f2', kind: 'sneakers' },
     shoes_sandals: { mainColor: '#d97706', soleColor: '#facc15', bg: '#fffbeb', kind: 'sandals' },
@@ -214,6 +327,11 @@ export const ShoePhoto: React.FC<{ shoesId: ShoesId; className?: string }> = ({
     shoes_gold_jutti: { mainColor: '#f59e0b', soleColor: '#b45309', bg: '#fffbeb', kind: 'jutti', luxury: true },
     shoes_diamond_heels: { mainColor: '#e0f2fe', soleColor: '#64748b', bg: '#f0f9ff', kind: 'heels', luxury: true },
     shoes_velvet_boots: { mainColor: '#1e1b4b', soleColor: '#fbbf24', bg: '#eef2ff', kind: 'boots', luxury: true },
+    boy_shoes_oxfords: { mainColor: '#7c2d12', soleColor: '#291105', bg: '#fef3c7', kind: 'oxford' },
+    boy_shoes_loafers: { mainColor: '#451a03', soleColor: '#1c1917', bg: '#fefce8', kind: 'loafer' },
+    boy_shoes_sneakers: { mainColor: '#0f172a', soleColor: '#f8fafc', bg: '#e2e8f0', kind: 'sneakers' },
+    boy_shoes_boots: { mainColor: '#57534e', soleColor: '#1c1917', bg: '#f5f5f4', kind: 'boots' },
+    boy_shoes_royal_mojari: { mainColor: '#d97706', soleColor: '#92400e', bg: '#fffbeb', kind: 'mojari', luxury: true },
   };
   const cfg = shoesId === 'barefoot' ? map.shoes_sandals : map[shoesId];
   return (
@@ -243,7 +361,7 @@ export const SunglassesPhoto: React.FC<{ shadesId: SunglassesId; className?: str
 }) => {
   const map: Record<
     Exclude<SunglassesId, 'none'>,
-    { frameColor: string; lensColor: string; bg: string; shape: 'aviator' | 'rose' | 'wayfarer' | 'sport' | 'visor'; luxury?: boolean }
+    { frameColor: string; lensColor: string; bg: string; shape: ShadeShape; luxury?: boolean }
   > = {
     shades_aviator: { frameColor: '#eab308', lensColor: '#1e293b', bg: '#fefce8', shape: 'aviator' },
     shades_rose: { frameColor: '#be185d', lensColor: '#f43f5e', bg: '#fff1f2', shape: 'rose' },
@@ -252,6 +370,11 @@ export const SunglassesPhoto: React.FC<{ shadesId: SunglassesId; className?: str
     shades_emerald_cat: { frameColor: '#eab308', lensColor: '#059669', bg: '#ecfdf5', shape: 'rose', luxury: true },
     shades_diamond_gold: { frameColor: '#f59e0b', lensColor: '#475569', bg: '#fffbeb', shape: 'aviator', luxury: true },
     shades_prism_visor: { frameColor: '#94a3b8', lensColor: '#7e22ce', bg: '#faf5ff', shape: 'visor', luxury: true },
+    boy_shades_aviator: { frameColor: '#475569', lensColor: '#0f172a', bg: '#f1f5f9', shape: 'aviator' },
+    boy_shades_round: { frameColor: '#78350f', lensColor: '#1e293b', bg: '#fefce8', shape: 'round' },
+    boy_shades_clubmaster: { frameColor: '#b45309', lensColor: '#0f172a', bg: '#fffbeb', shape: 'clubmaster' },
+    boy_shades_sport: { frameColor: '#1e293b', lensColor: '#059669', bg: '#ecfdf5', shape: 'sport' },
+    boy_shades_gold_vip: { frameColor: '#eab308', lensColor: '#1d4ed8', bg: '#eff6ff', shape: 'aviator', luxury: true },
   };
   const cfg = shadesId === 'none' ? undefined : map[shadesId];
   return (
@@ -404,6 +527,18 @@ export const ShopItemPhoto: React.FC<{ itemId: ShopItemId; className?: string }>
         return <DressIllustration mainColor="#b91c1c" accentColor="#fef2f2" trimColor="#fbbf24" luxury gradId="shop_bridal" />;
       case 'dress_midnight_gown':
         return <DressIllustration mainColor="#312e81" accentColor="#e0e7ff" trimColor="#cbd5e1" luxury gradId="shop_midnight" />;
+      case 'boy_suit_navy':
+        return <SuitIllustration mainColor="#1d4ed8" darkColor="#172554" tieColor="#f59e0b" accentColor="#dbeafe" gradId="shop_bnavy" />;
+      case 'boy_suit_charcoal':
+        return <SuitIllustration mainColor="#334155" darkColor="#0f172a" tieColor="#94a3b8" accentColor="#e2e8f0" gradId="shop_bchar" />;
+      case 'boy_suit_burgundy':
+        return <SuitIllustration mainColor="#9f1239" darkColor="#4c0519" tieColor="#fde68a" accentColor="#ffe4e6" gradId="shop_bburg" />;
+      case 'boy_suit_emerald':
+        return <SuitIllustration mainColor="#15803d" darkColor="#14532d" tieColor="#b91c1c" accentColor="#dcfce7" gradId="shop_bemer" />;
+      case 'boy_kurta_gold':
+        return <SuitIllustration mainColor="#d97706" darkColor="#92400e" tieColor="#fef08a" accentColor="#fef3c7" luxury gradId="shop_bkurta" />;
+      case 'boy_sherwani_ivory':
+        return <SuitIllustration mainColor="#f1f5f9" darkColor="#b45309" tieColor="#f59e0b" accentColor="#fffbeb" luxury gradId="shop_bsher" />;
       case 'better_clothes':
         return <DressIllustration mainColor="#a855f7" accentColor="#f0f9ff" trimColor="#38bdf8" />;
       case 'refrigerator':
@@ -701,6 +836,16 @@ export const ShopItemPhoto: React.FC<{ itemId: ShopItemId; className?: string }>
         return <ShoeIllustration mainColor="#e0f2fe" soleColor="#64748b" bg="#f0f9ff" kind="heels" luxury />;
       case 'shoes_velvet_boots':
         return <ShoeIllustration mainColor="#1e1b4b" soleColor="#fbbf24" bg="#eef2ff" kind="boots" luxury />;
+      case 'boy_shoes_oxfords':
+        return <ShoeIllustration mainColor="#7c2d12" soleColor="#291105" bg="#fef3c7" kind="oxford" />;
+      case 'boy_shoes_loafers':
+        return <ShoeIllustration mainColor="#451a03" soleColor="#1c1917" bg="#fefce8" kind="loafer" />;
+      case 'boy_shoes_sneakers':
+        return <ShoeIllustration mainColor="#0f172a" soleColor="#f8fafc" bg="#e2e8f0" kind="sneakers" />;
+      case 'boy_shoes_boots':
+        return <ShoeIllustration mainColor="#57534e" soleColor="#1c1917" bg="#f5f5f4" kind="boots" />;
+      case 'boy_shoes_royal_mojari':
+        return <ShoeIllustration mainColor="#d97706" soleColor="#92400e" bg="#fffbeb" kind="mojari" luxury />;
       case 'shades_aviator':
         return <SunglassesIllustration frameColor="#eab308" lensColor="#1e293b" bg="#fefce8" shape="aviator" />;
       case 'shades_rose':
@@ -715,6 +860,16 @@ export const ShopItemPhoto: React.FC<{ itemId: ShopItemId; className?: string }>
         return <SunglassesIllustration frameColor="#f59e0b" lensColor="#475569" bg="#fffbeb" shape="aviator" luxury />;
       case 'shades_prism_visor':
         return <SunglassesIllustration frameColor="#94a3b8" lensColor="#7e22ce" bg="#faf5ff" shape="visor" luxury />;
+      case 'boy_shades_aviator':
+        return <SunglassesIllustration frameColor="#475569" lensColor="#0f172a" bg="#f1f5f9" shape="aviator" />;
+      case 'boy_shades_round':
+        return <SunglassesIllustration frameColor="#78350f" lensColor="#1e293b" bg="#fefce8" shape="round" />;
+      case 'boy_shades_clubmaster':
+        return <SunglassesIllustration frameColor="#b45309" lensColor="#0f172a" bg="#fffbeb" shape="clubmaster" />;
+      case 'boy_shades_sport':
+        return <SunglassesIllustration frameColor="#1e293b" lensColor="#059669" bg="#ecfdf5" shape="sport" />;
+      case 'boy_shades_gold_vip':
+        return <SunglassesIllustration frameColor="#eab308" lensColor="#1d4ed8" bg="#eff6ff" shape="aviator" luxury />;
       case 'tv_4k_oled':
         return (
           <svg viewBox="0 0 120 96" className="w-full h-full" aria-hidden="true">

@@ -4,6 +4,7 @@ import {
   Check,
   Coins,
   Crown,
+  ExternalLink,
   Fish,
   Footprints,
   Gamepad2,
@@ -47,6 +48,7 @@ import {
 } from '../game/catalog';
 import { resolveCharacterPair } from '../game/characterPresets';
 import { getFestivalSchedule } from '../game/festival';
+import { GoogleAuthDiagnostic } from '../game/firebase';
 import {
   DiamondPackDef,
   FALLBACK_DIAMOND_PACKS,
@@ -135,7 +137,11 @@ interface GameModalsProps {
   onSelectCharacterPair?: (playerId: PlayableCharacterId, partnerId: PlayableCharacterId) => void;
   isAuthenticated?: boolean;
   isGuest?: boolean;
+  authBusy?: boolean;
+  authError?: GoogleAuthDiagnostic | null;
   onSignInGoogle?: () => void;
+  onSignInGoogleRedirect?: () => void;
+  onClearAuthError?: () => void;
   onSwitchAccount?: () => void;
 }
 
@@ -501,11 +507,16 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
   onSelectCharacterPair,
   isAuthenticated = false,
   isGuest = false,
+  authBusy = false,
+  authError = null,
   onSignInGoogle,
+  onSignInGoogleRedirect,
+  onClearAuthError,
   onSwitchAccount,
 }) => {
   const [shopTab, setShopTab] = useState<ShopCategory>('groceries');
   const [darazTab, setDarazTab] = useState<'dresses' | 'shoes' | 'sunglasses'>('dresses');
+  const [fashionGender, setFashionGender] = useState<'all' | 'boy' | 'girl'>('all');
   const [settingsTab, setSettingsTab] = useState<'sound' | 'display' | 'controls' | 'characters' | 'game'>('sound');
   const [confirmReset, setConfirmReset] = useState(false);
   const [editingMenuTitle, setEditingMenuTitle] = useState(false);
@@ -807,18 +818,65 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                 ) : !editingUserName && !isAuthenticated && onSignInGoogle ? (
                   <button
                     type="button"
+                    disabled={authBusy}
                     onClick={() => {
                       sound.playTap();
                       onSignInGoogle();
                     }}
-                    className="inline-flex items-center gap-1 rounded-xl bg-white hover:bg-slate-100 px-2.5 py-1.5 text-[11px] font-bold text-slate-900 shrink-0 transition"
+                    className="inline-flex items-center gap-1 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-70 px-2.5 py-1.5 text-[11px] font-bold text-slate-900 shrink-0 transition"
                   >
-                    <span>Google Login</span>
+                    <span>{authBusy ? 'Signing in...' : 'Google Login'}</span>
                   </button>
                 ) : null}
               </div>
               );
             })()}
+
+            {!isAuthenticated && authError && (
+              <div className="mt-2.5 rounded-xl bg-rose-500/15 border border-rose-400/35 px-3 py-2 text-[11px] text-rose-100 space-y-1.5">
+                <div className="font-bold text-rose-200">
+                  Google Login Issue ({authError.code})
+                </div>
+                <div className="leading-snug">{authError.message}</div>
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {authError.shouldOpenNewTab && (
+                    <a
+                      href={typeof window !== 'undefined' ? window.location.href : '/'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-900"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Open Full Browser Tab</span>
+                    </a>
+                  )}
+                  {authError.canTryRedirect && onSignInGoogleRedirect && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.playTap();
+                        onSignInGoogleRedirect();
+                      }}
+                      className="rounded-lg bg-amber-400 hover:bg-amber-300 px-2.5 py-1 text-[11px] font-bold text-slate-950"
+                    >
+                      Try Redirect Sign-In
+                    </button>
+                  )}
+                  {onClearAuthError && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.playTap();
+                        onClearAuthError();
+                      }}
+                      className="rounded-lg bg-white/10 hover:bg-white/20 px-2 py-1 text-[11px] font-medium text-slate-200"
+                    >
+                      Dismiss
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Primary CTA */}
             <div className="mt-3.5">
@@ -1168,7 +1226,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
     return (
       <ModalShell
         title="Bedroom Daraz & Fashion"
-        subtitle="Wear your Dresses, Shoes & Sunglasses in real-time 3D!"
+        subtitle="Wear Boys & Girls Clothes, Shoes & Sunglasses in real-time 3D!"
         money={gameState.money}
         diamonds={diamondBalance}
         onAddDiamonds={() => {
@@ -1182,7 +1240,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
           <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-xl">
             {(
               [
-                { id: 'dresses', label: 'Dresses', icon: Shirt },
+                { id: 'dresses', label: 'Outfits', icon: Shirt },
                 { id: 'shoes', label: 'Shoes', icon: Footprints },
                 { id: 'sunglasses', label: 'Shades', icon: Glasses },
               ] as const
@@ -1207,9 +1265,40 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
             })}
           </div>
 
+          <div className="flex items-center gap-1.5">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'boy', label: 'Boys' },
+                { id: 'girl', label: 'Girls' },
+              ] as const
+            ).map((g) => (
+              <button
+                key={g.id}
+                onClick={() => {
+                  sound.playTap();
+                  setFashionGender(g.id);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap ${
+                  fashionGender === g.id
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+
           {darazTab === 'dresses' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {DRESS_CATALOG.map((dress) => {
+              {DRESS_CATALOG.filter(
+                (dress) =>
+                  fashionGender === 'all' ||
+                  !dress.gender ||
+                  dress.gender === 'unisex' ||
+                  dress.gender === fashionGender
+              ).map((dress) => {
                 const unlocked =
                   !dress.shopItemId || gameState.ownedItems.includes(dress.shopItemId);
                 const active = gameState.equippedOutfit === dress.id;
@@ -1277,7 +1366,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
                       ) : unlocked ? (
                         <>
                           <Shirt className="w-4 h-4" />
-                          <span>Wear Dress</span>
+                          <span>Wear Outfit</span>
                         </>
                       ) : (
                         <>
@@ -1294,7 +1383,13 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
 
           {darazTab === 'shoes' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {SHOES_CATALOG.map((shoe) => {
+              {SHOES_CATALOG.filter(
+                (shoe) =>
+                  fashionGender === 'all' ||
+                  !shoe.gender ||
+                  shoe.gender === 'unisex' ||
+                  shoe.gender === fashionGender
+              ).map((shoe) => {
                 const unlocked =
                   !shoe.shopItemId || gameState.ownedItems.includes(shoe.shopItemId);
                 const active = equippedShoes === shoe.id;
@@ -1375,7 +1470,13 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
 
           {darazTab === 'sunglasses' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {SUNGLASSES_CATALOG.map((shade) => {
+              {SUNGLASSES_CATALOG.filter(
+                (shade) =>
+                  fashionGender === 'all' ||
+                  !shade.gender ||
+                  shade.gender === 'unisex' ||
+                  shade.gender === fashionGender
+              ).map((shade) => {
                 const unlocked =
                   !shade.shopItemId || gameState.ownedItems.includes(shade.shopItemId);
                 const active = equippedShades === shade.id;
@@ -1467,7 +1568,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
             <ShoppingBag className="w-4 h-4 text-orange-400" />
             <span>
               Walk to Dream Mart Shop for More{' '}
-              {darazTab === 'shoes' ? 'Shoes' : darazTab === 'sunglasses' ? 'Sunglasses' : 'Dresses'}
+              {darazTab === 'shoes' ? 'Shoes' : darazTab === 'sunglasses' ? 'Sunglasses' : 'Outfits'}
             </span>
           </button>
         </div>
@@ -1479,7 +1580,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
   if (activeModal === 'shop') {
     const categories: { id: ShopCategory; label: string }[] = [
       { id: 'groceries', label: 'Groceries' },
-      { id: 'dresses', label: 'Dresses' },
+      { id: 'dresses', label: 'Clothes' },
       { id: 'shoes', label: 'Shoes' },
       { id: 'sunglasses', label: 'Shades' },
       { id: 'appliances', label: 'Appliances' },
@@ -1488,14 +1589,18 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
       { id: 'other', label: 'Lifestyle' },
       { id: 'diamonds', label: 'Diamonds' },
     ];
-    const filtered = SHOP_CATALOG.filter((item) => item.category === shopTab).sort(
-      (a, b) => Number(Boolean(a.diamondPrice)) - Number(Boolean(b.diamondPrice))
-    );
+    const isFashionShopTab =
+      shopTab === 'dresses' || shopTab === 'shoes' || shopTab === 'sunglasses';
+    const filtered = SHOP_CATALOG.filter((item) => {
+      if (item.category !== shopTab) return false;
+      if (!isFashionShopTab || fashionGender === 'all') return true;
+      return !item.gender || item.gender === 'unisex' || item.gender === fashionGender;
+    }).sort((a, b) => Number(Boolean(a.diamondPrice)) - Number(Boolean(b.diamondPrice)));
 
     return (
       <ModalShell
         title="Dream Mart Shop & Boutique"
-        subtitle="Everyday items use game cash ($) · 4K TV, cute pets, luxury furniture & fashion use Diamonds!"
+        subtitle="Everyday items use game cash ($) · Boys & Girls Clothes, Shoes, Shades & VIP Luxury Items!"
         money={gameState.money}
         diamonds={diamondBalance}
         onAddDiamonds={() => {
@@ -1504,7 +1609,7 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
         }}
         onClose={onClose}
       >
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl mb-4 overflow-x-auto touch-pan-x shrink-0">
+        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl mb-3 overflow-x-auto touch-pan-x shrink-0">
           {categories.map((cat) => {
             const isDiamondTab = cat.id === 'diamonds';
             const active = shopTab === cat.id;
@@ -1531,6 +1636,33 @@ export const GameModals: React.FC<GameModalsProps> = React.memo(({
             );
           })}
         </div>
+
+        {isFashionShopTab && (
+          <div className="flex items-center gap-1.5 mb-3 shrink-0">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'boy', label: 'Boys' },
+                { id: 'girl', label: 'Girls' },
+              ] as const
+            ).map((g) => (
+              <button
+                key={g.id}
+                onClick={() => {
+                  sound.playTap();
+                  setFashionGender(g.id);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition whitespace-nowrap ${
+                  fashionGender === g.id
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {shopTab === 'diamonds' ? (
           <DiamondDetailsPanel

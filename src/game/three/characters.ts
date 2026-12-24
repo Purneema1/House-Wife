@@ -2384,7 +2384,15 @@ export function applyPurnimaOutfit(
 ) {
   const palette: Record<
     OutfitId,
-    { main: number; rough: number; metal: number; emissive?: number; emissiveIntensity?: number }
+    {
+      main: number;
+      dark?: number;
+      tie?: number;
+      rough: number;
+      metal: number;
+      emissive?: number;
+      emissiveIntensity?: number;
+    }
   > = {
     simple: { main: 0x7ae2b2, rough: 0.76, metal: 0.02 },
     dress_rose: { main: 0xfb7185, rough: 0.68, metal: 0.06 },
@@ -2421,8 +2429,87 @@ export function applyPurnimaOutfit(
     },
     stylish: { main: 0xc084fc, rough: 0.62, metal: 0.1 },
     luxury: { main: 0x38bdf8, rough: 0.44, metal: 0.22 },
+    // Boys Tailored Suits & Royal Ethnic Wear
+    boy_suit_navy: { main: 0x1d4ed8, dark: 0x172554, tie: 0xf59e0b, rough: 0.68, metal: 0.08 },
+    boy_suit_charcoal: { main: 0x334155, dark: 0x0f172a, tie: 0x94a3b8, rough: 0.62, metal: 0.16 },
+    boy_suit_burgundy: { main: 0x9f1239, dark: 0x4c0519, tie: 0xfde68a, rough: 0.46, metal: 0.2 },
+    boy_suit_emerald: { main: 0x15803d, dark: 0x14532d, tie: 0xb91c1c, rough: 0.58, metal: 0.14 },
+    boy_kurta_gold: {
+      main: 0xd97706,
+      dark: 0x92400e,
+      tie: 0xfef08a,
+      rough: 0.28,
+      metal: 0.64,
+      emissive: 0xb45309,
+      emissiveIntensity: 0.16,
+    },
+    boy_sherwani_ivory: {
+      main: 0xf1f5f9,
+      dark: 0xd97706,
+      tie: 0xf59e0b,
+      rough: 0.34,
+      metal: 0.28,
+      emissive: 0xfef3c7,
+      emissiveIntensity: 0.14,
+    },
   };
   const cfg = palette[outfit] ?? palette.simple;
+  const presetGender = rig.root.userData.presetGender as 'girl' | 'boy' | undefined;
+
+  // Boys keep contrasting tailored lapel/trim/hat-band/tie materials when changing suits
+  if (presetGender === 'boy') {
+    const faceRefs = rig.root.userData.faceRefs as
+      | {
+          suitMat?: THREE.MeshStandardMaterial;
+          suitDarkMat?: THREE.MeshStandardMaterial;
+          hatBandMat?: THREE.MeshStandardMaterial;
+          hatLiningMat?: THREE.MeshStandardMaterial;
+          tieMat?: THREE.MeshStandardMaterial;
+        }
+      | undefined;
+
+    const isDefault = outfit === 'simple';
+    const suitMain = isDefault
+      ? ((rig.root.userData.presetOutfitHex as number | undefined) ?? 0x556c34)
+      : cfg.main;
+    const suitDark = isDefault
+      ? ((rig.root.userData.presetAccentHex as number | undefined) ?? 0x3f5226)
+      : (cfg.dark ?? new THREE.Color(cfg.main).multiplyScalar(0.68).getHex());
+    const tieHex = isDefault
+      ? ((rig.root.userData.presetTieHex as number | undefined) ?? 0xb0271b)
+      : (cfg.tie ?? 0xb0271b);
+
+    if (faceRefs?.suitMat) {
+      faceRefs.suitMat.color.setHex(suitMain);
+      faceRefs.suitMat.roughness = isDefault ? 0.74 : cfg.rough;
+      faceRefs.suitMat.metalness = isDefault ? 0.04 : cfg.metal;
+      if (faceRefs.suitMat.emissive) {
+        faceRefs.suitMat.emissive.setHex(isDefault ? 0x000000 : (cfg.emissive ?? 0x000000));
+        faceRefs.suitMat.emissiveIntensity = isDefault ? 0 : (cfg.emissiveIntensity ?? 0);
+      }
+    }
+    if (faceRefs?.suitDarkMat) {
+      faceRefs.suitDarkMat.color.setHex(suitDark);
+      faceRefs.suitDarkMat.roughness = isDefault ? 0.76 : Math.min(0.85, cfg.rough + 0.04);
+      faceRefs.suitDarkMat.metalness = isDefault ? 0.06 : Math.min(0.75, cfg.metal + 0.04);
+      if (faceRefs.suitDarkMat.emissive) {
+        faceRefs.suitDarkMat.emissive.setHex(0x000000);
+        faceRefs.suitDarkMat.emissiveIntensity = 0;
+      }
+    }
+    if (faceRefs?.hatBandMat) {
+      faceRefs.hatBandMat.color.setHex(suitDark).multiplyScalar(0.78);
+    }
+    if (faceRefs?.hatLiningMat) {
+      faceRefs.hatLiningMat.color.setHex(suitDark).multiplyScalar(0.46);
+    }
+    if (faceRefs?.tieMat) {
+      faceRefs.tieMat.color.setHex(tieHex);
+      faceRefs.tieMat.roughness = 0.32;
+    }
+    return;
+  }
+
   const presetMain =
     outfit === 'simple' && typeof rig.root.userData.presetOutfitHex === 'number'
       ? (rig.root.userData.presetOutfitHex as number)
@@ -2445,43 +2532,63 @@ export function applyPurnimaAccessories(
   shoesId: ShoesId = 'barefoot',
   sunglassesId: SunglassesId = 'none'
 ) {
-  const showShoes = shoesId !== 'barefoot';
+  const isBoy = rig.root.userData.presetGender === 'boy';
+  const showShoes = isBoy ? true : shoesId !== 'barefoot';
   rig.bareFeetParts?.forEach((f) => {
     f.visible = !showShoes;
   });
   rig.shoeGroups?.forEach((sg) => {
     sg.visible = showShoes;
     sg.scale.y =
-      shoesId === 'shoes_boots' || shoesId === 'shoes_velvet_boots'
-        ? 1.28
+      shoesId === 'shoes_boots' || shoesId === 'shoes_velvet_boots' || shoesId === 'boy_shoes_boots'
+        ? 1.24
         : shoesId === 'shoes_heels' || shoesId === 'shoes_diamond_heels'
           ? 1.1
           : 1.0;
   });
 
   if (showShoes) {
-    const shoeStyle: Record<
-      Exclude<ShoesId, 'barefoot'>,
-      { main: number; trim: number; heel: boolean; metal?: number; rough?: number }
-    > = {
-      shoes_sneakers: { main: 0xf8fafc, trim: 0xf43f5e, heel: false, metal: 0.05, rough: 0.7 },
-      shoes_sandals: { main: 0xfbbf24, trim: 0xfef3c7, heel: false, metal: 0.2, rough: 0.55 },
-      shoes_heels: { main: 0xe11d48, trim: 0xfda4af, heel: true, metal: 0.22, rough: 0.42 },
-      shoes_boots: { main: 0x9a3412, trim: 0x451a03, heel: true, metal: 0.08, rough: 0.68 },
-      shoes_gold_jutti: { main: 0xf59e0b, trim: 0xfef9c3, heel: false, metal: 0.78, rough: 0.22 },
-      shoes_diamond_heels: { main: 0xe0f2fe, trim: 0xf8fafc, heel: true, metal: 0.85, rough: 0.14 },
-      shoes_velvet_boots: { main: 0x1e1b4b, trim: 0xfbbf24, heel: true, metal: 0.35, rough: 0.34 },
-    };
-    const st = shoeStyle[shoesId] ?? shoeStyle.shoes_sneakers;
-    rig.shoeMainMats?.forEach((m) => {
-      m.color.setHex(st.main);
-      m.metalness = st.metal ?? 0.1;
-      m.roughness = st.rough ?? 0.6;
-    });
-    rig.shoeTrimMats?.forEach((m) => m.color.setHex(st.trim));
-    rig.shoeHeelMeshes?.forEach((h) => {
-      h.visible = st.heel;
-    });
+    if (isBoy && shoesId === 'barefoot') {
+      const presetShoe = (rig.root.userData.presetShoeHex as number | undefined) ?? 0x5b2713;
+      rig.shoeMainMats?.forEach((m) => {
+        m.color.setHex(presetShoe);
+        m.metalness = 0.14;
+        m.roughness = 0.28;
+      });
+      rig.shoeTrimMats?.forEach((m, idx) => m.color.setHex(idx === 0 ? 0x241008 : 0x3b1a0c));
+      rig.shoeHeelMeshes?.forEach((h) => {
+        h.visible = true;
+      });
+    } else {
+      const shoeStyle: Record<
+        Exclude<ShoesId, 'barefoot'>,
+        { main: number; trim: number; heel: boolean; metal?: number; rough?: number }
+      > = {
+        shoes_sneakers: { main: 0xf8fafc, trim: 0xf43f5e, heel: false, metal: 0.05, rough: 0.7 },
+        shoes_sandals: { main: 0xfbbf24, trim: 0xfef3c7, heel: false, metal: 0.2, rough: 0.55 },
+        shoes_heels: { main: 0xe11d48, trim: 0xfda4af, heel: true, metal: 0.22, rough: 0.42 },
+        shoes_boots: { main: 0x9a3412, trim: 0x451a03, heel: true, metal: 0.08, rough: 0.68 },
+        shoes_gold_jutti: { main: 0xf59e0b, trim: 0xfef9c3, heel: false, metal: 0.78, rough: 0.22 },
+        shoes_diamond_heels: { main: 0xe0f2fe, trim: 0xf8fafc, heel: true, metal: 0.85, rough: 0.14 },
+        shoes_velvet_boots: { main: 0x1e1b4b, trim: 0xfbbf24, heel: true, metal: 0.35, rough: 0.34 },
+        // Boys Shoes Collection
+        boy_shoes_oxfords: { main: 0x7c2d12, trim: 0x291105, heel: true, metal: 0.18, rough: 0.26 },
+        boy_shoes_loafers: { main: 0x451a03, trim: 0x78350f, heel: false, metal: 0.06, rough: 0.74 },
+        boy_shoes_sneakers: { main: 0x0f172a, trim: 0xf8fafc, heel: false, metal: 0.08, rough: 0.64 },
+        boy_shoes_boots: { main: 0x57534e, trim: 0x1c1917, heel: true, metal: 0.1, rough: 0.62 },
+        boy_shoes_royal_mojari: { main: 0xd97706, trim: 0xfef08a, heel: false, metal: 0.78, rough: 0.24 },
+      };
+      const st = shoeStyle[shoesId as Exclude<ShoesId, 'barefoot'>] ?? shoeStyle.shoes_sneakers;
+      rig.shoeMainMats?.forEach((m) => {
+        m.color.setHex(st.main);
+        m.metalness = st.metal ?? 0.1;
+        m.roughness = st.rough ?? 0.6;
+      });
+      rig.shoeTrimMats?.forEach((m) => m.color.setHex(st.trim));
+      rig.shoeHeelMeshes?.forEach((h) => {
+        h.visible = st.heel;
+      });
+    }
   }
 
   if (rig.sunglassesGroup) {
@@ -2499,6 +2606,12 @@ export function applyPurnimaAccessories(
         shades_emerald_cat: { frame: 0xfbbf24, lens: 0x047857, emissive: 0x10b981, emissiveIntensity: 0.32 },
         shades_diamond_gold: { frame: 0xfde047, lens: 0x334155, emissive: 0xfef08a, emissiveIntensity: 0.28 },
         shades_prism_visor: { frame: 0xe2e8f0, lens: 0x7e22ce, emissive: 0xc084fc, emissiveIntensity: 0.42 },
+        // Boys Sunglasses Collection
+        boy_shades_aviator: { frame: 0x475569, lens: 0x0f172a, emissive: 0x1e293b, emissiveIntensity: 0.12 },
+        boy_shades_round: { frame: 0x78350f, lens: 0x1e293b, emissive: 0x451a03, emissiveIntensity: 0.12 },
+        boy_shades_clubmaster: { frame: 0xb45309, lens: 0x020617, emissive: 0x1e293b, emissiveIntensity: 0.14 },
+        boy_shades_sport: { frame: 0x1e293b, lens: 0x059669, emissive: 0x10b981, emissiveIntensity: 0.28 },
+        boy_shades_gold_vip: { frame: 0xfbbf24, lens: 0x1d4ed8, emissive: 0x3b82f6, emissiveIntensity: 0.3 },
       };
       const ss = shadeStyle[sunglassesId] ?? shadeStyle.shades_aviator;
       rig.shadesFrameMat.color.setHex(ss.frame);
@@ -3784,6 +3897,43 @@ export function createUmeshRig(): CharacterRig {
   );
   head.add(smileCrease);
 
+  // Stylish 3D Sunglasses mounted cleanly over the boy's eyes & nose bridge
+  const sunglassesGroup = new THREE.Group();
+  sunglassesGroup.position.set(0, 0.008, 0.278);
+  const shadesFrameMat = new THREE.MeshStandardMaterial({
+    color: 0x475569,
+    roughness: 0.24,
+    metalness: 0.68,
+  });
+  const shadesLensMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    emissive: 0x1e293b,
+    emissiveIntensity: 0.14,
+    roughness: 0.12,
+    metalness: 0.48,
+    transparent: true,
+    opacity: 0.9,
+  });
+  const boyBridge = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.011, 0.014), shadesFrameMat);
+  boyBridge.position.set(0, 0.016, 0.008);
+  sunglassesGroup.add(boyBridge);
+  [-0.095, 0.095].forEach((gx) => {
+    const sign = gx > 0 ? 1 : -1;
+    const lensWrap = new THREE.Group();
+    lensWrap.position.set(gx, 0.006, 0);
+    lensWrap.rotation.y = sign * 0.11;
+    const frameRim = new THREE.Mesh(new THREE.BoxGeometry(0.122, 0.088, 0.015), shadesFrameMat);
+    lensWrap.add(frameRim);
+    const lensPane = new THREE.Mesh(new THREE.BoxGeometry(0.106, 0.072, 0.019), shadesLensMat);
+    lensWrap.add(lensPane);
+    const templeArm = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.012, 0.19), shadesFrameMat);
+    templeArm.position.set(sign * 0.06, 0.014, -0.094);
+    lensWrap.add(templeArm);
+    sunglassesGroup.add(lensWrap);
+  });
+  sunglassesGroup.visible = false;
+  head.add(sunglassesGroup);
+
   // 5) Cream Pinstriped Long-Sleeve Dress Shirt Arms + Thick Rolled Folded Cuffs + 5-Finger Articulated Hands
   const boySleeveGeo = createSculptedArmSegmentGeometry(0.058, 0.05, 0.21);
   const boyForearmSleeveGeo = createSculptedArmSegmentGeometry(0.049, 0.042, 0.165);
@@ -4020,7 +4170,7 @@ export function createUmeshRig(): CharacterRig {
 
     kneePivot.add(shoeGrp);
     bodyGroup.add(leg);
-    return { leg, kneePivot, thighMesh, shinMesh, rolledCuffCyl, shoeUpper };
+    return { leg, kneePivot, thighMesh, shinMesh, rolledCuffCyl, shoeGrp, heelBlock, shoeUpper };
   }
 
   const leftBuilt = buildLeg(false);
@@ -4072,6 +4222,13 @@ export function createUmeshRig(): CharacterRig {
     briefcaseProp,
     cashProp,
     eyelids,
+    shoeGroups: [leftBuilt.shoeGrp, rightBuilt.shoeGrp],
+    shoeMainMats: [shoeMainMat],
+    shoeTrimMats: [shoeSoleMat, shoeLaceMat],
+    shoeHeelMeshes: [leftBuilt.heelBlock, rightBuilt.heelBlock],
+    sunglassesGroup,
+    shadesFrameMat,
+    shadesLensMat,
   };
 }
 

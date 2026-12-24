@@ -503,35 +503,6 @@ export function createSnowWeatherSystem(options: SnowSystemOptions): SnowWeather
   nearPoints.frustumCulled = false;
   scene.add(nearPoints);
 
-  // Layer 3: Subtle Shimmering Snow Sparkles
-  const sparkleCount = isSoftwareGl ? 45 : isTouchDevice ? 90 : 170;
-  const sparklePos = new Float32Array(sparkleCount * 3);
-  const sparkleOx = new Float32Array(sparkleCount);
-  const sparkleOz = new Float32Array(sparkleCount);
-  for (let i = 0; i < sparkleCount; i++) {
-    sparkleOx[i] = (Math.random() - 0.5) * 30;
-    sparkleOz[i] = (Math.random() - 0.5) * 30;
-    sparklePos[i * 3] = sparkleOx[i];
-    sparklePos[i * 3 + 1] = 0.08 + Math.random() * 0.14;
-    sparklePos[i * 3 + 2] = sparkleOz[i];
-  }
-  const sparkleGeo = new THREE.BufferGeometry();
-  sparkleGeo.setAttribute('position', new THREE.BufferAttribute(sparklePos, 3));
-  const sparkleMat = new THREE.PointsMaterial({
-    map: snowflakeTex,
-    color: 0xffffff,
-    size: 0.22,
-    transparent: true,
-    opacity: 0.8,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    sizeAttenuation: true,
-  });
-  const sparklePoints = new THREE.Points(sparkleGeo, sparkleMat);
-  sparklePoints.visible = false;
-  sparklePoints.frustumCulled = false;
-  scene.add(sparklePoints);
-
   // Shared soft white snow material for localized patches, roof snow caps & snowman
   const snowPatchMat = new THREE.MeshStandardMaterial({
     color: 0xf8fbff,
@@ -591,7 +562,6 @@ export function createSnowWeatherSystem(options: SnowSystemOptions): SnowWeather
     const showSnowAir = (p.isSnowy || snowFactor > 0.12) && !p.enclosedIndoor;
     farPoints.visible = showSnowAir;
     nearPoints.visible = showSnowAir;
-    sparklePoints.visible = showSnowDeposits && !p.enclosedIndoor && p.focusY < 8.5;
 
     if (showSnowAir) {
       const alphaScale = THREE.MathUtils.clamp(snowFactor * 1.15, 0.25, 1);
@@ -675,27 +645,6 @@ export function createSnowWeatherSystem(options: SnowSystemOptions): SnowWeather
       nAttr.needsUpdate = true;
     }
 
-    if (sparklePoints.visible) {
-      sparkleMat.opacity = (0.35 + Math.sin(p.elapsed * 3.8) * 0.2) * snowFactor;
-      const spAttr = sparkleGeo.getAttribute('position') as THREE.BufferAttribute;
-      const spArr = spAttr.array as Float32Array;
-      for (let i = 0; i < sparkleCount; i++) {
-        const sx = p.focusX + sparkleOx[i];
-        const sz = p.focusZ + sparkleOz[i];
-        const inShelter =
-          sx >= p.shelterMinX && sx <= p.shelterMaxX && sz >= p.shelterMinZ && sz <= p.shelterMaxZ;
-        const vi = i * 3;
-        if (inShelter) {
-          spArr[vi + 1] = -80;
-        } else {
-          spArr[vi] = sx;
-          spArr[vi + 1] = getNepalSurfaceFloorY(sx, sz) + 0.08 + Math.sin(p.elapsed * 2.4 + i) * 0.03;
-          spArr[vi + 2] = sz;
-        }
-      }
-      spAttr.needsUpdate = true;
-    }
-
     return snowFactor;
   };
 
@@ -708,7 +657,6 @@ export function createSnowWeatherSystem(options: SnowSystemOptions): SnowWeather
     scene.remove(
       farPoints,
       nearPoints,
-      sparklePoints,
       groundPatches,
       worldRoofSnow,
       playerRoofSnow,
@@ -718,8 +666,6 @@ export function createSnowWeatherSystem(options: SnowSystemOptions): SnowWeather
     farMat.dispose();
     nearGeo.dispose();
     nearMat.dispose();
-    sparkleGeo.dispose();
-    sparkleMat.dispose();
     patchGeo.dispose();
     snowPatchMat.dispose();
     snowmanSnowMat.dispose();

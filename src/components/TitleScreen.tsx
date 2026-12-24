@@ -1,9 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Globe, Images, LogOut, RotateCcw, Settings, UserRound } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  Globe,
+  Images,
+  LogOut,
+  RotateCcw,
+  Settings,
+  UserRound,
+} from 'lucide-react';
 import titleSceneLandscapeImg from '../assets/images/title_scene_landscape.webp';
 import titleScenePortraitImg from '../assets/images/title_scene_portrait.webp';
 import { HOUSE_LEVELS } from '../game/catalog';
-import { GoogleAuthDiagnostic } from '../game/firebase';
+import { GoogleAuthDiagnostic, isRunningInIframe } from '../game/firebase';
 import { sound } from '../game/sound';
 import { GameState } from '../game/types';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -81,7 +92,63 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     typeof window !== 'undefined' ? window.innerHeight >= window.innerWidth : true
   );
   const [imageFailed, setImageFailed] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const { isInstallable, isInstalled, install } = usePWAInstall();
+  const inIframe = isRunningInIframe();
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : '/';
+
+  const handleCopyLink = () => {
+    sound.playTap();
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(currentUrl).then(() => {
+        setCopiedLink(true);
+        window.setTimeout(() => setCopiedLink(false), 1800);
+      });
+    }
+  };
+
+  const renderAuthErrorBox = () =>
+    authError ? (
+      <div className="w-full rounded-xl bg-rose-950/90 border border-rose-400/50 px-3 py-2 text-[11px] leading-snug text-rose-100 text-center space-y-1.5">
+        <div className="font-bold text-rose-200">Login failed ({authError.code})</div>
+        <div>{authError.message}</div>
+        <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+          {authError.shouldOpenNewTab && (
+            <a
+              href={currentUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-900"
+            >
+              <ExternalLink className="w-3 h-3" />
+              <span>Open Full Browser Tab</span>
+            </a>
+          )}
+          {authError.canTryRedirect && (
+            <button
+              type="button"
+              onClick={() => {
+                sound.playTap();
+                onSignInGoogleRedirect();
+              }}
+              className="inline-flex items-center justify-center rounded-lg bg-amber-300 hover:bg-amber-200 px-2.5 py-1 text-[11px] font-bold text-slate-950"
+            >
+              Try Redirect Sign-In
+            </button>
+          )}
+          {(authError.shouldOpenNewTab || authError.code === 'auth/unauthorized-domain') && (
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              className="inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 px-2.5 py-1 text-[11px] font-semibold text-white"
+            >
+              {copiedLink ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              <span>{copiedLink ? 'Copied!' : 'Copy Link'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    ) : null;
 
   useEffect(() => {
     const syncOrientation = () => {
@@ -192,21 +259,27 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <span>Play as Guest</span>
             </button>
 
-            {authError && (
-              <div className="w-full rounded-xl bg-rose-950/85 border border-rose-400/50 px-3 py-2 text-[11px] leading-snug text-rose-100 text-center">
-                <div>{authError.message}</div>
-                {authError.canTryRedirect && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sound.playTap();
-                      onSignInGoogleRedirect();
-                    }}
-                    className="mt-1.5 inline-flex items-center justify-center rounded-lg bg-white/95 hover:bg-white px-2.5 py-1 text-[11px] font-bold text-slate-900"
-                  >
-                    Try Redirect Sign-In
-                  </button>
-                )}
+            {renderAuthErrorBox()}
+
+            {inIframe && !authError && (
+              <div className="w-full flex items-center justify-center gap-2 pt-0.5">
+                <a
+                  href={currentUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 px-2.5 py-1 text-[10px] font-semibold text-amber-100 transition"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>Open Full Tab</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 px-2.5 py-1 text-[10px] font-semibold text-slate-100 transition"
+                >
+                  {copiedLink ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedLink ? 'Copied!' : 'Copy Link'}</span>
+                </button>
               </div>
             )}
 
@@ -269,6 +342,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </button>
               )}
             </div>
+
+            {!isAuthenticated && renderAuthErrorBox()}
 
             <div className="w-full title-btn-enter-1">
               <button

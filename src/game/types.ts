@@ -41,6 +41,12 @@ export type ShopItemId =
   | 'dress_golden_saree'
   | 'dress_midnight_gown'
   | 'dress_pearl_anarkali'
+  | 'boy_suit_navy'
+  | 'boy_suit_burgundy'
+  | 'boy_suit_charcoal'
+  | 'boy_suit_emerald'
+  | 'boy_kurta_gold'
+  | 'boy_sherwani_ivory'
   | 'refrigerator'
   | 'washing_machine'
   | 'vacuum_cleaner'
@@ -70,6 +76,11 @@ export type ShopItemId =
   | 'shoes_gold_jutti'
   | 'shoes_diamond_heels'
   | 'shoes_velvet_boots'
+  | 'boy_shoes_oxfords'
+  | 'boy_shoes_loafers'
+  | 'boy_shoes_sneakers'
+  | 'boy_shoes_boots'
+  | 'boy_shoes_royal_mojari'
   | 'shades_aviator'
   | 'shades_rose'
   | 'shades_wayfarer'
@@ -77,6 +88,11 @@ export type ShopItemId =
   | 'shades_emerald_cat'
   | 'shades_diamond_gold'
   | 'shades_prism_visor'
+  | 'boy_shades_aviator'
+  | 'boy_shades_round'
+  | 'boy_shades_clubmaster'
+  | 'boy_shades_sport'
+  | 'boy_shades_gold_vip'
   | 'tv_4k_oled'
   | 'espresso_bar'
   | 'sofa_royal_velvet'
@@ -98,6 +114,12 @@ export type OutfitId =
   | 'dress_golden_saree'
   | 'dress_midnight_gown'
   | 'dress_pearl_anarkali'
+  | 'boy_suit_navy'
+  | 'boy_suit_burgundy'
+  | 'boy_suit_charcoal'
+  | 'boy_suit_emerald'
+  | 'boy_kurta_gold'
+  | 'boy_sherwani_ivory'
   | 'stylish'
   | 'luxury';
 
@@ -109,7 +131,12 @@ export type ShoesId =
   | 'shoes_boots'
   | 'shoes_gold_jutti'
   | 'shoes_diamond_heels'
-  | 'shoes_velvet_boots';
+  | 'shoes_velvet_boots'
+  | 'boy_shoes_oxfords'
+  | 'boy_shoes_loafers'
+  | 'boy_shoes_sneakers'
+  | 'boy_shoes_boots'
+  | 'boy_shoes_royal_mojari';
 
 export type SunglassesId =
   | 'none'
@@ -119,7 +146,12 @@ export type SunglassesId =
   | 'shades_sport'
   | 'shades_emerald_cat'
   | 'shades_diamond_gold'
-  | 'shades_prism_visor';
+  | 'shades_prism_visor'
+  | 'boy_shades_aviator'
+  | 'boy_shades_round'
+  | 'boy_shades_clubmaster'
+  | 'boy_shades_sport'
+  | 'boy_shades_gold_vip';
 
 export type TaskId =
   | 'brush_teeth'
@@ -220,6 +252,7 @@ export interface ShopItemDef {
   id: ShopItemId;
   name: string;
   category: ShopCategory;
+  gender?: 'girl' | 'boy' | 'unisex';
   price: number;
   diamondPrice?: number;
   isPremium?: boolean;

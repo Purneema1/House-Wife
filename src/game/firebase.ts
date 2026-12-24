@@ -2,10 +2,13 @@ import { initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
   User,
+  browserLocalPersistence,
   deleteUser,
   getAuth,
   getRedirectResult,
+  indexedDBLocalPersistence,
   onAuthStateChanged,
+  setPersistence,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -41,8 +44,16 @@ function getFirestoreWithDbId() {
   return getFirestore(app, firebaseConfig.firestoreDatabaseId);
 }
 
+// Configure explicit persistence at startup (fire-and-forget so click handlers
+// keep synchronous user-gesture activation required by mobile browsers for popups).
+void setPersistence(auth, browserLocalPersistence).catch(() =>
+  setPersistence(auth, indexedDBLocalPersistence).catch(() => {})
+);
+
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+const REDIRECT_PENDING_KEY = 'purnima_google_redirect_pending';
 
 export enum OperationType {
   CREATE = 'create',
@@ -277,6 +288,46 @@ export function classifyGoogleAuthError(error: unknown): GoogleAuthDiagnostic {
       host,
     };
   }
+  if (code === 'auth/web-storage-unsupported') {
+    return {
+      code,
+      message:
+        'Browser storage/cookies are blocked. Enable cookies or open this game in Chrome/Safari to sign in with Google.',
+      canTryRedirect: false,
+      shouldOpenNewTab: inIframe,
+      host,
+    };
+  }
+  if (code === 'auth/user-disabled') {
+    return {
+      code,
+      message: 'This Google account has been disabled in Firebase Authentication.',
+      canTryRedirect: false,
+      shouldOpenNewTab: false,
+      host,
+    };
+  }
+  if (code === 'auth/internal-error') {
+    return {
+      code,
+      message: inIframe
+        ? 'Embedded view blocked the Google Sign-In response. Open the game in a full browser tab and try again.'
+        : 'Google Sign-In hit a browser error. Check that popups & third-party cookies are allowed and try again.',
+      canTryRedirect: !inIframe,
+      shouldOpenNewTab: inIframe,
+      host,
+    };
+  }
+  if (code === 'auth/redirect-dropped') {
+    return {
+      code,
+      message:
+        'Google redirect finished without keeping your session (browser blocked cross-site cookies/storage). Try regular Google Login popup in Chrome/Safari or open in a full browser tab.',
+      canTryRedirect: false,
+      shouldOpenNewTab: inIframe,
+      host,
+    };
+  }
   if (code === 'auth/network-request-failed') {
     return {
       code,
@@ -303,9 +354,27 @@ export function subscribeAuthState(
 ): () => void {
   if (!redirectCheckedOnce) {
     redirectCheckedOnce = true;
-    void getRedirectResult(auth).catch((err) => {
-      onRedirectError?.(classifyGoogleAuthError(err));
-    });
+    let wasRedirectPending = false;
+    try {
+      wasRedirectPending = sessionStorage.getItem(REDIRECT_PENDING_KEY) === '1';
+      if (wasRedirectPending) sessionStorage.removeItem(REDIRECT_PENDING_KEY);
+    } catch {
+      wasRedirectPending = false;
+    }
+    void getRedirectResult(auth)
+      .then((res) => {
+        if (wasRedirectPending && !res?.user && !auth.currentUser) {
+          onRedirectError?.(
+            classifyGoogleAuthError({
+              code: 'auth/redirect-dropped',
+              message: 'Redirect sign-in returned without a user session.',
+            })
+          );
+        }
+      })
+      .catch((err) => {
+        onRedirectError?.(classifyGoogleAuthError(err));
+      });
   }
   void auth.authStateReady?.().then(() => {
     callback(auth.currentUser, true);
@@ -317,26 +386,20 @@ export function subscribeAuthState(
 
 export async function signInWithGoogleOnline(): Promise<User | null> {
   try {
-    const result = await signInWithPopup(auth, googleProvider);
-    return result.user;
-  } catch (err) {
-    const code =
-      typeof err === 'object' && err !== null && 'code' in err
-        ? String((err as { code?: unknown }).code ?? '')
-        : '';
-    const inIframe = isRunningInIframe();
-    if (
-      !inIframe &&
-      (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
-    ) {
-      await signInWithRedirect(auth, googleProvider);
-      return null;
-    }
-    throw err;
+    sessionStorage.removeItem(REDIRECT_PENDING_KEY);
+  } catch {
+    // ignore storage restrictions
   }
+  const result = await signInWithPopup(auth, googleProvider);
+  return result.user;
 }
 
 export async function signInWithGoogleRedirectOnline(): Promise<void> {
+  try {
+    sessionStorage.setItem(REDIRECT_PENDING_KEY, '1');
+  } catch {
+    // ignore storage restrictions
+  }
   await signInWithRedirect(auth, googleProvider);
 }
 

@@ -991,14 +991,79 @@ export function createNepalSurroundings(
   terrainMesh.receiveShadow = true;
   himalGroup.add(terrainMesh);
 
+  // Sample the ACTUAL rendered terrainGeo triangle height (matches Three.js PlaneGeometry diagonal split)
+  // so structures & trees on coarse hill triangles NEVER float above the visible green mesh!
+  const tSegX = 240;
+  const tSegZ = 175;
+  const tStepX = terrainW / tSegX;
+  const tStepZ = terrainD / tSegZ;
+  const tOriginX = 14 - terrainW * 0.5;
+  const tOriginZ = -terrainD * 0.5;
+  const tRowStride = tSegX + 1;
+  const sampleRenderedTerrainY = (wx: number, wz: number): number => {
+    const fx = THREE.MathUtils.clamp((wx - tOriginX) / tStepX, 0, tSegX - 1e-4);
+    const fz = THREE.MathUtils.clamp((wz - tOriginZ) / tStepZ, 0, tSegZ - 1e-4);
+    const ix = Math.floor(fx);
+    const iz = Math.floor(fz);
+    const tx = fx - ix;
+    const tz = fz - iz;
+    const h00 = tPos.getY(iz * tRowStride + ix);
+    const h10 = tPos.getY(iz * tRowStride + (ix + 1));
+    const h01 = tPos.getY((iz + 1) * tRowStride + ix);
+    const h11 = tPos.getY((iz + 1) * tRowStride + (ix + 1));
+    if (tx + tz <= 1) {
+      return h00 + tx * (h10 - h00) + tz * (h01 - h00);
+    }
+    return h11 + (1 - tx) * (h01 - h11) + (1 - tz) * (h10 - h11);
+  };
+  const getGroundSeatY = (wx: number, wz: number): number => {
+    const surf = getNepalSurfaceFloorY(wx, wz);
+    if (getNepalHillHeight(wx, wz) > 0.01) {
+      return Math.min(surf, sampleRenderedTerrainY(wx, wz));
+    }
+    return surf;
+  };
+
   // Dhadha Hilltop Chautari Overlooks & Fluttering Prayer Flags on West, East & North Peaks
+  // Anchored to the ACTUAL rendered terrain triangles with deep tapered stacked-stone retaining walls!
   const buildDhadhaSummit = (sx: number, sz: number, nameTag: 'west' | 'east' | 'north') => {
-    const sy = getNepalHillHeight(sx, sz);
+    const centerMeshY = sampleRenderedTerrainY(sx, sz);
+    const rimSamples: number[] = [centerMeshY];
+    for (let k = 0; k < 12; k++) {
+      const ang = (k / 12) * Math.PI * 2;
+      rimSamples.push(sampleRenderedTerrainY(sx + Math.cos(ang) * 4.0, sz + Math.sin(ang) * 4.0));
+      rimSamples.push(sampleRenderedTerrainY(sx + Math.cos(ang) * 2.2, sz + Math.sin(ang) * 2.2));
+    }
+    const minRimY = Math.min(...rimSamples);
+    const maxRimY = Math.max(...rimSamples);
+    // Seat deck snugly onto actual hilltop crest (never floating above coarse mesh or road cut)
+    const sy = Math.max(centerMeshY + 0.05, maxRimY - 0.18);
     const summit = new THREE.Group();
     summit.position.set(sx, sy, sz);
 
-    const deck = new THREE.Mesh(new THREE.CylinderGeometry(3.3, 3.8, 0.26, 10), stoneGreyMat);
-    deck.position.y = 0.06;
+    // Deep tapered circular stacked-stone retaining fort wall anchoring the terrace solidly into the hillside
+    const deckTopLocal = 0.19;
+    const wallBotWorld = Math.min(minRimY - 2.2, sy - 2.8);
+    const wallH = Math.max(1.8, sy + deckTopLocal - wallBotWorld);
+    const retainingWall = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.48, 4.35, wallH, 10),
+      stoneDarkMat
+    );
+    retainingWall.position.y = deckTopLocal - wallH * 0.5 - 0.06;
+    retainingWall.receiveShadow = true;
+    summit.add(retainingWall);
+
+    // Terracotta brick band collar framing the stone terrace rim
+    const rimBand = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.52, 3.62, 0.34, 10),
+      redBrickMat
+    );
+    rimBand.position.y = -0.02;
+    rimBand.receiveShadow = true;
+    summit.add(rimBand);
+
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(3.38, 3.66, 0.28, 10), stoneGreyMat);
+    deck.position.y = 0.08;
     deck.receiveShadow = true;
     summit.add(deck);
 
@@ -1008,8 +1073,8 @@ export function createNepalSurroundings(
         const ang = (k / 4) * Math.PI * 2 + Math.PI / 4;
         const postX = Math.cos(ang) * 1.9;
         const postZ = Math.sin(ang) * 1.9;
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.3, 8), newariWoodMat);
-        post.position.set(postX, 1.2, postZ);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.38, 8), newariWoodMat);
+        post.position.set(postX, 1.18, postZ);
         summit.add(post);
         obstacles.push({
           minX: sx + postX - 0.16,
@@ -1043,9 +1108,17 @@ export function createNepalSurroundings(
       [2.8, 2.2],
     ];
     poleCoords.forEach(([px, pz]) => {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 3.1, 7), newariWoodMat);
-      pole.position.set(px, 1.55, pz);
+      const poleBot = Math.min(sampleRenderedTerrainY(sx + px, sz + pz) - 1.1, sy - 0.8);
+      const poleTop = sy + 3.08;
+      const poleH = poleTop - poleBot;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.08, poleH, 7), newariWoodMat);
+      pole.position.set(px, (poleTop + poleBot) * 0.5 - sy, pz);
       summit.add(pole);
+      // Small stone collar anchoring each outer flag pole directly into the terrace rim
+      const collarH = Math.max(0.45, sy + 0.28 - poleBot);
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, collarH, 8), stoneDarkMat);
+      collar.position.set(px, sy + 0.24 - collarH * 0.5 - sy, pz);
+      summit.add(collar);
       obstacles.push({ minX: sx + px - 0.14, maxX: sx + px + 0.14, minZ: sz + pz - 0.14, maxZ: sz + pz + 0.14 });
     });
     const summitParent =
@@ -1074,6 +1147,11 @@ export function createNepalSurroundings(
     const bench = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.12, 0.5), newariWoodMat);
     bench.position.set(0, 0.48, 2.15);
     summit.add(bench);
+    [-0.68, 0.68].forEach((lx) => {
+      const bLeg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.44, 0.42), stoneDarkMat);
+      bLeg.position.set(lx, 0.24, 2.15);
+      summit.add(bLeg);
+    });
     obstacles.push({ minX: sx - 0.9, maxX: sx + 0.9, minZ: sz + 1.82, maxZ: sz + 2.48 });
     summitParent.add(summit);
   };
@@ -1159,7 +1237,7 @@ export function createNepalSurroundings(
     const pineTier3 = new THREE.InstancedMesh(pineCone3Geo, pineLeafMat3, pineCoords.length);
 
     pineCoords.forEach((p, i) => {
-      const py = getNepalSurfaceFloorY(p.x, p.z);
+      const py = getGroundSeatY(p.x, p.z) - 0.16;
       dummy.position.set(p.x, py + 0.75 * p.sc, p.z);
       dummy.scale.setScalar(p.sc);
       dummy.rotation.set(0, p.rot, 0);
@@ -1220,7 +1298,7 @@ export function createNepalSurroundings(
     const bC1 = new THREE.InstancedMesh(bCrown1Geo, bCrownMat, broadCoords.length);
     const bC2 = new THREE.InstancedMesh(bCrown2Geo, bCrownMat, broadCoords.length);
     broadCoords.forEach((b, i) => {
-      const by = getNepalSurfaceFloorY(b.x, b.z);
+      const by = getGroundSeatY(b.x, b.z) - 0.16;
       dummy.position.set(b.x, by + 0.88 * b.sc, b.z);
       dummy.scale.setScalar(b.sc);
       dummy.rotation.set(0, b.rot, 0);
@@ -1271,7 +1349,7 @@ export function createNepalSurroundings(
     const tmpCol = new THREE.Color();
     const shrubs = new THREE.InstancedMesh(sGeo, sMat, shrubCoords.length);
     shrubCoords.forEach((s, i) => {
-      const sy = getNepalSurfaceFloorY(s.x, s.z);
+      const sy = getGroundSeatY(s.x, s.z) - 0.12;
       dummy.position.set(s.x, sy + 0.24 * s.sc, s.z);
       dummy.scale.set(1.25 * s.sc, 0.58 * s.sc, 1.15 * s.sc);
       dummy.rotation.set(0, s.rot, 0);
@@ -1513,18 +1591,20 @@ export function createNepalSurroundings(
     const rightX = Math.cos(hrot);
     const rightZ = -Math.sin(hrot);
 
-    // Sample terrain across entire house footprint so foundations anchor deeply into steep hillsides
-    const centerH = getNepalHillHeight(hx, hz);
+    // Sample both mathematical & rendered terrain triangles so foundations anchor deeply into steep hillsides
+    const sampleH = (wx: number, wz: number) =>
+      Math.min(getNepalHillHeight(wx, wz), sampleRenderedTerrainY(wx, wz));
+    const centerH = sampleRenderedTerrainY(hx, hz);
     const plinthSamples = [
-      centerH,
-      getNepalHillHeight(hx - rightX * 1.81 - fwdX * 1.52, hz - rightZ * 1.81 - fwdZ * 1.52),
-      getNepalHillHeight(hx + rightX * 1.81 - fwdX * 1.52, hz + rightZ * 1.81 - fwdZ * 1.52),
-      getNepalHillHeight(hx - rightX * 1.81 + fwdX * 1.52, hz - rightZ * 1.81 + fwdZ * 1.52),
-      getNepalHillHeight(hx + rightX * 1.81 + fwdX * 1.52, hz + rightZ * 1.81 + fwdZ * 1.52),
-      getNepalHillHeight(hx - rightX * 1.81, hz - rightZ * 1.81),
-      getNepalHillHeight(hx + rightX * 1.81, hz + rightZ * 1.81),
-      getNepalHillHeight(hx - fwdX * 1.52, hz - fwdZ * 1.52),
-      getNepalHillHeight(hx + fwdX * 1.52, hz + fwdZ * 1.52),
+      sampleH(hx, hz),
+      sampleH(hx - rightX * 1.81 - fwdX * 1.52, hz - rightZ * 1.81 - fwdZ * 1.52),
+      sampleH(hx + rightX * 1.81 - fwdX * 1.52, hz + rightZ * 1.81 - fwdZ * 1.52),
+      sampleH(hx - rightX * 1.81 + fwdX * 1.52, hz - rightZ * 1.81 + fwdZ * 1.52),
+      sampleH(hx + rightX * 1.81 + fwdX * 1.52, hz + rightZ * 1.81 + fwdZ * 1.52),
+      sampleH(hx - rightX * 1.81, hz - rightZ * 1.81),
+      sampleH(hx + rightX * 1.81, hz + rightZ * 1.81),
+      sampleH(hx - fwdX * 1.52, hz - fwdZ * 1.52),
+      sampleH(hx + fwdX * 1.52, hz + fwdZ * 1.52),
     ];
     const minPlinthY = Math.min(...plinthSamples);
     const maxPlinthY = Math.max(...plinthSamples);
@@ -1534,23 +1614,23 @@ export function createNepalSurroundings(
     const cyCx = hx + fwdX * 1.65;
     const cyCz = hz + fwdZ * 1.65;
     const cySamples = [
-      getNepalHillHeight(cyCx, cyCz),
-      getNepalHillHeight(cyCx - rightX * 2.2 - fwdX * 1.1, cyCz - rightZ * 2.2 - fwdZ * 1.1),
-      getNepalHillHeight(cyCx + rightX * 2.2 - fwdX * 1.1, cyCz + rightZ * 2.2 - fwdZ * 1.1),
-      getNepalHillHeight(cyCx - rightX * 2.2 + fwdX * 1.1, cyCz - rightZ * 2.2 + fwdZ * 1.1),
-      getNepalHillHeight(cyCx + rightX * 2.2 + fwdX * 1.1, cyCz + rightZ * 2.2 + fwdZ * 1.1),
-      getNepalHillHeight(cyCx + fwdX * 1.1, cyCz + fwdZ * 1.1),
+      sampleH(cyCx, cyCz),
+      sampleH(cyCx - rightX * 2.2 - fwdX * 1.1, cyCz - rightZ * 2.2 - fwdZ * 1.1),
+      sampleH(cyCx + rightX * 2.2 - fwdX * 1.1, cyCz + rightZ * 2.2 - fwdZ * 1.1),
+      sampleH(cyCx - rightX * 2.2 + fwdX * 1.1, cyCz - rightZ * 2.2 + fwdZ * 1.1),
+      sampleH(cyCx + rightX * 2.2 + fwdX * 1.1, cyCz + rightZ * 2.2 + fwdZ * 1.1),
+      sampleH(cyCx + fwdX * 1.1, cyCz + fwdZ * 1.1),
     ];
     const minCourtyardY = Math.min(...cySamples);
 
     const stepX = hx + fwdX * 1.66;
     const stepZ = hz + fwdZ * 1.66;
-    const minStepY = Math.min(getNepalHillHeight(stepX, stepZ), minCourtyardY);
+    const minStepY = Math.min(sampleH(stepX, stepZ), minCourtyardY);
 
     // Deep stacked-stone retaining courtyard pad ("aangan"), plinth & front step
     dummy.rotation.set(0, hrot, 0);
     const cyTop = baseH + 0.12;
-    const cyBot = Math.min(minCourtyardY - 1.35, baseH - 0.25);
+    const cyBot = Math.min(minCourtyardY - 1.55, baseH - 0.3);
     const cyH = cyTop - cyBot;
     dummy.scale.set(1, cyH, 1);
     dummy.position.set(cyCx, (cyTop + cyBot) * 0.5, cyCz);
@@ -1558,7 +1638,7 @@ export function createNepalSurroundings(
     hutCourtyards.setMatrixAt(i, dummy.matrix);
 
     const plTop = baseH + 0.42;
-    const plBot = Math.min(minPlinthY - 1.35, baseH - 0.25);
+    const plBot = Math.min(minPlinthY - 1.55, baseH - 0.3);
     const plH = plTop - plBot;
     dummy.scale.set(1, plH, 1);
     dummy.position.set(hx, (plTop + plBot) * 0.5, hz);
@@ -1566,7 +1646,7 @@ export function createNepalSurroundings(
     hutPlinths.setMatrixAt(i, dummy.matrix);
 
     const stTop = baseH + 0.25;
-    const stBot = Math.min(minStepY - 0.9, baseH + 0.02);
+    const stBot = Math.min(minStepY - 1.15, baseH - 0.05);
     const stH = stTop - stBot;
     dummy.scale.set(1, stH, 1);
     dummy.position.set(stepX, (stTop + stBot) * 0.5, stepZ);
@@ -1629,9 +1709,9 @@ export function createNepalSurroundings(
 
     // Stone corner support piers extending beneath each veranda post deep into hillside
     const pierPlace = (px: number, pz: number, im: THREE.InstancedMesh) => {
-      const pGround = getNepalHillHeight(px, pz);
+      const pGround = sampleH(px, pz);
       const pTop = baseH + 0.14;
-      const pBot = Math.min(pGround - 1.15, baseH - 0.35);
+      const pBot = Math.min(pGround - 1.45, baseH - 0.4);
       dummy.scale.set(1, pTop - pBot, 1);
       dummy.position.set(px, (pTop + pBot) * 0.5, pz);
       dummy.updateMatrix();
@@ -1661,12 +1741,12 @@ export function createNepalSurroundings(
     const tankX = hx + rightX * 0.86 - fwdX * 1.36;
     const tankZ = hz + rightZ * 0.86 - fwdZ * 1.36;
     const tankGround = Math.min(
-      getNepalHillHeight(tankX, tankZ),
-      getNepalHillHeight(tankX + 0.45, tankZ + 0.45),
-      getNepalHillHeight(tankX - 0.45, tankZ - 0.45)
+      sampleH(tankX, tankZ),
+      sampleH(tankX + 0.45, tankZ + 0.45),
+      sampleH(tankX - 0.45, tankZ - 0.45)
     );
     const tpTop = baseH + 0.4;
-    const tpBot = Math.min(tankGround - 1.15, baseH - 0.3);
+    const tpBot = Math.min(tankGround - 1.45, baseH - 0.35);
     dummy.scale.set(1, tpTop - tpBot, 1);
     dummy.position.set(tankX, (tpTop + tpBot) * 0.5, tankZ);
     dummy.updateMatrix();
@@ -1970,7 +2050,7 @@ export function createNepalSurroundings(
     const gCol = new THREE.Color();
     const valleyTints = [0x4ade80, 0x22c55e, 0x84cc16, 0x16a34a];
     coords.forEach((g, idx) => {
-      const gy = getNepalSurfaceFloorY(g.x, g.z) - 0.015;
+      const gy = getGroundSeatY(g.x, g.z) - 0.025;
       dummy.position.set(g.x, gy, g.z);
       dummy.rotation.set(0, g.rot, 0);
       dummy.scale.setScalar(g.sc);
@@ -1995,7 +2075,7 @@ export function createNepalSurroundings(
     const fCol = new THREE.Color();
     const fPal = [0xfef08a, 0xfb7185, 0xffffff, 0xf97316, 0x60a5fa];
     coords.forEach((fl, idx) => {
-      const fy = getNepalSurfaceFloorY(fl.x, fl.z) - 0.01;
+      const fy = getGroundSeatY(fl.x, fl.z) - 0.02;
       dummy.position.set(fl.x, fy, fl.z);
       dummy.rotation.set(0, idx * 1.1, 0);
       dummy.scale.setScalar(fl.sc);
@@ -2167,7 +2247,7 @@ export function createNepalSurroundings(
     ];
 
     laliguransSpots.forEach((sp, ti) => {
-      const groundY = getNepalSurfaceFloorY(sp.x, sp.z) - 0.1;
+      const groundY = getGroundSeatY(sp.x, sp.z) - 0.18;
       const sc = sp.sc;
       const cosR = Math.cos(sp.rot);
       const sinR = Math.sin(sp.rot);
@@ -2287,7 +2367,7 @@ export function createNepalSurroundings(
   for (let i = 0; i < activeJungleCount; i++) {
     const js = jungleSpots[i];
     if (isOnCurvedRoadOrCity(js.x, js.z, 2.2)) continue;
-    const jy = getNepalSurfaceFloorY(js.x, js.z);
+    const jy = getGroundSeatY(js.x, js.z) - 0.14;
     const treeStyle: 'shade' | 'blossom' | 'fruit' = js.blossoms
       ? 'blossom'
       : i % 3 === 0
@@ -2330,7 +2410,7 @@ export function createNepalSurroundings(
     const ferns = new THREE.InstancedMesh(fernGeo, fernMat, coords.length);
     for (let i = 0; i < coords.length; i++) {
       const [fx, fz] = coords[i];
-      const fy = getNepalSurfaceFloorY(fx, fz);
+      const fy = getGroundSeatY(fx, fz) - 0.08;
       dummy.position.set(fx, fy + 0.16, fz);
       dummy.scale.set(1.2, 0.52, 1.2);
       dummy.rotation.set(0, i * 0.9, 0);
@@ -2352,8 +2432,8 @@ export function createNepalSurroundings(
     const arch = new THREE.Group();
     arch.position.set(gate.x, 0, gate.z);
     [-1.55, 1.55].forEach((px) => {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 2.75, 8), newariWoodMat);
-      post.position.set(px, 1.375, 0);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 2.95, 8), newariWoodMat);
+      post.position.set(px, 1.275, 0);
       arch.add(post);
     });
     const beam = new THREE.Mesh(new THREE.BoxGeometry(3.75, 0.24, 0.24), newariWoodMat);
@@ -2397,8 +2477,8 @@ export function createNepalSurroundings(
 
   const stupaMoundMat = track(new THREE.MeshStandardMaterial({ color: 0x4e8a43, roughness: 0.92 }));
   stupaMoundMat.userData.snowRole = 'lawn';
-  const stupaMound = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 5.2, 0.85, 16), stupaMoundMat);
-  stupaMound.position.y = 0.42;
+  const stupaMound = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 5.4, 1.15, 16), stupaMoundMat);
+  stupaMound.position.y = 0.275;
   stupaMound.receiveShadow = true;
   stupaGroup.add(stupaMound);
 
@@ -3477,15 +3557,15 @@ export function createNepalSurroundings(
   mandirRoot.position.set(28.6, 0, 22.8);
   mandirRoot.rotation.y = Math.PI; // +Z local is facing North (-Z world) toward main street!
 
-  // 4A. Flagstone Temple Plaza ("Prangan")
-  const courtyard = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.08, 9.6), stoneGreyMat);
-  courtyard.position.set(0, 0.03, 0);
+  // 4A. Flagstone Temple Plaza ("Prangan") deeply seated into valley ground
+  const courtyard = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.34, 9.6), stoneGreyMat);
+  courtyard.position.set(0, -0.1, 0);
   courtyard.receiveShadow = true;
   mandirRoot.add(courtyard);
 
   // Sidewalk connecting path from main road sidewalk (z = 17.2) to Mandir steps
-  const entryPath = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.05, 1.8), stoneDarkMat);
-  entryPath.position.set(0, 0.025, 5.1);
+  const entryPath = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.28, 1.8), stoneDarkMat);
+  entryPath.position.set(0, -0.09, 5.1);
   entryPath.receiveShadow = true;
   mandirRoot.add(entryPath);
 
@@ -3998,8 +4078,8 @@ export function createNepalSurroundings(
   // East Bank Viewpoint Belvedere Gazebo (x: 60.5, z: 22.5)
   const gazebo = new THREE.Group();
   gazebo.position.set(60.5, 0, 22.5);
-  const gDeck = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.6, 0.24, 8), stoneGreyMat);
-  gDeck.position.y = 0.12;
+  const gDeck = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.7, 0.48, 8), stoneGreyMat);
+  gDeck.position.y = 0.0;
   gDeck.receiveShadow = true;
   gazebo.add(gDeck);
   for (let gi = 0; gi < 6; gi++) {
@@ -4030,8 +4110,8 @@ export function createNepalSurroundings(
   // East Bank Peepal Chautara Resting Terrace (x: 56.5, z: 6.0)
   const eastChautara = new THREE.Group();
   eastChautara.position.set(56.5, 0, 6.0);
-  const ecBase = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.44, 3.2), redBrickMat);
-  ecBase.position.y = 0.22;
+  const ecBase = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.68, 3.2), redBrickMat);
+  ecBase.position.y = 0.1;
   ecBase.receiveShadow = true;
   eastChautara.add(ecBase);
   const ecTrunk = new THREE.Mesh(
